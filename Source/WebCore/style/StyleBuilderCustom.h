@@ -81,6 +81,7 @@ inline AspectRatio forwardInheritedValue(const AspectRatio& value) { auto copy =
 inline BackgroundSize forwardInheritedValue(const BackgroundSize& value) { auto copy = value; return copy; }
 inline BlockEllipsis forwardInheritedValue(const BlockEllipsis& value) { auto copy = value; return copy; }
 inline BlockStepSize forwardInheritedValue(const BlockStepSize& value) { auto copy = value; return copy; }
+inline NamedStrings forwardInheritedValue(const NamedStrings& value) { auto copy = value; return copy; }
 inline BorderImageSource forwardInheritedValue(const BorderImageSource& value) { auto copy = value; return copy; }
 inline BorderImageSlice forwardInheritedValue(const BorderImageSlice& value) { auto copy = value; return copy; }
 inline BorderImageWidth forwardInheritedValue(const BorderImageWidth& value) { auto copy = value; return copy; }

@@ -7805,13 +7805,35 @@
                 "parser-grammar-unused": "auto | none | [ <string> <string> ]+",
                 "parser-grammar-unused-reason": "Needs support for flattening order group into parent list."
             },
-            "specification": {
-                "category": "css-content",
-                "url": "https://www.w3.org/TR/css-content-3/#quotes-property",
-                "obsolete-category": "css-22",
-                "obsolete-url": "https://www.w3.org/TR/CSS22/generate.html#propdef-quotes"
-            }
+        "specification": {
+            "category": "css-content",
+            "url": "https://www.w3.org/TR/css-content-3/#quotes-property",
+            "obsolete-category": "css-22",
+            "obsolete-url": "https://www.w3.org/TR/CSS22/generate.html#propdef-quotes"
+        }
+    },
+    "string-set": {
+        "animation-type": "discrete",
+        "initial": "none",
+        "values": [
+            "none"
+        ],
+        "codegen-properties": {
+            "computed-style-storage-path": [
+                "m_nonInheritedData",
+                "rareData"
+            ],
+            "computed-style-storage-kind": "reference",
+            "computed-style-type": "Style::NamedStrings",
+            "parser-function": "consumeStringSet",
+            "parser-grammar-unused": "none | [ <custom-ident> <content-list> ]#",
+            "parser-grammar-unused-reason": "Custom parser with element-dependent content() value."
         },
+        "specification": {
+            "category": "css-gcpm",
+            "url": "https://drafts.csswg.org/css-gcpm/#propdef-string-set"
+        }
+    },
         "r": {
             "animation-type": "by computed value",
             "initial": "0px",

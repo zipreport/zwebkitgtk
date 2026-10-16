@@ -1937,3 +1937,5 @@ strict-origin
 origin-when-cross-origin
 strict-origin-when-cross-origin
 unsafe-url
+// CSS Paged Media running content: string(NAME) in @page margin boxes.
+string

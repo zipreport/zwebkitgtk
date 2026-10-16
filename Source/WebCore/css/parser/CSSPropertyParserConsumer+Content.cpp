@@ -27,6 +27,7 @@
 #include "CSSPropertyParserConsumer+Content.h"
 
 #include "CSSCounterValue.h"
+#include "CSSFunctionValue.h"
 #include "CSSParserContext.h"
 #include "CSSParserTokenRange.h"
 #include "CSSPrimitiveValue.h"
@@ -121,6 +122,50 @@ static RefPtr<CSSValue> consumeCountersContent(CSSParserTokenRange args, CSS::Pr
     return CSSCounterValue::create(WTF::move(identifier), WTF::move(separator), counterStyle.releaseNonNull());
 }
 
+RefPtr<CSSValue> consumeStringSet(CSSParserTokenRange& range, CSS::PropertyParserState& state)
+{
+    // <'string-set'> = none | [ <custom-ident> <content-list> ]#
+    // https://drafts.csswg.org/css-gcpm/#propdef-string-set
+
+    if (range.peek().id() == CSSValueNone)
+        return consumeIdent(range);
+
+    CSSValueListBuilder groups;
+    while (!range.atEnd()) {
+        auto name = consumeCustomIdent(range);
+        if (!name)
+            return nullptr;
+
+        CSSValueListBuilder group;
+        group.append(name.releaseNonNull());
+
+        bool sawItem = false;
+        while (!range.atEnd() && range.peek().type() != CommaToken) {
+            if (auto string = consumeString(range)) {
+                group.append(string.releaseNonNull());
+                sawItem = true;
+                continue;
+            }
+            if (range.peek().type() == FunctionToken && range.peek().functionId() == CSSValueContent) {
+                consumeFunction(range); // content() takes no arguments here
+                group.append(CSSFunctionValue::create(CSSValueContent));
+                sawItem = true;
+                continue;
+            }
+            break;
+        }
+
+        if (!sawItem)
+            return nullptr;
+        groups.append(CSSValueList::createSpaceSeparated(WTF::move(group)));
+
+        if (!consumeCommaIncludingWhitespace(range))
+            break;
+    }
+    UNUSED_PARAM(state);
+    return CSSValueList::createCommaSeparated(WTF::move(groups));
+}
+
 RefPtr<CSSValue> consumeContent(CSSParserTokenRange& range, CSS::PropertyParserState& state)
 {
     // Standard says this should be:
@@ -146,12 +191,18 @@ RefPtr<CSSValue> consumeContent(CSSParserTokenRange& range, CSS::PropertyParserS
                 if (range.peek().functionId() == CSSValueAttr)
                     parsedValue = consumeAttr(consumeFunction(range), state);
                 // FIXME: Alt-text should support counters.
-                else if (type == ContentListType::VisibleContent) {
-                    if (range.peek().functionId() == CSSValueCounter)
-                        parsedValue = consumeCounterContent(consumeFunction(range), state);
-                    else if (range.peek().functionId() == CSSValueCounters)
-                        parsedValue = consumeCountersContent(consumeFunction(range), state);
-                }
+                    else if (type == ContentListType::VisibleContent) {
+                        if (range.peek().functionId() == CSSValueCounter)
+                            parsedValue = consumeCounterContent(consumeFunction(range), state);
+                        else if (range.peek().functionId() == CSSValueCounters)
+                            parsedValue = consumeCountersContent(consumeFunction(range), state);
+                        else if (range.peek().functionId() == CSSValueString) {
+                            auto args = consumeFunction(range);
+                            auto name = consumeCustomIdent(args);
+                            if (name && args.atEnd())
+                                parsedValue = CSSFunctionValue::create(CSSValueString, name.releaseNonNull());
+                        }
+                    }
                 if (!parsedValue)
                     return false;
             }
