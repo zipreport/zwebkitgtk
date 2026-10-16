@@ -34,10 +34,16 @@
 #include "LocalFrameView.h"
 #include "CSSPropertyNames.h"
 #include "Logging.h"
+#include "Node.h"
 #include "NodeDocument.h"
 #include "PageRuleCollector.h"
+#include "RenderElement.h"
+#include "RenderObject.h"
 #include "StyleProperties.h"
 #include "StyleRule.h"
+#include <functional>
+#include <limits>
+#include <wtf/HashMap.h>
 #include "RenderView.h"
 #include "Settings.h"
 #include "StyleComputedStyle+GettersInlines.h"
@@ -283,7 +289,7 @@ void PrintContext::spoolPage(GraphicsContext& ctx, int pageNumber, float width)
     ctx.restore();
 }
 
-static String marginContentText(const StyleRuleMargin& margin, int pageIndex, size_t totalPages)
+static String marginContentText(const StyleRuleMargin& margin, int pageIndex, size_t totalPages, const HashMap<AtomString, String>& runningValues)
 {
     auto value = margin.properties().getPropertyValue(CSSPropertyContent);
     if (value.isEmpty())
@@ -292,6 +298,21 @@ static String marginContentText(const StyleRuleMargin& margin, int pageIndex, si
     // Replace the longer token first so `counter(page)` does not match inside it.
     text = makeStringByReplacingAll(text, "counter(pages)"_s, String::number(totalPages));
     text = makeStringByReplacingAll(text, "counter(page)"_s, String::number(pageIndex + 1));
+
+    // `string(NAME)` running content.
+    size_t search = 0;
+    while (search < text.length()) {
+        auto start = text.find("string("_s, search);
+        if (start == notFound)
+            break;
+        auto close = text.find(')', start);
+        if (close == notFound)
+            break;
+        auto name = text.substring(start + 7, close - (start + 7));
+        String replacement = runningValues.get(AtomString { name });
+        text = makeString(text.substring(0, start), replacement, text.substring(close + 1));
+        search = start + replacement.length();
+    }
 
     text = makeStringByReplacingAll(text, "\""_s, emptyString());
     text = makeStringByReplacingAll(text, "'"_s, emptyString());
@@ -351,6 +372,46 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
     if (!documentElement || !documentElement->renderStyle())
         return boxes;
 
+    // Resolve running named strings (`string-set` / `string(NAME)`) that apply
+    // to this page: the last assignment before the page's end takes effect.
+    HashMap<AtomString, String> runningValues;
+    if (auto* renderView = document->renderView()) {
+        int threshold = std::numeric_limits<int>::max();
+        if (static_cast<size_t>(pageIndex + 1) < pageCount())
+            threshold = pageRects()[pageIndex + 1].y();
+
+        Vector<std::tuple<AtomString, int, String>> entries;
+        std::function<void(RenderObject&)> walk = [&](RenderObject& object) {
+            if (auto* renderElement = dynamicDowncast<RenderElement>(object)) {
+                auto& style = renderElement->style();
+                if (!style.stringSet().isNone()) {
+                    String content;
+                    bool contentResolved = false;
+                    for (auto& entry : style.stringSet().values()) {
+                        String value = entry.literal;
+                        if (entry.usesContent) {
+                            if (!contentResolved) {
+                                if (auto* element = renderElement->element())
+                                    content = element->textContent();
+                                contentResolved = true;
+                            }
+                            value = content;
+                        }
+                        entries.append({ entry.name, renderElement->absoluteBoundingBoxRect().y(), value });
+                    }
+                }
+            }
+            for (auto* child = object.firstChildSlow(); child; child = child->nextSibling())
+                walk(*child);
+        };
+        walk(*renderView);
+
+        for (auto& [name, top, value] : entries) {
+            if (top < threshold)
+                runningValues.set(name, value);
+        }
+    }
+
     Style::PageRuleCollector collector(document->styleScope().resolver().ruleSets(), documentElement->renderStyle()->writingMode());
     collector.matchAllPageRules(pageIndex);
 
@@ -359,7 +420,7 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
             if (auto* margin = dynamicDowncast<StyleRuleMargin>(childRule.get())) {
                 MarginBox box;
                 box.name = margin->name();
-                box.text = marginContentText(*margin, pageIndex, totalPages);
+                box.text = marginContentText(*margin, pageIndex, totalPages, runningValues);
                 box.fontSize = cssLengthToPx(margin->properties().getPropertyValue(CSSPropertyFontSize));
                 box.color = cssColorValue(margin->properties().getPropertyValue(CSSPropertyColor));
                 boxes.append(WTF::move(box));

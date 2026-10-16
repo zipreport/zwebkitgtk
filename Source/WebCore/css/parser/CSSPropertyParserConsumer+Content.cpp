@@ -27,6 +27,8 @@
 #include "CSSPropertyParserConsumer+Content.h"
 
 #include "CSSContentValue.h"
+#include "CSSCounterValue.h"
+#include "CSSFunctionValue.h"
 #include "CSSParserContext.h"
 #include "CSSParserTokenRange.h"
 #include "CSSParserTokenRangeGuard.h"
@@ -39,6 +41,7 @@
 #include "CSSPropertyParserConsumer+String.h"
 #include "CSSPropertyParserState.h"
 #include "CSSPropertyParsing.h"
+#include <wtf/text/MakeString.h>
 #include "CSSQuotesValue.h"
 #include "CSSValueKeywords.h"
 #include "CSSValueList.h"
@@ -200,6 +203,51 @@ static std::optional<CSS::Content::LegacyAttrFunction> consumeUnresolvedContentL
 }
 
 static std::optional<CSS::Content> consumeUnresolvedContent(CSSParserTokenRange& range, CSS::PropertyParserState& state)
+RefPtr<CSSValue> consumeStringSet(CSSParserTokenRange& range, CSS::PropertyParserState& state)
+{
+    // <'string-set'> = none | [ <custom-ident> <content-list> ]#
+    // https://drafts.csswg.org/css-gcpm/#propdef-string-set
+
+    if (range.peek().id() == CSSValueNone)
+        return consumeIdent(range);
+
+    CSSValueListBuilder groups;
+    while (!range.atEnd()) {
+        auto name = consumeCustomIdent(range);
+        if (!name)
+            return nullptr;
+
+        CSSValueListBuilder group;
+        group.append(name.releaseNonNull());
+
+        bool sawItem = false;
+        while (!range.atEnd() && range.peek().type() != CommaToken) {
+            if (auto string = consumeString(range)) {
+                group.append(string.releaseNonNull());
+                sawItem = true;
+                continue;
+            }
+            if (range.peek().type() == FunctionToken && range.peek().functionId() == CSSValueContent) {
+                consumeFunction(range); // content() takes no arguments here
+                group.append(CSSFunctionValue::create(CSSValueContent));
+                sawItem = true;
+                continue;
+            }
+            break;
+        }
+
+        if (!sawItem)
+            return nullptr;
+        groups.append(CSSValueList::createSpaceSeparated(WTF::move(group)));
+
+        if (!consumeCommaIncludingWhitespace(range))
+            break;
+    }
+    UNUSED_PARAM(state);
+    return CSSValueList::createCommaSeparated(WTF::move(groups));
+}
+
+RefPtr<CSSValue> consumeContent(CSSParserTokenRange& range, CSS::PropertyParserState& state)
 {
     // Standard says this should be:
     //
@@ -238,6 +286,13 @@ static std::optional<CSS::Content> consumeUnresolvedContent(CSSParserTokenRange&
             return consumeUnresolvedContentCounterFunction(consumeFunction(range), state);
         case CSSValueCounters:
             return consumeUnresolvedContentCountersFunction(consumeFunction(range), state);
+        case CSSValueString: {
+            auto args = consumeFunction(range);
+            auto name = consumeCustomIdent(args);
+            if (name && args.atEnd())
+                return CSS::Content::Text { makeString("string("_s, name->customIdent(), ")"_s) };
+            return std::nullopt;
+        }
         default:
             break;
         }

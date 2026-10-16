@@ -44,6 +44,7 @@
 #include <WebCore/StyleMaskBorder.h>
 #include <WebCore/StyleMaximumLines.h>
 #include <WebCore/StyleNameScope.h>
+#include <WebCore/StyleNamedStrings.h>
 #include <WebCore/StyleOffsetAnchor.h>
 #include <WebCore/StyleOffsetDistance.h>
 #include <WebCore/StyleOffsetPath.h>
@@ -213,6 +214,7 @@ public:
     OverflowClipMargin overflowClipMargin;
 
     BlockStepSize blockStepSize;
+    NamedStrings stringSet;
     PREFERRED_TYPE(BlockStepAlign) unsigned blockStepAlign : 2;
     PREFERRED_TYPE(BlockStepInsert) unsigned blockStepInsert : 2;
     PREFERRED_TYPE(BlockStepRound) unsigned blockStepRound : 2;
