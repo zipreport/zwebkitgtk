@@ -22,10 +22,9 @@
 
 typedef USVString CSSOMString;
 
-// FIXME: This should inherit from CSSGroupRule.
 [
     Exposed=Window
-] interface CSSPageRule : CSSRule {
+] interface CSSPageRule : CSSGroupingRule {
     attribute CSSOMString selectorText;
     [SameObject, PutForwards=cssText] readonly attribute CSSPageDescriptors style;
 };

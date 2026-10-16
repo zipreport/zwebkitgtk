@@ -86,6 +86,8 @@ void PageRuleCollector::matchPageRules(RuleSet* rules, bool isLeftPage, bool isF
 
     std::ranges::stable_sort(matchedPageRules, comparePageRules);
 
+    m_matchedPageRules.appendVector(matchedPageRules);
+
     m_result->authorDeclarations.appendContainerWithMapping(matchedPageRules, [](auto& pageRule) {
         return MatchedProperties { pageRule->properties() };
     });

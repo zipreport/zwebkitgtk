@@ -65,7 +65,30 @@ enum CSSAtRuleID : uint8_t {
     CSSAtRuleScope,
     CSSAtRuleStartingStyle,
     CSSAtRuleFunction,
+
+    // CSS Paged Media margin boxes (@page { @top-left { .. } }).
+    CSSAtRuleTopLeftCorner,
+    CSSAtRuleTopLeft,
+    CSSAtRuleTopCenter,
+    CSSAtRuleTopRight,
+    CSSAtRuleTopRightCorner,
+    CSSAtRuleRightTop,
+    CSSAtRuleRightMiddle,
+    CSSAtRuleRightBottom,
+    CSSAtRuleBottomRightCorner,
+    CSSAtRuleBottomRight,
+    CSSAtRuleBottomCenter,
+    CSSAtRuleBottomLeft,
+    CSSAtRuleBottomLeftCorner,
+    CSSAtRuleLeftBottom,
+    CSSAtRuleLeftMiddle,
+    CSSAtRuleLeftTop,
 };
+
+constexpr bool isPageMarginAtRule(CSSAtRuleID id)
+{
+    return id >= CSSAtRuleTopLeftCorner && id <= CSSAtRuleLeftTop;
+}
 
 CSSAtRuleID cssAtRuleID(StringView name);
 

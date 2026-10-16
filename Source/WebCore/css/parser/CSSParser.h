@@ -59,6 +59,7 @@ class StyleRuleFunction;
 class StyleRuleImport;
 class StyleRuleKeyframes;
 class StyleRuleLayer;
+class StyleRuleMargin;
 class StyleRuleMedia;
 class StyleRuleNamespace;
 class StyleRulePage;
@@ -170,6 +171,7 @@ private:
     RefPtr<StyleRuleFontPaletteValues> consumeFontPaletteValuesRule(CSSParserTokenRange prelude, CSSParserTokenRange block);
     RefPtr<StyleRuleKeyframes> consumeKeyframesRule(CSSParserTokenRange prelude, CSSParserTokenRange block);
     RefPtr<StyleRulePage> consumePageRule(CSSParserTokenRange prelude, CSSParserTokenRange block);
+    RefPtr<StyleRuleMargin> consumePageMarginRule(CSSAtRuleID, CSSParserTokenRange block);
     RefPtr<StyleRuleCounterStyle> consumeCounterStyleRule(CSSParserTokenRange prelude, CSSParserTokenRange block);
     RefPtr<StyleRuleLayer> consumeLayerRule(CSSParserTokenRange prelude, std::optional<CSSParserTokenRange> block);
     RefPtr<StyleRuleContainer> consumeContainerRule(CSSParserTokenRange prelude, CSSParserTokenRange block);
@@ -234,6 +236,11 @@ private:
         if (!m_ancestorRuleTypeStack.isEmpty())
             return m_ancestorRuleTypeStack.last();
         return { };
+    }
+
+    bool isPageNestedContext() const
+    {
+        return !m_ancestorRuleTypeStack.isEmpty() && m_ancestorRuleTypeStack.last() == CSSParserEnum::NestedContextType::Page;
     }
 
     const CSSParserContext& m_context;
