@@ -36,7 +36,7 @@
 namespace WebCore {
 
 CSSPageRule::CSSPageRule(StyleRulePage& pageRule, CSSStyleSheet* parent)
-    : CSSRule(parent)
+    : CSSGroupingRule(pageRule, parent)
     , m_pageRule(pageRule)
 {
 }
@@ -78,13 +78,22 @@ String CSSPageRule::cssText() const
 {
     auto selector = selectorText();
     auto optionalSpace = selector.isEmpty() ? ""_s : " "_s;
+    StringBuilder builder;
+    builder.append("@page"_s, optionalSpace, selector, " {"_s);
     if (auto declarations = m_pageRule->properties().asText(CSS::defaultSerializationContext()); !declarations.isEmpty())
-        return makeString("@page"_s, optionalSpace, selector, " { "_s, declarations, " }"_s);
-    return makeString("@page"_s, optionalSpace, selector, " { }"_s);
+        builder.append(' ', declarations, ';');
+    for (auto& childRule : m_pageRule->childRules()) {
+        if (auto* marginRule = dynamicDowncast<StyleRuleMargin>(childRule.get()))
+            builder.append(' ', '@', marginRule->name(), " { "_s,
+                marginRule->properties().asText(CSS::defaultSerializationContext()), " }"_s);
+    }
+    builder.append(" }"_s);
+    return builder.toString();
 }
 
 void CSSPageRule::reattach(StyleRuleBase& rule)
 {
+    CSSGroupingRule::reattach(rule);
     m_pageRule = downcast<StyleRulePage>(rule);
     if (m_propertiesCSSOMWrapper)
         m_propertiesCSSOMWrapper->reattach(m_pageRule.get().mutableProperties());

@@ -68,6 +68,7 @@ public:
     bool isNamespaceRule() const { return type() == StyleRuleType::Namespace; }
     bool isMediaRule() const { return type() == StyleRuleType::Media; }
     bool isPageRule() const { return type() == StyleRuleType::Page; }
+    bool isPageMarginRule() const { return type() == StyleRuleType::Margin; }
     bool isStyleRule() const { return type() == StyleRuleType::Style || type() == StyleRuleType::StyleWithNesting || type() == StyleRuleType::NestedDeclarations; }
     bool isStyleRuleWithNesting() const { return type() == StyleRuleType::StyleWithNesting; }
     bool isNestedDeclarationsRule() const { return type() == StyleRuleType::NestedDeclarations; }
@@ -284,28 +285,6 @@ private:
     Ref<FontFeatureValues> m_value;
 };
 
-class StyleRulePage final : public StyleRuleBase {
-public:
-    static Ref<StyleRulePage> create(Ref<StyleProperties>&&, CSSSelectorList&&);
-
-    ~StyleRulePage();
-
-    const CSSSelector& selector() const { return m_selectorList.first(); }
-    const StyleProperties& properties() const { return m_properties; }
-    MutableStyleProperties& mutableProperties();
-
-    void wrapperAdoptSelectorList(CSSSelectorList&& selectors) { m_selectorList = WTF::move(selectors); }
-
-    Ref<StyleRulePage> copy() const { return adoptRef(*new StyleRulePage(*this)); }
-
-private:
-    explicit StyleRulePage(Ref<StyleProperties>&&, CSSSelectorList&&);
-    StyleRulePage(const StyleRulePage&);
-    
-    Ref<StyleProperties> m_properties;
-    CSSSelectorList m_selectorList;
-};
-
 class StyleRuleGroup : public StyleRuleBase {
 public:
     const Vector<Ref<StyleRuleBase>>& childRules() const;
@@ -323,6 +302,56 @@ protected:
 
 private:
     mutable Vector<Ref<StyleRuleBase>> m_childRules;
+};
+
+// @page is a group rule: its child rules are the CSS Paged Media margin boxes
+// (@top-left { .. } etc.), one StyleRuleMargin per box.
+class StyleRulePage final : public StyleRuleGroup {
+public:
+    static Ref<StyleRulePage> create(Ref<StyleProperties>&&, CSSSelectorList&&, Vector<Ref<StyleRuleBase>>&& = { });
+
+    ~StyleRulePage();
+
+    const CSSSelector& selector() const { return m_selectorList.first(); }
+    const StyleProperties& properties() const { return m_properties; }
+    MutableStyleProperties& mutableProperties();
+
+    void wrapperAdoptSelectorList(CSSSelectorList&& selectors) { m_selectorList = WTF::move(selectors); }
+
+    Ref<StyleRulePage> copy() const { return adoptRef(*new StyleRulePage(*this)); }
+
+private:
+    explicit StyleRulePage(Ref<StyleProperties>&&, CSSSelectorList&&, Vector<Ref<StyleRuleBase>>&&);
+    StyleRulePage(const StyleRulePage&);
+
+    Ref<StyleProperties> m_properties;
+    CSSSelectorList m_selectorList;
+};
+
+// A CSS Paged Media margin box (@top-left { .. } inside @page). Stored as a
+// child rule of StyleRulePage; exposed to the CSSOM as CSSMarginRule.
+class StyleRuleMargin final : public StyleRuleBase {
+public:
+    static Ref<StyleRuleMargin> create(AtomString&& name, Ref<StyleProperties>&& properties)
+    {
+        return adoptRef(*new StyleRuleMargin(WTF::move(name), WTF::move(properties)));
+    }
+    ~StyleRuleMargin();
+
+    const AtomString& name() const { return m_name; }
+    const StyleProperties& properties() const { return m_properties; }
+    MutableStyleProperties& mutableProperties();
+
+    String debugDescription() const;
+
+    Ref<StyleRuleMargin> copy() const { return adoptRef(*new StyleRuleMargin(*this)); }
+
+private:
+    explicit StyleRuleMargin(AtomString&&, Ref<StyleProperties>&&);
+    StyleRuleMargin(const StyleRuleMargin&);
+
+    AtomString m_name;
+    Ref<StyleProperties> m_properties;
 };
 
 class StyleRuleMedia final : public StyleRuleGroup {
@@ -553,6 +582,10 @@ SPECIALIZE_TYPE_TRAITS_END()
 
 SPECIALIZE_TYPE_TRAITS_BEGIN(WebCore::StyleRulePage)
     static bool isType(const WebCore::StyleRuleBase& rule) { return rule.isPageRule(); }
+SPECIALIZE_TYPE_TRAITS_END()
+
+SPECIALIZE_TYPE_TRAITS_BEGIN(WebCore::StyleRuleMargin)
+    static bool isType(const WebCore::StyleRuleBase& rule) { return rule.isPageMarginRule(); }
 SPECIALIZE_TYPE_TRAITS_END()
 
 SPECIALIZE_TYPE_TRAITS_BEGIN(WebCore::StyleRuleSupports)

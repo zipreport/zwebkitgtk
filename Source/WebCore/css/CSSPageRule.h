@@ -21,15 +21,18 @@
 
 #pragma once
 
+#include <WebCore/CSSGroupingRule.h>
 #include <WebCore/CSSRule.h>
 
 namespace WebCore {
 
 class CSSPageDescriptors;
 class CSSStyleSheet;
+class StyleRuleBase;
 class StyleRulePage;
 
-class CSSPageRule final : public CSSRule {
+// CSSPageRule is a group rule: its cssRules() are the margin boxes.
+class CSSPageRule final : public CSSGroupingRule {
 public:
     static Ref<CSSPageRule> create(StyleRulePage& rule, CSSStyleSheet* sheet) { return adoptRef(*new CSSPageRule(rule, sheet)); }
 

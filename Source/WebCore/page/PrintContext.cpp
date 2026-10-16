@@ -32,8 +32,12 @@
 #include "LocalFrame.h"
 #include "LocalFrameInlines.h"
 #include "LocalFrameView.h"
+#include "CSSPropertyNames.h"
 #include "Logging.h"
 #include "NodeDocument.h"
+#include "PageRuleCollector.h"
+#include "StyleProperties.h"
+#include "StyleRule.h"
 #include "RenderStyle+GettersInlines.h"
 #include "RenderView.h"
 #include "Settings.h"
@@ -278,6 +282,92 @@ void PrintContext::spoolPage(GraphicsContext& ctx, int pageNumber, float width)
     frame.view()->paintContents(ctx, pageRect);
     outputLinkedDestinations(ctx, *frame.protectedDocument(), pageRect);
     ctx.restore();
+}
+
+static String marginContentText(const StyleRuleMargin& margin, int pageIndex, size_t totalPages)
+{
+    auto value = margin.properties().getPropertyValue(CSSPropertyContent);
+    if (value.isEmpty())
+        return { };
+    String text = value;
+    // Replace the longer token first so `counter(page)` does not match inside it.
+    text = makeStringByReplacingAll(text, "counter(pages)"_s, String::number(totalPages));
+    text = makeStringByReplacingAll(text, "counter(page)"_s, String::number(pageIndex + 1));
+
+    text = makeStringByReplacingAll(text, "\""_s, emptyString());
+    text = makeStringByReplacingAll(text, "'"_s, emptyString());
+    return text;
+}
+
+static float cssLengthToPx(const String& value)
+{
+    unsigned i = 0;
+    while (i < value.length() && (isASCIIDigit(value[i]) || value[i] == '.'))
+        ++i;
+    if (!i)
+        return 0;
+    double number = value.substring(0, i).toDouble();
+    auto unit = value.substring(i);
+    double factor = 0;
+    if (unit.startsWithIgnoringASCIICase("px"_s))
+        factor = 1.0;
+    else if (unit.startsWithIgnoringASCIICase("pt"_s))
+        factor = 96.0 / 72.0;
+    else if (unit.startsWithIgnoringASCIICase("mm"_s))
+        factor = 96.0 / 25.4;
+    else if (unit.startsWithIgnoringASCIICase("cm"_s))
+        factor = 96.0 / 2.54;
+    else if (unit.startsWithIgnoringASCIICase("in"_s))
+        factor = 96.0;
+    if (!factor)
+        return 0;
+    return static_cast<float>(number * factor);
+}
+
+static Color cssColorValue(const String& value)
+{
+    auto open = value.find('(');
+    auto close = value.reverseFind(')');
+    if (!value.startsWithIgnoringASCIICase("rgb"_s) || open == notFound || close == notFound || close <= open)
+        return { };
+    auto parts = value.substring(open + 1, close - open - 1).split(',');
+    if (parts.size() < 3)
+        return { };
+    return Color(SRGBA<uint8_t> {
+        static_cast<uint8_t>(parts[0].toDouble()),
+        static_cast<uint8_t>(parts[1].toDouble()),
+        static_cast<uint8_t>(parts[2].toDouble()) });
+}
+
+Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, size_t totalPages) const
+{
+    Vector<MarginBox> boxes;
+    RefPtr frame = this->frame();
+    if (!frame)
+        return boxes;
+    RefPtr document = frame->document();
+    if (!document)
+        return boxes;
+    RefPtr documentElement = document->documentElement();
+    if (!documentElement || !documentElement->renderStyle())
+        return boxes;
+
+    Style::PageRuleCollector collector(document->styleScope().resolver().ruleSets(), documentElement->renderStyle()->writingMode());
+    collector.matchAllPageRules(pageIndex);
+
+    for (auto* pageRule : collector.matchedPageRules()) {
+        for (auto& childRule : pageRule->childRules()) {
+            if (auto* margin = dynamicDowncast<StyleRuleMargin>(childRule.get())) {
+                MarginBox box;
+                box.name = margin->name();
+                box.text = marginContentText(*margin, pageIndex, totalPages);
+                box.fontSize = cssLengthToPx(margin->properties().getPropertyValue(CSSPropertyFontSize));
+                box.color = cssColorValue(margin->properties().getPropertyValue(CSSPropertyColor));
+                boxes.append(WTF::move(box));
+            }
+        }
+    }
+    return boxes;
 }
 
 void PrintContext::spoolRect(GraphicsContext& ctx, const IntRect& rect)

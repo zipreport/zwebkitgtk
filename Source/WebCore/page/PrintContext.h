@@ -21,6 +21,7 @@
 #pragma once
 
 #include <WebCore/BoxExtents.h>
+#include <WebCore/Color.h>
 #include <WebCore/FrameDestructionObserver.h>
 #include <wtf/Forward.h>
 #include <wtf/HashMap.h>
@@ -75,6 +76,16 @@ public:
     WEBCORE_EXPORT void spoolPage(GraphicsContext& ctx, int pageNumber, float width);
 
     WEBCORE_EXPORT void spoolRect(GraphicsContext& ctx, const IntRect&);
+
+    // WebPrint: CSS Paged Media margin boxes (@page { @top-left { .. } }) that
+    // match the given page, with `content` resolved (strings + counters).
+    struct MarginBox {
+        String name;
+        String text;
+        float fontSize; // CSS px; 0 = default
+        Color color;    // invalid = default
+    };
+    WEBCORE_EXPORT Vector<MarginBox> marginBoxesForPage(int pageIndex, size_t totalPages) const;
 
     // Return to screen mode.
     WEBCORE_EXPORT void end();

@@ -35,6 +35,7 @@
 #include "CSSKeyframesRule.h"
 #include "CSSLayerBlockRule.h"
 #include "CSSLayerStatementRule.h"
+#include "CSSMarginRule.h"
 #include "CSSMediaRule.h"
 #include "CSSNamespaceRule.h"
 #include "CSSNestedDeclarations.h"
@@ -145,7 +146,7 @@ template<typename Visitor> constexpr decltype(auto) StyleRuleBase::visitDerived(
     case StyleRuleType::FunctionDeclarations:
         return std::invoke(std::forward<Visitor>(visitor), uncheckedDowncast<StyleRuleFunctionDeclarations>(*this));
     case StyleRuleType::Margin:
-        break;
+        return std::invoke(std::forward<Visitor>(visitor), uncheckedDowncast<StyleRuleMargin>(*this));
     }
     RELEASE_ASSERT_NOT_REACHED();
 }
@@ -249,6 +250,9 @@ Ref<CSSRule> StyleRuleBase::createCSSOMWrapper(CSSStyleSheet* parentSheet, CSSRu
         },
         [&](StyleRuleFunctionDeclarations& rule) -> Ref<CSSRule> {
             return CSSFunctionDeclarations::create(rule, parentSheet);
+        },
+        [&](StyleRuleMargin& rule) -> Ref<CSSRule> {
+            return CSSMarginRule::create(rule, parentSheet);
         },
         [](StyleRuleCharset&) -> Ref<CSSRule> {
             RELEASE_ASSERT_NOT_REACHED();
@@ -417,15 +421,15 @@ StyleRuleWithNesting::StyleRuleWithNesting(Ref<StyleProperties>&& properties, bo
     setType(StyleRuleType::StyleWithNesting);
 }
 
-StyleRulePage::StyleRulePage(Ref<StyleProperties>&& properties, CSSSelectorList&& selectors)
-    : StyleRuleBase(StyleRuleType::Page)
+StyleRulePage::StyleRulePage(Ref<StyleProperties>&& properties, CSSSelectorList&& selectors, Vector<Ref<StyleRuleBase>>&& marginRules)
+    : StyleRuleGroup(StyleRuleType::Page, WTF::move(marginRules))
     , m_properties(WTF::move(properties))
     , m_selectorList(WTF::move(selectors))
 {
 }
 
 StyleRulePage::StyleRulePage(const StyleRulePage& o)
-    : StyleRuleBase(o)
+    : StyleRuleGroup(o)
     , m_properties(o.m_properties->mutableCopy())
     , m_selectorList(o.m_selectorList)
 {
@@ -444,9 +448,9 @@ String StyleRuleNestedDeclarations::debugDescription() const
 
 StyleRulePage::~StyleRulePage() = default;
 
-Ref<StyleRulePage> StyleRulePage::create(Ref<StyleProperties>&& properties, CSSSelectorList&& selectors)
+Ref<StyleRulePage> StyleRulePage::create(Ref<StyleProperties>&& properties, CSSSelectorList&& selectors, Vector<Ref<StyleRuleBase>>&& marginRules)
 {
-    return adoptRef(*new StyleRulePage(WTF::move(properties), WTF::move(selectors)));
+    return adoptRef(*new StyleRulePage(WTF::move(properties), WTF::move(selectors), WTF::move(marginRules)));
 }
 
 MutableStyleProperties& StyleRulePage::mutableProperties()
@@ -454,6 +458,34 @@ MutableStyleProperties& StyleRulePage::mutableProperties()
     if (!is<MutableStyleProperties>(m_properties))
         m_properties = m_properties->mutableCopy();
     return uncheckedDowncast<MutableStyleProperties>(m_properties.get());
+}
+
+StyleRuleMargin::StyleRuleMargin(AtomString&& name, Ref<StyleProperties>&& properties)
+    : StyleRuleBase(StyleRuleType::Margin)
+    , m_name(WTF::move(name))
+    , m_properties(WTF::move(properties))
+{
+}
+
+StyleRuleMargin::StyleRuleMargin(const StyleRuleMargin& o)
+    : StyleRuleBase(o)
+    , m_name(o.m_name)
+    , m_properties(o.m_properties->mutableCopy())
+{
+}
+
+StyleRuleMargin::~StyleRuleMargin() = default;
+
+MutableStyleProperties& StyleRuleMargin::mutableProperties()
+{
+    if (!is<MutableStyleProperties>(m_properties))
+        m_properties = m_properties->mutableCopy();
+    return uncheckedDowncast<MutableStyleProperties>(m_properties.get());
+}
+
+String StyleRuleMargin::debugDescription() const
+{
+    return makeString('@', m_name, " { "_s, m_properties->asText(CSS::defaultSerializationContext()), " }"_s);
 }
 
 StyleRuleFontFace::StyleRuleFontFace(Ref<StyleProperties>&& properties)

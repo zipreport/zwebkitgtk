@@ -451,6 +451,13 @@ RefPtr<StyleRuleBase> CSSParser::consumeAtRule(CSSParserTokenRange& range, Allow
         }
     };
 
+    // CSS Paged Media margin boxes are only valid inside @page.
+    if (isPageMarginAtRule(id)) {
+        if (!isPageNestedContext())
+            return nullptr;
+        return consumePageMarginRule(id, block);
+    }
+
     switch (id) {
     case CSSAtRuleMedia:
         return consumeMediaRule(prelude, block);
@@ -1031,9 +1038,51 @@ RefPtr<StyleRulePage> CSSParser::consumePageRule(CSSParserTokenRange prelude, CS
         observerWrapper->observer().endRuleHeader(endOffset);
     }
 
-    auto declarations = consumeDeclarationListInNewNestingContext(block, StyleRuleType::Page);
+    // Parse the page block as a declaration-rule-list: the page's own
+    // declarations plus nested margin-box at-rules (child rules).
+    ParsedPropertyVector declarations;
+    Vector<Ref<StyleRuleBase>> marginRules;
+    m_ancestorRuleTypeStack.append(CSSParserEnum::NestedContextType::Page);
+    runInNewNestingContext([&] {
+        consumeDeclarationRuleList(block, StyleRuleType::Page);
+        declarations = WTF::move(topContext().m_parsedProperties);
+        marginRules = WTF::move(topContext().m_parsedRules);
+    });
+    m_ancestorRuleTypeStack.removeLast();
 
-    return StyleRulePage::create(createStyleProperties(declarations, m_context.mode), WTF::move(selectorList));
+    return StyleRulePage::create(createStyleProperties(declarations, m_context.mode), WTF::move(selectorList), WTF::move(marginRules));
+}
+
+static AtomString pageMarginAtRuleName(CSSAtRuleID id)
+{
+    switch (id) {
+    case CSSAtRuleTopLeftCorner: return AtomString { "top-left-corner"_s };
+    case CSSAtRuleTopLeft: return AtomString { "top-left"_s };
+    case CSSAtRuleTopCenter: return AtomString { "top-center"_s };
+    case CSSAtRuleTopRight: return AtomString { "top-right"_s };
+    case CSSAtRuleTopRightCorner: return AtomString { "top-right-corner"_s };
+    case CSSAtRuleRightTop: return AtomString { "right-top"_s };
+    case CSSAtRuleRightMiddle: return AtomString { "right-middle"_s };
+    case CSSAtRuleRightBottom: return AtomString { "right-bottom"_s };
+    case CSSAtRuleBottomRightCorner: return AtomString { "bottom-right-corner"_s };
+    case CSSAtRuleBottomRight: return AtomString { "bottom-right"_s };
+    case CSSAtRuleBottomCenter: return AtomString { "bottom-center"_s };
+    case CSSAtRuleBottomLeft: return AtomString { "bottom-left"_s };
+    case CSSAtRuleBottomLeftCorner: return AtomString { "bottom-left-corner"_s };
+    case CSSAtRuleLeftBottom: return AtomString { "left-bottom"_s };
+    case CSSAtRuleLeftMiddle: return AtomString { "left-middle"_s };
+    case CSSAtRuleLeftTop: return AtomString { "left-top"_s };
+    default: return nullAtom();
+    }
+}
+
+RefPtr<StyleRuleMargin> CSSParser::consumePageMarginRule(CSSAtRuleID id, CSSParserTokenRange block)
+{
+    auto name = pageMarginAtRuleName(id);
+    if (name.isNull())
+        return nullptr;
+    auto declarations = consumeDeclarationListInNewNestingContext(block, StyleRuleType::Margin);
+    return StyleRuleMargin::create(AtomString { name }, createStyleProperties(declarations, m_context.mode));
 }
 
 RefPtr<StyleRuleCounterStyle> CSSParser::consumeCounterStyleRule(CSSParserTokenRange prelude, CSSParserTokenRange block)

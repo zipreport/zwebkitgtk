@@ -1,0 +1,19 @@
+/*
+ * Copyright (C) 2026 WebPrint contributors.
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Library General Public
+ * License as published by the Free Software Foundation; either
+ * version 2 of the License, or (at your option) any later version.
+ */
+
+// https://drafts.csswg.org/css-page-3/#cssmarginrule
+
+typedef USVString CSSOMString;
+
+[
+    Exposed=Window
+] interface CSSMarginRule : CSSRule {
+    readonly attribute CSSOMString name;
+    [SameObject, PutForwards=cssText] readonly attribute CSSStyleDeclaration style;
+};

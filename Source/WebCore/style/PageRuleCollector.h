@@ -42,6 +42,8 @@ public:
     void matchAllPageRules(int pageIndex);
     const MatchResult& matchResult() const { return m_result; }
 
+    const Vector<StyleRulePage*>& matchedPageRules() const { return m_matchedPageRules; }
+
 private:
     bool isLeftPage(int pageIndex) const;
     bool isRightPage(int pageIndex) const { return !isLeftPage(pageIndex); }
@@ -53,6 +55,8 @@ private:
 
     ScopeRuleSets& m_ruleSets;
     WritingMode m_rootWritingMode;
+
+    Vector<StyleRulePage*> m_matchedPageRules;
 
     const Ref<MatchResult> m_result;
 };

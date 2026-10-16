@@ -38,6 +38,7 @@ enum class NestedContextType : uint8_t {
     Style,
     Scope,
     Function,
+    Page,
 };
 
 using NestedContext = std::optional<NestedContextType>;
