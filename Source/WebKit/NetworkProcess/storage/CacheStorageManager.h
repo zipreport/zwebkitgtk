@@ -28,10 +28,17 @@
 #include "Connection.h"
 #include <WebCore/ClientOrigin.h>
 #include <WebCore/DOMCacheEngine.h>
-#include <WebCore/RetrieveRecordsOptions.h>
 #include <wtf/RefCountedAndCanMakeWeakPtr.h>
 #include <wtf/TZoneMalloc.h>
 #include <wtf/WeakPtr.h>
+
+namespace WebKit {
+class CacheStorageManager;
+}
+
+namespace WebCore {
+struct RetrieveRecordsOptions;
+}
 
 namespace WebKit {
 class CacheStorageCache;
@@ -64,8 +71,8 @@ public:
     void unlockStorage(IPC::Connection::UniqueID);
 
     void connectionClosed(IPC::Connection::UniqueID);
-    bool hasDataInMemory();
-    bool isActive();
+    bool NODELETE hasDataInMemory();
+    bool NODELETE isActive();
     String representationString();
     FileSystem::Salt salt() const { return m_salt; }
     void requestSpace(uint64_t size, CompletionHandler<void(bool)>&&);

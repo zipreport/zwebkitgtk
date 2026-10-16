@@ -24,6 +24,9 @@
  */
 
 #include "config.h"
+
+#if ENABLE(VIDEO)
+
 #include "JSHTMLMediaElement.h"
 
 #include "TrackOpaqueRoot.h"
@@ -32,11 +35,13 @@
 namespace WebCore {
 
 template<typename Visitor>
-void JSHTMLMediaElement::visitAdditionalChildren(Visitor& visitor)
+void JSHTMLMediaElement::visitAdditionalChildrenInGCThread(Visitor& visitor)
 {
     addWebCoreOpaqueRoot(visitor, wrapped().trackOpaqueRoot().opaqueRoot());
 }
 
-DEFINE_VISIT_ADDITIONAL_CHILDREN(JSHTMLMediaElement);
+DEFINE_VISIT_ADDITIONAL_CHILDREN_IN_GC_THREAD(JSHTMLMediaElement);
 
 } // namespace WebCore
+
+#endif

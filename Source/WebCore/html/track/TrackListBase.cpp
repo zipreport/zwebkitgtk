@@ -66,11 +66,11 @@ void TrackListBase::setOpaqueRoot(TrackOpaqueRoot& trackOpaqueRoot)
         track->setOpaqueRoot(trackOpaqueRoot);
 }
 
-WebCoreOpaqueRoot TrackListBase::opaqueRoot()
+WebCoreOpaqueRoot TrackListBase::opaqueRoot() const
 {
     if (RefPtr trackOpaqueRoot = m_trackOpaqueRoot)
         return trackOpaqueRoot->opaqueRoot();
-    return WebCoreOpaqueRoot { this };
+    return WebCoreOpaqueRoot { const_cast<TrackListBase*>(this) };
 }
 
 unsigned TrackListBase::length() const

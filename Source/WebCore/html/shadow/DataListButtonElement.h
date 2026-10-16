@@ -54,10 +54,10 @@ private:
     explicit DataListButtonElement(Document&, DataListButtonOwner&);
 
     bool isDataListButtonElement() const final { return true; }
-    std::optional<Style::UnadjustedStyle> resolveCustomStyle(const Style::ResolutionContext&, const RenderStyle* shadowHostStyle) final;
+    std::optional<Style::UnadjustedStyle> resolveCustomStyle(const Style::ResolutionContext&, const Style::ComputedStyle* shadowHostStyle) final;
 
-    void defaultEventHandler(Event&) override;
-    bool isDisabledFormControl() const override;
+    void defaultEventHandler(Event&) final;
+    bool isDisabledFormControl() const final;
 
     WeakPtr<DataListButtonOwner> m_owner;
     bool m_canAdjustStyleForAppearance { true };

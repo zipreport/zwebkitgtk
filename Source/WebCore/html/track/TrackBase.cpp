@@ -90,7 +90,7 @@ TrackBase::~TrackBase() = default;
 
 void TrackBase::didMoveToNewDocument(Document& newDocument)
 {
-    observeContext(newDocument.protectedContextDocument().ptr());
+    observeContext(protect(newDocument.contextDocument()).ptr());
 }
 
 void TrackBase::setOpaqueRoot(TrackOpaqueRoot& opaqueRoot)
@@ -98,7 +98,7 @@ void TrackBase::setOpaqueRoot(TrackOpaqueRoot& opaqueRoot)
     m_trackOpaqueRoot = opaqueRoot;
 }
 
-WebCoreOpaqueRoot TrackBase::opaqueRoot()
+WebCoreOpaqueRoot TrackBase::opaqueRoot() const
 {
     if (RefPtr trackOpaqueRoot = m_trackOpaqueRoot)
         return trackOpaqueRoot->opaqueRoot();
@@ -135,7 +135,7 @@ TrackListBase* TrackBase::trackList() const
 }
 
 // See: https://tools.ietf.org/html/bcp47#section-2.1
-static bool isValidBCP47LanguageTag(const String& languageTag)
+static bool NODELETE isValidBCP47LanguageTag(const String& languageTag)
 {
     auto const length = languageTag.length();
 

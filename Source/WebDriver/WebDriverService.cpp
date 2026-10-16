@@ -33,7 +33,9 @@
 #include <cmath>
 #include <ranges>
 #include <wtf/Compiler.h>
+#include <wtf/FileSystem.h>
 #include <wtf/LoggerHelper.h>
+#include <wtf/MonotonicTime.h>
 #include <wtf/RunLoop.h>
 #include <wtf/SortedArrayMap.h>
 #include <wtf/TZoneMallocInlines.h>
@@ -95,6 +97,9 @@ static void printUsageStatement(const char* programName)
     SAFE_PRINTF("               --bidi-port=<port>        Port number to use for BiDi's WebSocket connections\n");
 #endif
     SAFE_PRINTF("               --replace-on-new-session  Replace the existing session on new session request\n");
+    SAFE_PRINTF("\nEnvironment variables:\n");
+    SAFE_PRINTF("  WEBKIT_DEBUG=<channel>[,<channel>...]    Enable verbose logging for the given channels.\n");
+    SAFE_PRINTF("                                           Useful channels include: SessionHost, WebDriverClassic, and WebDriverBiDi (when enabled).\n");
 }
 
 int WebDriverService::run(int argc, char** argv)
@@ -179,34 +184,61 @@ int WebDriverService::run(int argc, char** argv)
 
     auto port = parseInteger<uint16_t>(portString);
     if (!port) {
+        RELEASE_LOG_ERROR(WebDriverClassic, "Invalid port %s provided", portString.utf8().data());
         fprintf(stderr, "Invalid port %s provided\n", portString.utf8().data());
         return EXIT_FAILURE;
     }
 
 #if ENABLE(WEBDRIVER_BIDI)
-    auto bidiPort = parseInteger<uint16_t>(bidiPortString);
-    if (!bidiPort) {
-        const int16_t bidiPortIncrement = *port == std::numeric_limits<uint16_t>::max() ? -1 : 1;
-        bidiPort = { *port + bidiPortIncrement };
-        fprintf(stderr, "Invalid WebSocket BiDi port %s provided. Defaulting to %d.\n", bidiPortString.utf8().data(), *bidiPort);
+    std::optional<uint16_t> bidiPort;
+    if (!bidiPortString.isNull()) {
+        bidiPort = parseInteger<uint16_t>(bidiPortString);
+        if (!bidiPort) {
+            RELEASE_LOG_ERROR(WebDriverBiDi, "Invalid WebSocket BiDi port %s explicitly provided. Aborting.", bidiPortString.utf8().data());
+            SAFE_FPRINTF(stderr, "Invalid WebSocket BiDi port %s explicitly provided. Aborting.\n", bidiPortString.utf8());
+            return EXIT_FAILURE;
+        }
+    } else {
+        RELEASE_LOG_INFO(WebDriverBiDi, "No explicit WebSocket BiDi port requested. Defaulting to an OS-provided one.");
+        bidiPort = 0;
     }
 #endif
 
     WTF::initializeMainThread();
 
     CString hostStr = host && !host->isNull() ? host->utf8() : "local";
+    auto programName = FileSystem::lastComponentOfPathIgnoringTrailingSlash(String::fromLatin1(argv[0]));
+    if (programName.isEmpty())
+        programName = "WebDriver"_s;
+    auto programNameStr = programName.utf8();
+
 #if ENABLE(WEBDRIVER_BIDI)
-    if (!m_bidiServer->listen(host ? *host : nullString(), *bidiPort)) {
-        fprintf(stderr, "FATAL: Unable to listen for WebSocket BiDi server at host %s and port %d.\n", hostStr.data(), *bidiPort);
-        return EXIT_FAILURE;
-    }
-    RELEASE_LOG(WebDriverBiDi, "Started WebSocket BiDi server with host %s and port %d", hostStr.data(), *bidiPort);
-#endif // ENABLE(WEBDRIVER_BIDI)
+    if (m_targetAddress.isEmpty())
+        RELEASE_LOG_INFO(WebDriverClassic, "%s starting: http=%s:%d bidi=%d", programNameStr.data(), hostStr.data(), *port, *bidiPort);
+    else
+        RELEASE_LOG_INFO(WebDriverClassic, "%s starting: http=%s:%d bidi=%d target=%s:%d", programNameStr.data(), hostStr.data(), *port, *bidiPort, m_targetAddress.utf8().data(), m_targetPort);
+#else
+    if (m_targetAddress.isEmpty())
+        RELEASE_LOG_INFO(WebDriverClassic, "%s starting: http=%s:%d", programNameStr.data(), hostStr.data(), *port);
+    else
+        RELEASE_LOG_INFO(WebDriverClassic, "%s starting: http=%s:%d target=%s:%d", programNameStr.data(), hostStr.data(), *port, m_targetAddress.utf8().data(), m_targetPort);
+#endif
+
     if (!m_server.listen(host, *port)) {
+        RELEASE_LOG_ERROR(WebDriverClassic, "Unable to listen for HTTP server at host %s and port %d", hostStr.data(), *port);
         fprintf(stderr, "FATAL: Unable to listen for HTTP server at host %s and port %d.\n", hostStr.data(), *port);
         return EXIT_FAILURE;
     }
-    RELEASE_LOG(WebDriverClassic, "Started HTTP server with host %s and port %d", hostStr.data(), *port);
+    RELEASE_LOG_INFO(WebDriverClassic, "Started HTTP server with host %s and port %d", hostStr.data(), *port);
+#if ENABLE(WEBDRIVER_BIDI)
+    auto bidiServerURL = m_bidiServer->listen(host ? *host : nullString(), *bidiPort);
+    if (!bidiServerURL) {
+        RELEASE_LOG_ERROR(WebDriverBiDi, "Unable to listen for WebSocket BiDi server at host %s and port %d", hostStr.data(), *bidiPort);
+        fprintf(stderr, "FATAL: Unable to listen for WebSocket BiDi server at host %s and port %d.\n", hostStr.data(), *bidiPort);
+        return EXIT_FAILURE;
+    }
+    RELEASE_LOG_INFO(WebDriverBiDi, "Started WebSocket BiDi server at %s", bidiServerURL->utf8().data());
+#endif // ENABLE(WEBDRIVER_BIDI)
 
     RunLoop::run();
 
@@ -297,14 +329,12 @@ const WebDriverService::Command WebDriverService::s_commands[] = {
 #if ENABLE(WEBDRIVER_BIDI)
 const WebDriverService::BidiCommand WebDriverService::s_bidiCommands[] = {
     { "session.status"_s, &WebDriverService::bidiSessionStatus },
-    { "session.subscribe"_s, &WebDriverService::bidiSessionSubscribe },
-    { "session.unsubscribe"_s, &WebDriverService::bidiSessionUnsubscribe },
 };
 #endif
 
 std::optional<WebDriverService::HTTPMethod> WebDriverService::toCommandHTTPMethod(const String& method)
 {
-    static constexpr SortedArrayMap httpMethods { std::to_array<std::pair<ComparableLettersLiteral, WebDriverService::HTTPMethod>>({
+    static constexpr SortedArrayMap httpMethods { WTF::toArray<std::pair<ComparableLettersLiteral, WebDriverService::HTTPMethod>>({
         { "delete"_s, WebDriverService::HTTPMethod::Delete },
         { "get"_s, WebDriverService::HTTPMethod::Get },
         { "post"_s, WebDriverService::HTTPMethod::Post },
@@ -349,15 +379,27 @@ bool WebDriverService::findCommand(HTTPMethod method, const String& path, Comman
 
 void WebDriverService::handleRequest(HTTPRequestHandler::Request&& request, Function<void (HTTPRequestHandler::Response&&)>&& replyHandler)
 {
+    Function<void (HTTPRequestHandler::Response&&)> actualReplyHandler = WTF::move(replyHandler);
+
+#if !RELEASE_LOG_DISABLED
+    if (LOG_CHANNEL(WebDriverClassic).state != WTFLogChannelState::Off) {
+        RELEASE_LOG_INFO(WebDriverClassic, "HTTP request %s %s (body=%zu bytes)", request.method.utf8().data(), request.path.utf8().data(), request.dataLength);
+        actualReplyHandler = [startTime = MonotonicTime::now(), replyHandler = WTF::move(actualReplyHandler)](HTTPRequestHandler::Response&& response) mutable {
+            RELEASE_LOG_INFO(WebDriverClassic, "HTTP response %u in %.0fms", response.statusCode, (MonotonicTime::now() - startTime).milliseconds());
+            replyHandler(WTF::move(response));
+        };
+    }
+#endif
+
     auto method = toCommandHTTPMethod(request.method);
     if (!method) {
-        sendResponse(WTF::move(replyHandler), CommandResult::fail(CommandResult::ErrorCode::UnknownCommand, makeString("Unknown method: "_s, request.method)));
+        sendResponse(WTF::move(actualReplyHandler), CommandResult::fail(CommandResult::ErrorCode::UnknownCommand, makeString("Unknown method: "_s, request.method)));
         return;
     }
     CommandHandler handler;
     HashMap<String, String> parameters;
     if (!findCommand(method.value(), request.path, &handler, parameters)) {
-        sendResponse(WTF::move(replyHandler), CommandResult::fail(CommandResult::ErrorCode::UnknownCommand, makeString("Unknown command: "_s, request.path)));
+        sendResponse(WTF::move(actualReplyHandler), CommandResult::fail(CommandResult::ErrorCode::UnknownCommand, makeString("Unknown command: "_s, request.path)));
         return;
     }
 
@@ -365,13 +407,13 @@ void WebDriverService::handleRequest(HTTPRequestHandler::Request&& request, Func
     if (method.value() == HTTPMethod::Post) {
         auto messageValue = JSON::Value::parseJSON(String::fromUTF8({ request.data, request.dataLength }));
         if (!messageValue) {
-            sendResponse(WTF::move(replyHandler), CommandResult::fail(CommandResult::ErrorCode::InvalidArgument, "Invalid JSON in request body"_s));
+            sendResponse(WTF::move(actualReplyHandler), CommandResult::fail(CommandResult::ErrorCode::InvalidArgument, "Invalid JSON in request body"_s));
             return;
         }
 
         parametersObject = messageValue->asObject();
         if (!parametersObject) {
-            sendResponse(WTF::move(replyHandler), CommandResult::fail(CommandResult::ErrorCode::InvalidArgument, "Expected JSON object in request body"_s));
+            sendResponse(WTF::move(actualReplyHandler), CommandResult::fail(CommandResult::ErrorCode::InvalidArgument, "Expected JSON object in request body"_s));
             return;
         }
     } else
@@ -379,8 +421,8 @@ void WebDriverService::handleRequest(HTTPRequestHandler::Request&& request, Func
     for (const auto& parameter : parameters)
         parametersObject->setString(parameter.key, parameter.value);
 
-    ((*this).*handler)(WTF::move(parametersObject), [this, replyHandler = WTF::move(replyHandler)](CommandResult&& result) mutable {
-        sendResponse(WTF::move(replyHandler), WTF::move(result));
+    ((*this).*handler)(WTF::move(parametersObject), [this, actualReplyHandler = WTF::move(actualReplyHandler)](CommandResult&& result) mutable {
+        sendResponse(WTF::move(actualReplyHandler), WTF::move(result));
     });
 }
 
@@ -1112,6 +1154,7 @@ void WebDriverService::createSession(Vector<Capabilities>&& capabilitiesList, Re
             capabilitiesObject->setBoolean("acceptInsecureCerts"_s, capabilities.acceptInsecureCerts.value_or(false));
             capabilitiesObject->setBoolean("strictFileInteractability"_s, capabilities.strictFileInteractability.value_or(false));
             capabilitiesObject->setBoolean("setWindowRect"_s, capabilities.setWindowRect.value_or(true));
+            capabilitiesObject->setInteger("webkit:processID"_s, capabilities.processID.value_or(0));
             switch (capabilities.unhandledPromptBehavior.value_or(UnhandledPromptBehavior::DismissAndNotify)) {
             case UnhandledPromptBehavior::Dismiss:
                 capabilitiesObject->setString("unhandledPromptBehavior"_s, "dismiss"_s);
@@ -2762,95 +2805,6 @@ void WebDriverService::bidiSessionStatus(unsigned id, RefPtr<JSON::Object>&&, Fu
         result->setString("message"_s, "Maximum number of sessions created"_s);
 
     completionHandler(WebSocketMessageHandler::Message::reply("success"_s, id, WTF::move(result)));
-}
-
-void WebDriverService::bidiSessionSubscribe(unsigned id, RefPtr<JSON::Object>&&parameters, Function<void(WebSocketMessageHandler::Message&&)>&& completionHandler)
-{
-    // https://w3c.github.io/webdriver-bidi/#command-session-subscribe
-    auto eventNamesJSON = parameters->getArray("events"_s);
-
-    if (!eventNamesJSON) {
-        completionHandler(WebSocketMessageHandler::Message::fail(CommandResult::ErrorCode::InvalidArgument, std::nullopt, "Missing 'events' parameter"_s, id));
-        return;
-    }
-
-    // FIXME: Support event priorities.
-    // https://bugs.webkit.org/show_bug.cgi?id=282436
-    // FIXME: Support by-context subscriptions.
-    // https://bugs.webkit.org/show_bug.cgi?id=282981
-    Vector<String> eventNames;
-    for (auto& eventNameJS : *eventNamesJSON) {
-        auto eventName = eventNameJS->asString();
-        if (!eventName) {
-            completionHandler(WebSocketMessageHandler::Message::fail(CommandResult::ErrorCode::InvalidArgument, std::nullopt, "Invalid event name"_s, id));
-            return;
-        }
-        eventNames.append(eventName);
-    }
-    m_session->subscribeForEvents(eventNames, { }, { }, [id, completionHandler = WTF::move(completionHandler)](CommandResult&& subscriptionResult) mutable {
-        if (subscriptionResult.isError()) {
-            auto errorMessage = subscriptionResult.errorMessage() ? subscriptionResult.errorMessage() : "Failed to subscribe"_s;
-            completionHandler(WebSocketMessageHandler::Message::fail(CommandResult::ErrorCode::InvalidArgument, std::nullopt, errorMessage, id));
-            return;
-        }
-        auto result = JSON::Object::create();
-        result->setString("subscription"_s, subscriptionResult.result()->asString());
-
-        completionHandler(WebSocketMessageHandler::Message::reply("success"_s, id, WTF::move(result)));
-    });
-}
-
-void WebDriverService::bidiSessionUnsubscribe(unsigned id, RefPtr<JSON::Object>&&parameters, Function<void(WebSocketMessageHandler::Message&&)>&& completionHandler)
-{
-    // https://w3c.github.io/webdriver-bidi/#command-session-unsubscribe
-    auto subscriptions = parameters->getArray("subscriptions"_s);
-    if (!subscriptions) {
-        auto events = parameters->getArray("events"_s);
-        if (!events) {
-            completionHandler(WebSocketMessageHandler::Message::fail(CommandResult::ErrorCode::InvalidArgument, std::nullopt, "Missing either 'events' or 'subscriptions' parameter"_s, id));
-            return;
-        }
-
-        Vector<String> eventNames;
-        for (auto& event : *events) {
-            auto eventName = event->asString();
-            if (!eventName) {
-                completionHandler(WebSocketMessageHandler::Message::fail(CommandResult::ErrorCode::InvalidArgument, std::nullopt, "Invalid event name"_s, id));
-                return;
-            }
-
-            eventNames.append(eventName);
-        }
-
-        m_session->unsubscribeByEventName(eventNames, [id, completionHandler = WTF::move(completionHandler)](CommandResult&& result) mutable {
-            if (result.isError()) {
-                auto errorMessage = result.errorMessage() ? result.errorMessage() : "Failed to unsubscribe"_s;
-                completionHandler(WebSocketMessageHandler::Message::fail(result.errorCode(), std::nullopt, errorMessage, id));
-                return;
-            }
-            completionHandler(WebSocketMessageHandler::Message::reply("success"_s, id, JSON::Value::null()));
-        });
-        return;
-    }
-
-    Vector<String> subscriptionsIDs;
-    for (auto& subscription : *subscriptions) {
-        auto subscriptionID = subscription->asString();
-        if (!subscriptionID) {
-            completionHandler(WebSocketMessageHandler::Message::fail(CommandResult::ErrorCode::InvalidArgument, std::nullopt, "Invalid subscription ID"_s, id));
-            return;
-        }
-        subscriptionsIDs.append(subscriptionID);
-    }
-
-    m_session->unsubscribeByIDs(WTF::move(subscriptionsIDs), [id, completionHandler = WTF::move(completionHandler)](CommandResult&& result) mutable {
-        if (result.isError()) {
-            auto errorMessage = result.errorMessage() ? result.errorMessage() : "Failed to unsubscribe"_s;
-            completionHandler(WebSocketMessageHandler::Message::fail(result.errorCode(), std::nullopt, errorMessage, id));
-            return;
-        }
-        completionHandler(WebSocketMessageHandler::Message::reply("success"_s, id, JSON::Value::null()));
-    });
 }
 
 void WebDriverService::clientDisconnected(const WebSocketMessageHandler::Connection& connection)

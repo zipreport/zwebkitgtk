@@ -86,7 +86,6 @@ let searchResults = [];
 
 // Exports
 window.onInitSearch = onInitSearch;
-window.hideResults = hideResults;
 
 /* Event handlers */
 
@@ -183,24 +182,17 @@ function hideSearchResults() {
     }
 }
 
-function createResultsTitle(query, n_results) {
-    // Ensure we're returning an escaped query string, to ensure we
-    // prevent XSS vulnerabilities
-    let h1 = document.createElement("h1");
-    let text = document.createTextNode("Results for “" + query + "” (" + n_results + ")");
-    h1.appendChild(text)
-    return h1;
-}
+function renderResults(query, results) {
+    let html = "";
 
-function createResultsContent(results) {
-    let search_results = document.createElement("div");
-    search_results.setAttribute("id", "search-results");
+    html += "<h1>Results for &quot;" + query + "&quot; (" + results.length + ")</h1>" +
+                "<div id=\"search-results\">"
 
     if (results.length === 0) {
-        search_results.textContent = "No results found.";
+        html += "No results found.";
     }
     else {
-        let html = "<div class=\"results\"><dl>";
+        html += "<div class=\"results\"><dl>";
         results.forEach(function(item) {
             html += "<dt class=\"result " + TYPE_CLASSES[item.type] + "\">" +
                       "<a href=\"" + item.href + "\">" + item.text + "</a>" +
@@ -212,11 +204,11 @@ function createResultsContent(results) {
                     "<dd>" + item.summary + "</dd>";
         });
         html += "</dl></div>";
-
-        search_results.innerHTML = html;
     }
 
-    return search_results;
+    html += "</div>";
+
+    return html;
 }
 
 function showResults(query, results) {
@@ -226,20 +218,12 @@ function showResults(query, results) {
         window.history.replaceState(refs.input.value, "", baseUrl + extra + window.location.hash);
     }
 
-    window.title = "Results for “" + query + "” (" + results.length + ")";
+    window.title = "Results for: " + query;
     window.scroll({ top: 0 })
-    refs.search.appendChild(createResultsTitle(query, results.length));
-    refs.search.appendChild(createResultsContent(results));
+    refs.search.innerHTML = renderResults(query, results);
     showSearchResults(search);
 }
 
-function hideResults() {
-    if (window.history && typeof window.history.pushState === "function") {
-        let baseUrl = getNakedUrl();
-        window.history.replaceState(refs.input.value, "", baseUrl + window.location.hash);
-    }
-    hideSearchResults();
-}
 
 /* Search data instance */
 
