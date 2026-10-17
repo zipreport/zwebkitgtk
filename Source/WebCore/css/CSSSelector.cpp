@@ -266,6 +266,8 @@ unsigned CSSSelector::specificityForPage() const
                 break;
             case PagePseudoClass::Left:
             case PagePseudoClass::Right:
+            case PagePseudoClass::Blank:
+            case PagePseudoClass::Nth:
                 s += 1;
                 break;
             }
@@ -662,6 +664,12 @@ String CSSSelector::selectorText(StringView separator, StringView rightSide) con
                 break;
             case PagePseudoClass::Right:
                 builder.append(":right"_s);
+                break;
+            case PagePseudoClass::Blank:
+                builder.append(":blank"_s);
+                break;
+            case PagePseudoClass::Nth:
+                builder.append(":nth("_s, selector->argument(), ")"_s);
                 break;
             }
         }

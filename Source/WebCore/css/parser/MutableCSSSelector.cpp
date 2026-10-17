@@ -40,6 +40,8 @@ std::unique_ptr<MutableCSSSelector> MutableCSSSelector::parsePagePseudoSelector(
         pseudoType = CSSSelector::PagePseudoClass::Left;
     else if (equalLettersIgnoringASCIICase(pseudoTypeString, "right"_s))
         pseudoType = CSSSelector::PagePseudoClass::Right;
+    else if (equalLettersIgnoringASCIICase(pseudoTypeString, "blank"_s))
+        pseudoType = CSSSelector::PagePseudoClass::Blank;
     else
         return nullptr;
 

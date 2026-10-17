@@ -72,6 +72,7 @@ public:
 
     void setPseudoElement(CSSSelector::PseudoElement type) { m_selector.setPseudoElement(type); }
     void setPseudoClass(CSSSelector::PseudoClass type) { m_selector.setPseudoClass(type); }
+    void setPagePseudoClass(CSSSelector::PagePseudoClass type) { m_selector.setPagePseudoClass(type); }
 
     void adoptSelectorVector(MutableCSSSelectorList&&);
     void setArgumentList(FixedVector<AtomString>);

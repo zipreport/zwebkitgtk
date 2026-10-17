@@ -120,6 +120,8 @@ public:
         First,
         Left,
         Right,
+        Blank,
+        Nth,
     };
 
     enum AttributeMatchType { CaseSensitive, CaseInsensitive };
