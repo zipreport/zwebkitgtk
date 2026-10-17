@@ -277,6 +277,9 @@ static std::optional<CSS::Content> consumeUnresolvedContent(CSSParserTokenRange&
         case CSSValueCounters:
             return consumeUnresolvedContentCountersFunction(consumeFunction(range), state);
         case CSSValueString: {
+            // `string()` is only valid in a page margin box (CSS GCPM).
+            if (state.currentRule != StyleRuleType::Page && state.currentRule != StyleRuleType::Margin)
+                return std::nullopt;
             // string( <custom-ident> [ , first | start | last ]? )
             auto args = consumeFunction(range);
             auto token = args.consumeIncludingWhitespace();
