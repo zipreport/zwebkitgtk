@@ -64,6 +64,7 @@
 #endif
 #elif USE(SKIA)
 #include <WebCore/GraphicsContextSkia.h>
+#include <WebCore/Settings.h>
 WTF_IGNORE_WARNINGS_IN_THIRD_PARTY_CODE_BEGIN
 #include <skia/docs/SkPDFDocument.h>
 #include <skia/docs/SkPDFJpegHelpers.h>
@@ -725,7 +726,7 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
 
     // WebPrint M3: paint the page's CSS margin boxes (@page { @top-* .. }) into
     // the page margins, driven by the parsed stylesheet (see PrintContext).
-    {
+    if (m_printContext->frame() && m_printContext->frame()->settings().webPrintPagedMedia()) {
         using namespace WebCore;
         double marginLeftPx = gtk_page_setup_get_left_margin(m_pageSetup.get(), GTK_UNIT_INCH) * m_xDPI;
         double marginTopPx = gtk_page_setup_get_top_margin(m_pageSetup.get(), GTK_UNIT_INCH) * m_yDPI;
