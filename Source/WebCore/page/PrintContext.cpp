@@ -43,7 +43,9 @@
 #include "StyleRule.h"
 #include <functional>
 #include <limits>
+#include <wtf/ASCIICType.h>
 #include <wtf/HashMap.h>
+#include <wtf/text/StringBuilder.h>
 #include "RenderStyle+GettersInlines.h"
 #include "RenderView.h"
 #include "Settings.h"
@@ -293,31 +295,49 @@ void PrintContext::spoolPage(GraphicsContext& ctx, int pageNumber, float width)
 static String marginContentText(const StyleRuleMargin& margin, int pageIndex, size_t totalPages, const HashMap<AtomString, String>& runningValues)
 {
     auto value = margin.properties().getPropertyValue(CSSPropertyContent);
-    if (value.isEmpty())
+    if (value.isEmpty() || value == "none"_s || value == "normal"_s)
         return { };
-    String text = value;
-    // Replace the longer token first so `counter(page)` does not match inside it.
-    text = makeStringByReplacingAll(text, "counter(pages)"_s, String::number(totalPages));
-    text = makeStringByReplacingAll(text, "counter(page)"_s, String::number(pageIndex + 1));
 
-    // `string(NAME)` running content.
-    size_t search = 0;
-    while (search < text.length()) {
-        auto start = text.find("string("_s, search);
-        if (start == notFound)
-            break;
-        auto close = text.find(')', start);
-        if (close == notFound)
-            break;
-        auto name = text.substring(start + 7, close - (start + 7));
-        String replacement = runningValues.get(AtomString { name });
-        text = makeString(text.substring(0, start), replacement, text.substring(close + 1));
-        search = start + replacement.length();
+    // Render the serialized content list (`"text" counter(page) string(name)`)
+    // by scanning tokens: quoted strings are literal text, `counter()` and
+    // `string()` are resolved. Global string replacement (the previous
+    // approach) corrupted content that literally contained quotes or the tokens.
+    StringBuilder out;
+    unsigned i = 0;
+    unsigned length = value.length();
+    while (i < length) {
+        UChar c = value[i];
+        if (isASCIIWhitespace(c)) {
+            ++i;
+            continue;
+        }
+        if (c == '"' || c == '\'') {
+            UChar quote = c;
+            ++i;
+            while (i < length && value[i] != quote) {
+                if (value[i] == '\\' && i + 1 < length)
+                    ++i;
+                out.append(value[i]);
+                ++i;
+            }
+            if (i < length)
+                ++i;
+            continue;
+        }
+        unsigned start = i;
+        while (i < length && !isASCIIWhitespace(value[i]) && value[i] != '"' && value[i] != '\'')
+            ++i;
+        auto token = value.substring(start, i - start);
+        if (token.startsWith("counter("_s) && token.endsWith(')')) {
+            auto arg = token.substring(8, token.length() - 9);
+            out.append(arg == "pages"_s ? String::number(totalPages) : String::number(pageIndex + 1));
+        } else if (token.startsWith("string("_s) && token.endsWith(')')) {
+            auto arg = token.substring(7, token.length() - 8);
+            out.append(runningValues.get(AtomString { arg }));
+        }
+        // Other functions/keywords (url(), attr(), normal) contribute no text.
     }
-
-    text = makeStringByReplacingAll(text, "\""_s, emptyString());
-    text = makeStringByReplacingAll(text, "'"_s, emptyString());
-    return text;
+    return out.toString();
 }
 
 static float cssLengthToPx(const String& value)
@@ -373,41 +393,47 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
     if (!documentElement || !documentElement->renderStyle())
         return boxes;
 
+    // Collect `string-set` entries (name, document top, value) once per print
+    // job; resolving per-page values from the cache avoids re-walking the whole
+    // render tree for every page.
+    if (!m_runningStringsComputed) {
+        m_runningStringsComputed = true;
+        if (auto* renderView = document->renderView()) {
+            std::function<void(RenderObject&)> walk = [&](RenderObject& object) {
+                if (auto* renderElement = dynamicDowncast<RenderElement>(object)) {
+                    auto& style = renderElement->style();
+                    if (!style.stringSet().isNone()) {
+                        String content;
+                        bool contentResolved = false;
+                        for (auto& entry : style.stringSet().values()) {
+                            String value = entry.literal;
+                            if (entry.usesContent) {
+                                if (!contentResolved) {
+                                    if (auto* element = renderElement->element())
+                                        content = element->textContent();
+                                    contentResolved = true;
+                                }
+                                value = content;
+                            }
+                            m_runningStringEntries.append({ entry.name, renderElement->absoluteBoundingBoxRect().y(), value });
+                        }
+                    }
+                }
+                for (auto* child = object.firstChildSlow(); child; child = child->nextSibling())
+                    walk(*child);
+            };
+            walk(*renderView);
+        }
+    }
+
     // Resolve running named strings (`string-set` / `string(NAME)`) that apply
     // to this page: the last assignment before the page's end takes effect.
     HashMap<AtomString, String> runningValues;
-    if (auto* renderView = document->renderView()) {
+    if (!m_runningStringEntries.isEmpty()) {
         int threshold = std::numeric_limits<int>::max();
         if (static_cast<size_t>(pageIndex + 1) < pageCount())
             threshold = pageRects()[pageIndex + 1].y();
-
-        Vector<std::tuple<AtomString, int, String>> entries;
-        std::function<void(RenderObject&)> walk = [&](RenderObject& object) {
-            if (auto* renderElement = dynamicDowncast<RenderElement>(object)) {
-                auto& style = renderElement->style();
-                if (!style.stringSet().isNone()) {
-                    String content;
-                    bool contentResolved = false;
-                    for (auto& entry : style.stringSet().values()) {
-                        String value = entry.literal;
-                        if (entry.usesContent) {
-                            if (!contentResolved) {
-                                if (auto* element = renderElement->element())
-                                    content = element->textContent();
-                                contentResolved = true;
-                            }
-                            value = content;
-                        }
-                        entries.append({ entry.name, renderElement->absoluteBoundingBoxRect().y(), value });
-                    }
-                }
-            }
-            for (auto* child = object.firstChildSlow(); child; child = child->nextSibling())
-                walk(*child);
-        };
-        walk(*renderView);
-
-        for (auto& [name, top, value] : entries) {
+        for (auto& [name, top, value] : m_runningStringEntries) {
             if (top < threshold)
                 runningValues.set(name, value);
         }

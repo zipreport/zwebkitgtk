@@ -23,10 +23,12 @@
 #include <WebCore/BoxExtents.h>
 #include <WebCore/Color.h>
 #include <WebCore/FrameDestructionObserver.h>
+#include <tuple>
 #include <wtf/Forward.h>
 #include <wtf/HashMap.h>
 #include <wtf/TZoneMalloc.h>
 #include <wtf/Vector.h>
+#include <wtf/text/AtomString.h>
 #include <wtf/text/WTFString.h>
 
 namespace WebCore {
@@ -126,6 +128,11 @@ private:
     std::unique_ptr<HashMap<String, Ref<Element>>> m_linkedDestinations;
     // Used to prevent misuses of begin() and end() (e.g., call end without begin).
     bool m_isPrinting { false };
+    // WebPrint: `string-set` entries (name, document top, value) walked once per
+    // print job; marginBoxesForPage resolves per-page values from this cache
+    // instead of re-walking the render tree for every page.
+    mutable bool m_runningStringsComputed { false };
+    mutable Vector<std::tuple<AtomString, int, String>> m_runningStringEntries;
 };
 
 } // namespace WebCore
