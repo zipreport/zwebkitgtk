@@ -291,7 +291,44 @@ void PrintContext::spoolPage(GraphicsContext& ctx, int pageNumber, float width)
     ctx.restore();
 }
 
-static String marginContentText(const StyleRuleMargin& margin, int pageIndex, size_t totalPages, const HashMap<AtomString, String>& runningValues)
+static void appendResolvedString(StringBuilder& out, const String& rawArgs,
+    const HashMap<AtomString, String>& firstValues,
+    const HashMap<AtomString, String>& startValues,
+    const HashMap<AtomString, String>& lastValues)
+{
+    // args = `name` | `name, mode` | `name mode` | `name "mode"`
+    String args = rawArgs.trim(isASCIIWhitespace<UChar>);
+    unsigned i = 0;
+    unsigned n = args.length();
+    auto readToken = [&]() -> String {
+        while (i < n && (isASCIIWhitespace(args[i]) || args[i] == ','))
+            ++i;
+        bool quoted = i < n && (args[i] == '"' || args[i] == '\'');
+        UChar quote = quoted ? args[i] : 0;
+        if (quoted)
+            ++i;
+        unsigned start = i;
+        while (i < n && (quoted ? args[i] != quote : (args[i] != ',' && !isASCIIWhitespace(args[i]))))
+            ++i;
+        String token = args.substring(start, i - start);
+        if (quoted && i < n)
+            ++i;
+        return token;
+    };
+    String name = readToken();
+    String mode = readToken().convertToASCIILowercase();
+    if (mode == "start"_s)
+        out.append(startValues.get(AtomString { name }));
+    else if (mode == "last"_s)
+        out.append(lastValues.get(AtomString { name }));
+    else // default (and `first`)
+        out.append(firstValues.get(AtomString { name }));
+}
+
+static String marginContentText(const StyleRuleMargin& margin, int pageIndex, size_t totalPages,
+    const HashMap<AtomString, String>& firstValues,
+    const HashMap<AtomString, String>& startValues,
+    const HashMap<AtomString, String>& lastValues)
 {
     auto value = margin.properties().getPropertyValue(CSSPropertyContent);
     if (value.isEmpty() || value == "none"_s || value == "normal"_s)
@@ -323,18 +360,23 @@ static String marginContentText(const StyleRuleMargin& margin, int pageIndex, si
                 ++i;
             continue;
         }
-        unsigned start = i;
-        while (i < length && !isASCIIWhitespace(value[i]) && value[i] != '"' && value[i] != '\'')
+        unsigned identStart = i;
+        while (i < length && (isASCIIAlphanumeric(value[i]) || value[i] == '-' || value[i] == '_'))
             ++i;
-        auto token = value.substring(start, i - start);
-        if (token.startsWith("counter("_s) && token.endsWith(')')) {
-            auto arg = token.substring(8, token.length() - 9);
-            out.append(arg == "pages"_s ? String::number(totalPages) : String::number(pageIndex + 1));
-        } else if (token.startsWith("string("_s) && token.endsWith(')')) {
-            auto arg = token.substring(7, token.length() - 8);
-            out.append(runningValues.get(AtomString { arg }));
+        auto ident = value.substring(identStart, i - identStart);
+        if (i < length && value[i] == '(') {
+            auto close = value.find(')', i);
+            if (close == notFound)
+                break;
+            auto args = value.substring(i + 1, close - (i + 1));
+            if (ident == "counter"_s)
+                out.append(args == "pages"_s ? String::number(totalPages) : String::number(pageIndex + 1));
+            else if (ident == "string"_s)
+                appendResolvedString(out, args, firstValues, startValues, lastValues);
+            i = close + 1;
+            continue;
         }
-        // Other functions/keywords (url(), attr(), normal) contribute no text.
+        // A bare keyword (open-quote, …) contributes no text.
     }
     return out.toString();
 }
@@ -425,16 +467,44 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
         }
     }
 
-    // Resolve running named strings (`string-set` / `string(NAME)`) that apply
-    // to this page: the last assignment before the page's end takes effect.
-    HashMap<AtomString, String> runningValues;
+    // Resolve running named strings (`string()`/`string-set`) for this page.
+    // `first`/`last` are the first/last assignment on the page (falling back to
+    // the value carried in from earlier pages), and `start` is that carried
+    // value. `first` is the default per CSS GCPM.
+    HashMap<AtomString, String> firstValues;
+    HashMap<AtomString, String> startValues;
+    HashMap<AtomString, String> lastValues;
     if (!m_runningStringEntries.isEmpty()) {
-        int threshold = std::numeric_limits<int>::max();
-        if (static_cast<size_t>(pageIndex + 1) < pageCount())
-            threshold = pageRects()[pageIndex + 1].y();
-        for (auto& [name, top, value] : m_runningStringEntries) {
-            if (top < threshold)
-                runningValues.set(name, value);
+        int pageStart = pageRects()[pageIndex].y();
+        int pageEnd = static_cast<size_t>(pageIndex + 1) < pageCount()
+            ? pageRects()[pageIndex + 1].y() : std::numeric_limits<int>::max();
+
+        HashMap<AtomString, Vector<std::pair<int, String>>> byName;
+        for (auto& [name, top, value] : m_runningStringEntries)
+            byName.ensure(name, [] { return Vector<std::pair<int, String>> { }; }).iterator->value.append({ top, value });
+
+        for (auto& [name, entries] : byName) {
+            String carried;
+            for (auto& [top, value] : entries) {
+                if (top >= pageStart)
+                    break;
+                carried = value;
+            }
+            String firstOnPage, lastOnPage;
+            bool anyOnPage = false;
+            for (auto& [top, value] : entries) {
+                if (top < pageStart)
+                    continue;
+                if (top >= pageEnd)
+                    break;
+                if (!anyOnPage)
+                    firstOnPage = value;
+                lastOnPage = value;
+                anyOnPage = true;
+            }
+            startValues.set(name, carried);
+            firstValues.set(name, anyOnPage ? firstOnPage : carried);
+            lastValues.set(name, anyOnPage ? lastOnPage : carried);
         }
     }
 
@@ -452,9 +522,16 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
                 auto name = margin->name();
                 MarginBox box;
                 box.name = name;
-                box.text = marginContentText(*margin, pageIndex, totalPages, runningValues);
+                box.text = marginContentText(*margin, pageIndex, totalPages, firstValues, startValues, lastValues);
                 box.fontSize = cssLengthToPx(margin->properties().getPropertyValue(CSSPropertyFontSize));
                 box.color = cssColorValue(margin->properties().getPropertyValue(CSSPropertyColor));
+                box.fontFamily = margin->properties().getPropertyValue(CSSPropertyFontFamily);
+                box.fontStyle = margin->properties().getPropertyValue(CSSPropertyFontStyle);
+                auto fontWeightValue = margin->properties().getPropertyValue(CSSPropertyFontWeight);
+                if (fontWeightValue.startsWithIgnoringASCIICase("bold"_s))
+                    box.fontWeight = 700;
+                else if (!fontWeightValue.isEmpty())
+                    box.fontWeight = fontWeightValue.toFloat();
                 if (auto it = boxIndexByName.find(name); it != boxIndexByName.end())
                     boxes[it->value] = WTF::move(box);
                 else {

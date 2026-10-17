@@ -35,6 +35,7 @@
 #include <WebCore/DocumentLoader.h>
 #include <WebCore/FontCascade.h>
 #include <WebCore/FontSelector.h>
+#include <wtf/ASCIICType.h>
 #include <WebCore/FrameDestructionObserverInlines.h>
 #include <WebCore/FrameLoader.h>
 #include <WebCore/GraphicsContextSkia.h>
@@ -570,7 +571,9 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
             paperHeightPx *= inv;
         }
 
-        auto boxes = m_printContext->marginBoxesForPage(pageNumber, m_numberOfPagesToPrint);
+        // `counter(pages)` is the total number of pages in the document, not the
+        // size of the selected print range.
+        auto boxes = m_printContext->marginBoxesForPage(pageNumber, m_printContext->pageCount());
         if (!boxes.isEmpty()) {
             GraphicsContextStateSaver stateSaver(graphicsContext);
             graphicsContext.translate(-static_cast<float>(marginLeftPx), -static_cast<float>(marginTopPx));
@@ -584,62 +587,71 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
             const float topRightCornerX = paperWidthPx - marginRightPx * 0.5f;
 
             enum class Anchor { Left, Center, Right };
-            auto drawBox = [&](const String& text, float fontPx, const Color& color, float x, float y, Anchor anchor, float radians) {
-                if (text.isEmpty())
+            auto drawBox = [&](const PrintContext::MarginBox& box, float x, float y, Anchor anchor, float radians) {
+                if (box.text.isEmpty())
                     return;
-                double fontSize = fontPx * m_yDPI / 96.0;
+                float fpx = box.fontSize > 0 ? box.fontSize : 12.0f; // CSS px (~9pt)
+                double fontSize = fpx * m_yDPI / 96.0;
+                // font-family: take the first family, strip quotes.
+                String family = box.fontFamily;
+                if (auto comma = family.find(','); comma != notFound)
+                    family = family.left(comma);
+                family = family.trim(isASCIIWhitespace<UChar>);
+                if (family.length() >= 2 && (family[0] == '"' || family[0] == '\'') && family[family.length() - 1] == family[0])
+                    family = family.substring(1, family.length() - 2);
                 FontCascadeDescription description;
-                description.setOneFamily("Helvetica"_s);
+                description.setOneFamily(family.isEmpty() ? AtomString("Helvetica"_s) : AtomString(family));
+                if (box.fontWeight > 0)
+                    description.setWeight(FontSelectionValue(box.fontWeight));
                 description.setSpecifiedSize(fontSize);
                 description.setComputedSize(fontSize);
                 FontCascade font(WTF::move(description));
                 font.update(nullptr);
-                TextRun run(text);
+                TextRun run(box.text);
                 float tw = font.width(run);
                 float originX = anchor == Anchor::Center ? -tw / 2.0f : (anchor == Anchor::Right ? -tw : 0.0f);
                 GraphicsContextStateSaver saver(graphicsContext);
                 graphicsContext.translate(x, y);
                 if (radians)
                     graphicsContext.rotate(radians);
-                graphicsContext.setFillColor(color.isValid() ? color : Color::black);
+                graphicsContext.setFillColor(box.color.isValid() ? box.color : Color::black);
                 font.drawText(graphicsContext, run, FloatPoint(originX, static_cast<float>(fontSize) * 0.35f));
             };
 
             for (auto& box : boxes) {
-                float fpx = box.fontSize > 0 ? box.fontSize : 12.0f; // CSS px (12px ~= 9pt)
                 const auto& name = box.name;
                 if (name == "top-left"_s)
-                    drawBox(box.text, fpx, box.color, marginLeftPx, midTop, Anchor::Left, 0);
+                    drawBox(box, marginLeftPx, midTop, Anchor::Left, 0);
                 else if (name == "top-center"_s)
-                    drawBox(box.text, fpx, box.color, paperWidthPx / 2.0f, midTop, Anchor::Center, 0);
+                    drawBox(box, paperWidthPx / 2.0f, midTop, Anchor::Center, 0);
                 else if (name == "top-right"_s)
-                    drawBox(box.text, fpx, box.color, paperWidthPx - marginRightPx, midTop, Anchor::Right, 0);
+                    drawBox(box, paperWidthPx - marginRightPx, midTop, Anchor::Right, 0);
                 else if (name == "bottom-left"_s)
-                    drawBox(box.text, fpx, box.color, marginLeftPx, midBottom, Anchor::Left, 0);
+                    drawBox(box, marginLeftPx, midBottom, Anchor::Left, 0);
                 else if (name == "bottom-center"_s)
-                    drawBox(box.text, fpx, box.color, paperWidthPx / 2.0f, midBottom, Anchor::Center, 0);
+                    drawBox(box, paperWidthPx / 2.0f, midBottom, Anchor::Center, 0);
                 else if (name == "bottom-right"_s)
-                    drawBox(box.text, fpx, box.color, paperWidthPx - marginRightPx, midBottom, Anchor::Right, 0);
+                    drawBox(box, paperWidthPx - marginRightPx, midBottom, Anchor::Right, 0);
                 else if (name == "top-left-corner"_s)
-                    drawBox(box.text, fpx, box.color, midLeft, midTop, Anchor::Center, 0);
+                    drawBox(box, midLeft, midTop, Anchor::Center, 0);
                 else if (name == "top-right-corner"_s)
-                    drawBox(box.text, fpx, box.color, topRightCornerX, midTop, Anchor::Center, 0);
+                    drawBox(box, topRightCornerX, midTop, Anchor::Center, 0);
                 else if (name == "bottom-left-corner"_s)
-                    drawBox(box.text, fpx, box.color, midLeft, midBottom, Anchor::Center, 0);
+                    drawBox(box, midLeft, midBottom, Anchor::Center, 0);
                 else if (name == "bottom-right-corner"_s)
-                    drawBox(box.text, fpx, box.color, topRightCornerX, midBottom, Anchor::Center, 0);
+                    drawBox(box, topRightCornerX, midBottom, Anchor::Center, 0);
                 else if (name == "left-top"_s)
-                    drawBox(box.text, fpx, box.color, midLeft, contentTop + contentHeight / 6.0f, Anchor::Center, -1.5707963f);
+                    drawBox(box, midLeft, contentTop + contentHeight / 6.0f, Anchor::Center, -1.5707963f);
                 else if (name == "left-middle"_s)
-                    drawBox(box.text, fpx, box.color, midLeft, contentTop + contentHeight / 2.0f, Anchor::Center, -1.5707963f);
+                    drawBox(box, midLeft, contentTop + contentHeight / 2.0f, Anchor::Center, -1.5707963f);
                 else if (name == "left-bottom"_s)
-                    drawBox(box.text, fpx, box.color, midLeft, contentTop + contentHeight * 5.0f / 6.0f, Anchor::Center, -1.5707963f);
+                    drawBox(box, midLeft, contentTop + contentHeight * 5.0f / 6.0f, Anchor::Center, -1.5707963f);
                 else if (name == "right-top"_s)
-                    drawBox(box.text, fpx, box.color, midRight, contentTop + contentHeight / 6.0f, Anchor::Center, 1.5707963f);
+                    drawBox(box, midRight, contentTop + contentHeight / 6.0f, Anchor::Center, 1.5707963f);
                 else if (name == "right-middle"_s)
-                    drawBox(box.text, fpx, box.color, midRight, contentTop + contentHeight / 2.0f, Anchor::Center, 1.5707963f);
+                    drawBox(box, midRight, contentTop + contentHeight / 2.0f, Anchor::Center, 1.5707963f);
                 else if (name == "right-bottom"_s)
-                    drawBox(box.text, fpx, box.color, midRight, contentTop + contentHeight * 5.0f / 6.0f, Anchor::Center, 1.5707963f);
+                    drawBox(box, midRight, contentTop + contentHeight * 5.0f / 6.0f, Anchor::Center, 1.5707963f);
             }
         }
     }

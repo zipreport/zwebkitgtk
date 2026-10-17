@@ -277,11 +277,25 @@ static std::optional<CSS::Content> consumeUnresolvedContent(CSSParserTokenRange&
         case CSSValueCounters:
             return consumeUnresolvedContentCountersFunction(consumeFunction(range), state);
         case CSSValueString: {
+            // string( <custom-ident> [ , first | start | last ]? )
             auto args = consumeFunction(range);
             auto token = args.consumeIncludingWhitespace();
-            if (token.type() != IdentToken || !args.atEnd())
+            if (token.type() != IdentToken)
                 return std::nullopt;
-            return CSS::Content::Text { makeString("string("_s, token.value(), ")"_s) };
+            String name = token.value().toString();
+            String mode;
+            if (consumeCommaIncludingWhitespace(args)) {
+                auto modeToken = args.consumeIncludingWhitespace();
+                if (modeToken.type() != IdentToken || !args.atEnd())
+                    return std::nullopt;
+                mode = modeToken.value().toString().convertToASCIILowercase();
+                if (mode != "first"_s && mode != "start"_s && mode != "last"_s)
+                    return std::nullopt;
+            } else if (!args.atEnd())
+                return std::nullopt;
+            if (mode.isEmpty())
+                return CSS::Content::Text { makeString("string("_s, name, ")"_s) };
+            return CSS::Content::Text { makeString("string("_s, name, ","_s, mode, ")"_s) };
         }
         default:
             break;
