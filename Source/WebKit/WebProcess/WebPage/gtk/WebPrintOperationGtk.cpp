@@ -732,6 +732,18 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
         double marginBottomPx = gtk_page_setup_get_bottom_margin(m_pageSetup.get(), GTK_UNIT_INCH) * m_yDPI;
         double paperWidthPx = gtk_page_setup_get_paper_width(m_pageSetup.get(), GTK_UNIT_INCH) * m_xDPI;
         double paperHeightPx = gtk_page_setup_get_paper_height(m_pageSetup.get(), GTK_UNIT_INCH) * m_yDPI;
+        // prepareContextToDraw already scaled the canvas by m_scale; the margin
+        // geometry is in device px, so undo the scale for fixed placement
+        // (no-op at the default scale of 1).
+        if (m_scale != 0.0 && m_scale != 1.0) {
+            double inv = 1.0 / m_scale;
+            marginLeftPx *= inv;
+            marginTopPx *= inv;
+            marginRightPx *= inv;
+            marginBottomPx *= inv;
+            paperWidthPx *= inv;
+            paperHeightPx *= inv;
+        }
 
         auto boxes = m_printContext->marginBoxesForPage(pageNumber, m_numberOfPagesToPrint);
         if (!boxes.isEmpty()) {
