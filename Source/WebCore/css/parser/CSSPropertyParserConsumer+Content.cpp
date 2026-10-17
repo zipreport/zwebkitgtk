@@ -197,10 +197,18 @@ RefPtr<CSSValue> consumeContent(CSSParserTokenRange& range, CSS::PropertyParserS
                         else if (range.peek().functionId() == CSSValueCounters)
                             parsedValue = consumeCountersContent(consumeFunction(range), state);
                         else if (range.peek().functionId() == CSSValueString) {
+                            // string( <custom-ident> [ , first | start | last ]? )
                             auto args = consumeFunction(range);
                             auto name = consumeCustomIdent(args);
-                            if (name && args.atEnd())
-                                parsedValue = CSSFunctionValue::create(CSSValueString, name.releaseNonNull());
+                            if (name) {
+                                if (consumeCommaIncludingWhitespace(args)) {
+                                    auto modeToken = args.consumeIncludingWhitespace();
+                                    auto modeId = modeToken.type() == IdentToken ? modeToken.id() : CSSValueInvalid;
+                                    if (args.atEnd() && (modeId == CSSValueFirst || modeId == CSSValueStart || modeId == CSSValueLast))
+                                        parsedValue = CSSFunctionValue::create(CSSValueString, name.releaseNonNull(), CSSPrimitiveValue::create(modeId));
+                                } else if (args.atEnd())
+                                    parsedValue = CSSFunctionValue::create(CSSValueString, name.releaseNonNull());
+                            }
                         }
                     }
                 if (!parsedValue)

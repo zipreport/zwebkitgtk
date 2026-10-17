@@ -86,6 +86,9 @@ public:
         String text;
         float fontSize; // CSS px; 0 = default
         Color color;    // invalid = default
+        String fontFamily;
+        String fontStyle;    // "", normal, italic, oblique
+        float fontWeight { 0 }; // 0 = default
     };
     WEBCORE_EXPORT Vector<MarginBox> marginBoxesForPage(int pageIndex, size_t totalPages) const;
 
