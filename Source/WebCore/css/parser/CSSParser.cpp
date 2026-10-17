@@ -265,6 +265,78 @@ void CSSParser::parseStyleSheet(const String& string, const CSSParserContext& co
     styleSheet.shrinkToFit();
 }
 
+static bool consumePageNth(CSSParserTokenRange range, int& a, int& b)
+{
+    // Minimal An+B for `@page :nth(An+B)`: odd, even, <int>, <An>, <An+B>, <An-B>.
+    range.consumeWhitespace();
+    if (range.atEnd())
+        return false;
+    auto first = range.peek();
+    if (first.type() == IdentToken) {
+        if (equalLettersIgnoringASCIICase(first.value(), "odd"_s)) {
+            a = 2;
+            b = 1;
+        } else if (equalLettersIgnoringASCIICase(first.value(), "even"_s)) {
+            a = 2;
+            b = 0;
+        } else
+            return false;
+        range.consumeIncludingWhitespace();
+        return range.atEnd();
+    }
+    if (first.type() == NumberToken) {
+        a = 0;
+        b = static_cast<int>(first.numericValue());
+        range.consumeIncludingWhitespace();
+        return range.atEnd();
+    }
+    if (first.type() == DimensionToken) {
+        a = static_cast<int>(first.numericValue());
+        b = 0;
+        range.consumeIncludingWhitespace();
+        if (range.atEnd())
+            return true;
+        int sign = 1;
+        auto sep = range.peek();
+        if (sep.type() == DelimiterToken && sep.delimiter() == '-') {
+            sign = -1;
+            range.consumeIncludingWhitespace();
+        } else if (sep.type() == DelimiterToken && sep.delimiter() == '+')
+            range.consumeIncludingWhitespace();
+        else if (sep.type() == NumberToken)
+            sign = sep.numericValue() < 0 ? -1 : 1;
+        else
+            return false;
+        if (range.peek().type() != NumberToken)
+            return false;
+        int magnitude = static_cast<int>(range.peek().numericValue());
+        if (magnitude < 0)
+            magnitude = -magnitude;
+        b = sign * magnitude;
+        range.consumeIncludingWhitespace();
+        return range.atEnd();
+    }
+    return false;
+}
+
+static String serializePageNth(int a, int b)
+{
+    if (!a)
+        return String::number(b);
+    StringBuilder out;
+    if (a == 1)
+        out.append('n');
+    else if (a == -1)
+        out.append("-n"_s);
+    else
+        out.append(String::number(a), 'n');
+    if (b > 0)
+        out.append('+', String::number(b));
+    else if (b < 0)
+        out.append(String::number(b));
+    return out.toString();
+}
+
 CSSSelectorList CSSParser::parsePageSelector(CSSParserTokenRange range, StyleSheetContents* styleSheet)
 {
     // We only support a small subset of the css-page spec.
@@ -274,11 +346,24 @@ CSSSelectorList CSSParser::parsePageSelector(CSSParserTokenRange range, StyleShe
         typeSelector = range.consume().value().toAtomString();
 
     StringView pseudo;
+    std::unique_ptr<MutableCSSSelector> pseudoSelector;
     if (range.peek().type() == ColonToken) {
         range.consume();
-        if (range.peek().type() != IdentToken)
+        if (range.peek().type() == IdentToken)
+            pseudo = range.consume().value();
+        else if (range.peek().type() == FunctionToken && equalLettersIgnoringASCIICase(range.peek().value(), "nth"_s)) {
+            pseudo = range.peek().value();
+            auto args = CSSPropertyParserHelpers::consumeFunction(range);
+            int a = 0, b = 0;
+            if (!consumePageNth(args, a, b))
+                return { };
+            pseudoSelector = makeUnique<MutableCSSSelector>();
+            pseudoSelector->setMatch(CSSSelector::Match::PagePseudoClass);
+            pseudoSelector->setPagePseudoClass(CSSSelector::PagePseudoClass::Nth);
+            pseudoSelector->setArgument(AtomString(serializePageNth(a, b)));
+            pseudoSelector->setNth(a, b);
+        } else
             return { };
-        pseudo = range.consume().value();
     }
 
     range.consumeWhitespace();
@@ -290,7 +375,9 @@ CSSSelectorList CSSParser::parsePageSelector(CSSParserTokenRange range, StyleShe
         selector = makeUnique<MutableCSSSelector>(QualifiedName(nullAtom(), typeSelector, styleSheet->defaultNamespace()));
     else {
         selector = makeUnique<MutableCSSSelector>();
-        if (!pseudo.isNull()) {
+        if (pseudoSelector)
+            selector = WTF::move(pseudoSelector);
+        else if (!pseudo.isNull()) {
             selector = std::unique_ptr<MutableCSSSelector>(MutableCSSSelector::parsePagePseudoSelector(pseudo));
             if (!selector || selector->match() != CSSSelector::Match::PagePseudoClass)
                 return { };

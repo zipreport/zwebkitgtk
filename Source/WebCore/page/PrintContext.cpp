@@ -508,8 +508,40 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
         }
     }
 
+    // Blankness for `@page :blank`: a page is blank when no rendered box
+    // intersects its band. Computed once per print.
+    if (!m_pageBlankComputed) {
+        m_pageBlankComputed = true;
+        m_pageBlank.resize(pageCount());
+        for (size_t i = 0; i < m_pageBlank.size(); ++i)
+            m_pageBlank[i] = true;
+        if (auto* renderView = document->renderView()) {
+            std::function<void(RenderObject&)> markPages = [&](RenderObject& object) {
+                if (auto* renderElement = dynamicDowncast<RenderElement>(object)) {
+                    auto* element = renderElement->element();
+                    // Ignore the html/body containers, whose boxes span every page.
+                    if (element && element != documentElement.get() && element->localName() != AtomString("body"_s) && element->localName() != AtomString("html"_s)) {
+                        auto rect = renderElement->absoluteBoundingBoxRect();
+                        if (!rect.isEmpty()) {
+                            for (size_t p = 0; p < pageCount(); ++p) {
+                                int top = pageRects()[p].y();
+                                int bottom = (p + 1 < pageCount()) ? pageRects()[p + 1].y() : std::numeric_limits<int>::max();
+                                if (rect.y() < bottom && rect.maxY() > top)
+                                    m_pageBlank[p] = false;
+                            }
+                        }
+                    }
+                }
+                for (auto* child = object.firstChildSlow(); child; child = child->nextSibling())
+                    markPages(*child);
+            };
+            markPages(*renderView);
+        }
+    }
+    bool isBlankPage = pageIndex >= 0 && pageIndex < static_cast<int>(m_pageBlank.size()) && m_pageBlank[pageIndex];
+
     Style::PageRuleCollector collector(document->styleScope().resolver().ruleSets(), documentElement->renderStyle()->writingMode());
-    collector.matchAllPageRules(pageIndex);
+    collector.matchAllPageRules(pageIndex, isBlankPage);
 
     // Cascade margin boxes per name: matched page rules are ordered UA -> user
     // -> author and by ascending specificity (PageRuleCollector::matchPageRules),

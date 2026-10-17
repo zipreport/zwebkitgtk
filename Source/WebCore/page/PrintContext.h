@@ -136,6 +136,9 @@ private:
     // instead of re-walking the render tree for every page.
     mutable bool m_runningStringsComputed { false };
     mutable Vector<std::tuple<AtomString, int, String>> m_runningStringEntries;
+    // WebPrint: per-page blankness (for `@page :blank`), computed once.
+    mutable bool m_pageBlankComputed { false };
+    mutable Vector<bool> m_pageBlank;
 };
 
 } // namespace WebCore

@@ -120,6 +120,8 @@ public:
         First,
         Left,
         Right,
+        Blank,
+        Nth,
     };
 
     enum class AttributeMatchType : uint8_t { Default, CaseInsensitive, CaseSensitive };

@@ -39,7 +39,7 @@ public:
         , m_result(MatchResult::create())
     { }
 
-    void matchAllPageRules(int pageIndex);
+    void matchAllPageRules(int pageIndex, bool isBlankPage = false);
     const MatchResult& matchResult() const LIFETIME_BOUND { return m_result; }
 
     const Vector<StyleRulePage*>& matchedPageRules() const { return m_matchedPageRules; }
@@ -50,8 +50,8 @@ private:
     bool NODELETE isFirstPage(int pageIndex) const;
     WTF::String NODELETE pageName(int pageIndex) const;
 
-    void matchPageRules(RuleSet* rules, bool isLeftPage, bool isFirstPage, const WTF::String& pageName);
-    void matchPageRulesForList(Vector<StyleRulePage*>& matchedRules, const Vector<StyleRulePage*>& rules, bool isLeftPage, bool isFirstPage, const WTF::String& pageName);
+    void matchPageRules(RuleSet* rules, bool isLeftPage, bool isFirstPage, const WTF::String& pageName, bool isBlankPage, int pageIndex);
+    void matchPageRulesForList(Vector<StyleRulePage*>& matchedRules, const Vector<StyleRulePage*>& rules, bool isLeftPage, bool isFirstPage, const WTF::String& pageName, bool isBlankPage, int pageIndex);
 
     ScopeRuleSets& m_ruleSets;
     WritingMode m_rootWritingMode;

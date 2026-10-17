@@ -61,26 +61,26 @@ WTF::String PageRuleCollector::pageName(int /* pageIndex */) const
     return emptyString();
 }
 
-void PageRuleCollector::matchAllPageRules(int pageIndex)
+void PageRuleCollector::matchAllPageRules(int pageIndex, bool isBlankPage)
 {
     auto isLeft = isLeftPage(pageIndex);
     auto isFirst = isFirstPage(pageIndex);
     auto page = pageName(pageIndex);
 
-    matchPageRules(protect(UserAgentStyle::defaultPrintStyle), isLeft, isFirst, page);
-    matchPageRules(protect(m_ruleSets.userStyle()), isLeft, isFirst, page);
+    matchPageRules(protect(UserAgentStyle::defaultPrintStyle), isLeft, isFirst, page, isBlankPage, pageIndex);
+    matchPageRules(protect(m_ruleSets.userStyle()), isLeft, isFirst, page, isBlankPage, pageIndex);
     // Only consider the global author RuleSet for @page rules, as per the HTML5 spec.
     if (m_ruleSets.isAuthorStyleDefined())
-        matchPageRules(protect(&m_ruleSets.authorStyle()), isLeft, isFirst, page);
+        matchPageRules(protect(&m_ruleSets.authorStyle()), isLeft, isFirst, page, isBlankPage, pageIndex);
 }
 
-void PageRuleCollector::matchPageRules(RuleSet* rules, bool isLeftPage, bool isFirstPage, const WTF::String& pageName)
+void PageRuleCollector::matchPageRules(RuleSet* rules, bool isLeftPage, bool isFirstPage, const WTF::String& pageName, bool isBlankPage, int pageIndex)
 {
     if (!rules)
         return;
 
     Vector<StyleRulePage*> matchedPageRules;
-    matchPageRulesForList(matchedPageRules, rules->pageRules(), isLeftPage, isFirstPage, pageName);
+    matchPageRulesForList(matchedPageRules, rules->pageRules(), isLeftPage, isFirstPage, pageName, isBlankPage, pageIndex);
     if (matchedPageRules.isEmpty())
         return;
 
@@ -93,7 +93,7 @@ void PageRuleCollector::matchPageRules(RuleSet* rules, bool isLeftPage, bool isF
     });
 }
 
-static bool NODELETE checkPageSelectorComponents(const CSSSelector& selector, bool isLeftPage, bool isFirstPage, const WTF::String& pageName)
+static bool NODELETE checkPageSelectorComponents(const CSSSelector& selector, bool isLeftPage, bool isFirstPage, const WTF::String& pageName, bool isBlankPage, int pageIndex)
 {
     for (const CSSSelector* component = &selector; component; component = component->precedingInComplexSelector()) {
         if (component->match() == CSSSelector::Match::Tag) {
@@ -104,7 +104,9 @@ static bool NODELETE checkPageSelectorComponents(const CSSSelector& selector, bo
             auto pseudoType = component->pagePseudoClass();
             if ((pseudoType == CSSSelector::PagePseudoClass::Left && !isLeftPage)
                 || (pseudoType == CSSSelector::PagePseudoClass::Right && isLeftPage)
-                || (pseudoType == CSSSelector::PagePseudoClass::First && !isFirstPage))
+                || (pseudoType == CSSSelector::PagePseudoClass::First && !isFirstPage)
+                || (pseudoType == CSSSelector::PagePseudoClass::Blank && !isBlankPage)
+                || (pseudoType == CSSSelector::PagePseudoClass::Nth && !component->matchNth(pageIndex + 1)))
             {
                 return false;
             }
@@ -113,12 +115,12 @@ static bool NODELETE checkPageSelectorComponents(const CSSSelector& selector, bo
     return true;
 }
 
-void PageRuleCollector::matchPageRulesForList(Vector<StyleRulePage*>& matchedRules, const Vector<StyleRulePage*>& rules, bool isLeftPage, bool isFirstPage, const WTF::String& pageName)
+void PageRuleCollector::matchPageRulesForList(Vector<StyleRulePage*>& matchedRules, const Vector<StyleRulePage*>& rules, bool isLeftPage, bool isFirstPage, const WTF::String& pageName, bool isBlankPage, int pageIndex)
 {
     for (unsigned i = 0; i < rules.size(); ++i) {
         RefPtr rule = rules[i];
 
-        if (!checkPageSelectorComponents(rule->selector(), isLeftPage, isFirstPage, pageName))
+        if (!checkPageSelectorComponents(rule->selector(), isLeftPage, isFirstPage, pageName, isBlankPage, pageIndex))
             continue;
 
         // A page rule with neither declarations nor margin boxes applies
