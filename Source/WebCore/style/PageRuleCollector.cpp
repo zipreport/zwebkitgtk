@@ -121,9 +121,10 @@ void PageRuleCollector::matchPageRulesForList(Vector<StyleRulePage*>& matchedRul
         if (!checkPageSelectorComponents(rule->selector(), isLeftPage, isFirstPage, pageName))
             continue;
 
-        // If the rule has no properties to apply, then ignore it.
+        // A page rule with neither declarations nor margin boxes applies
+        // nothing, but a margin-box-only @page must still be collected.
         const StyleProperties& properties = rule->properties();
-        if (properties.isEmpty())
+        if (properties.isEmpty() && rule->childRules().isEmpty())
             continue;
 
         // Add this rule to our list of matched rules.
