@@ -1978,6 +1978,9 @@ bool CSSParser::consumeDeclaration(CSSParserTokenRange range, StyleRuleType rule
                 auto temporary = MutableStyleProperties::create();
                 CSSParser::parseValue(temporary.get(), CSSPropertyStringSet,
                                       makeString(name, " content()"_s), important, m_context);
+                // The running element is captured as a string; hide its inline
+                // copy so it only appears in the margin box.
+                CSSParser::parseValue(temporary.get(), CSSPropertyVisibility, "hidden"_s, important, m_context);
                 for (auto reference : temporary.get())
                     topContext().m_parsedProperties.append(reference.toCSSProperty());
                 return didParseNewProperties();

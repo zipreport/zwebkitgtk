@@ -86,6 +86,7 @@ public:
         String text;
         float fontSize; // CSS px; 0 = default
         Color color;    // invalid = default
+        String textAlign;
         String verticalAlign;
         String fontFamily;
         String fontStyle;    // "", normal, italic, oblique
