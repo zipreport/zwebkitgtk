@@ -25,6 +25,8 @@
 
 #include "config.h"
 #include "CSSPropertyParserConsumer+Content.h"
+#include "CSSString.h"
+#include "CSSStringValue.h"
 
 #include "CSSContentValue.h"
 #include "CSSParserContext.h"
@@ -235,6 +237,18 @@ RefPtr<CSSValue> consumeStringSet(CSSParserTokenRange& range, CSS::PropertyParse
             break;
     }
     return CSSValueList::createCommaSeparated(WTF::move(groups));
+}
+
+RefPtr<CSSValue> consumePageName(CSSParserTokenRange& range, CSS::PropertyParserState&)
+{
+    // <'page'> = auto | <custom-ident>; store the name (auto becomes the keyword).
+    if (range.peek().id() == CSSValueAuto) {
+        consumeIdent(range);
+        return CSSKeywordValue::create(CSSValueAuto);
+    }
+    if (range.peek().type() != IdentToken)
+        return nullptr;
+    return CSSStringValue::create(CSS::String { range.consumeIncludingWhitespace().value().toString() });
 }
 
 static std::optional<CSS::Content> consumeUnresolvedContent(CSSParserTokenRange& range, CSS::PropertyParserState& state)

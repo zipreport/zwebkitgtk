@@ -61,11 +61,11 @@ WTF::String PageRuleCollector::pageName(int /* pageIndex */) const
     return emptyString();
 }
 
-void PageRuleCollector::matchAllPageRules(int pageIndex, bool isBlankPage)
+void PageRuleCollector::matchAllPageRules(int pageIndex, bool isBlankPage, const WTF::String& pageNameOverride)
 {
     auto isLeft = isLeftPage(pageIndex);
     auto isFirst = isFirstPage(pageIndex);
-    auto page = pageName(pageIndex);
+    auto page = pageNameOverride.isNull() ? pageName(pageIndex) : pageNameOverride;
 
     matchPageRules(protect(UserAgentStyle::defaultPrintStyle), isLeft, isFirst, page, isBlankPage, pageIndex);
     matchPageRules(protect(m_ruleSets.userStyle()), isLeft, isFirst, page, isBlankPage, pageIndex);

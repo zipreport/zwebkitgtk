@@ -303,6 +303,7 @@ struct MaximumSize;
 struct MinimumSize;
 struct NameScope;
 struct NamedStrings;
+struct PageName;
 struct OffsetAnchor;
 struct OffsetDistance;
 struct OffsetPath;
