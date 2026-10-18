@@ -274,6 +274,16 @@ static std::optional<CSS::Content> consumeUnresolvedContent(CSSParserTokenRange&
     }
 
     auto consumeVisibleContentListItem = [&] -> std::optional<CSS::Content::VisibleContentListItem> {
+        if (range.peek().type() == FunctionToken && equalLettersIgnoringASCIICase(range.peek().value(), "element"_s)
+            && (state.currentRule == StyleRuleType::Page || state.currentRule == StyleRuleType::Margin)) {
+            // content: element(NAME) — running element content, resolved like string(NAME).
+            auto args = consumeFunction(range);
+            auto token = args.consumeIncludingWhitespace();
+            if (token.type() != IdentToken || !args.atEnd())
+                return std::nullopt;
+            return CSS::Content::Text { makeString("string("_s, token.value(), ")"_s) };
+        }
+
         if (auto string = consumeUnresolvedString(range))
             return CSS::Content::Text { WTF::move(*string) };
 
