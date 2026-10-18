@@ -166,6 +166,14 @@ RefPtr<CSSValue> consumeStringSet(CSSParserTokenRange& range, CSS::PropertyParse
     return CSSValueList::createCommaSeparated(WTF::move(groups));
 }
 
+RefPtr<CSSValue> consumePageName(CSSParserTokenRange& range, CSS::PropertyParserState&)
+{
+    // <'page'> = auto | <custom-ident>
+    if (range.peek().id() == CSSValueAuto)
+        return consumeIdent(range);
+    return consumeCustomIdent(range);
+}
+
 RefPtr<CSSValue> consumeContent(CSSParserTokenRange& range, CSS::PropertyParserState& state)
 {
     // Standard says this should be:

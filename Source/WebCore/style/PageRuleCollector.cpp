@@ -61,11 +61,11 @@ String PageRuleCollector::pageName(int /* pageIndex */) const
     return emptyString();
 }
 
-void PageRuleCollector::matchAllPageRules(int pageIndex, bool isBlankPage)
+void PageRuleCollector::matchAllPageRules(int pageIndex, bool isBlankPage, const String& pageNameOverride)
 {
     const bool isLeft = isLeftPage(pageIndex);
     const bool isFirst = isFirstPage(pageIndex);
-    const String page = pageName(pageIndex);
+    const String page = pageNameOverride.isNull() ? pageName(pageIndex) : pageNameOverride;
 
     matchPageRules(UserAgentStyle::defaultPrintStyle, isLeft, isFirst, page, isBlankPage, pageIndex);
     matchPageRules(m_ruleSets.userStyle(), isLeft, isFirst, page, isBlankPage, pageIndex);

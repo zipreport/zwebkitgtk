@@ -47,6 +47,7 @@ RefPtr<CSSValue> consumeQuotes(CSSParserTokenRange&, CSS::PropertyParserState&);
 RefPtr<CSSValue> consumeContent(CSSParserTokenRange&, CSS::PropertyParserState&);
 
 RefPtr<CSSValue> consumeStringSet(CSSParserTokenRange&, CSS::PropertyParserState&);
+RefPtr<CSSValue> consumePageName(CSSParserTokenRange&, CSS::PropertyParserState&);
 
 } // namespace CSSPropertyParserHelpers
 } // namespace WebCore

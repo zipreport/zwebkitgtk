@@ -82,6 +82,7 @@ inline BackgroundSize forwardInheritedValue(const BackgroundSize& value) { auto 
 inline BlockEllipsis forwardInheritedValue(const BlockEllipsis& value) { auto copy = value; return copy; }
 inline BlockStepSize forwardInheritedValue(const BlockStepSize& value) { auto copy = value; return copy; }
 inline NamedStrings forwardInheritedValue(const NamedStrings& value) { auto copy = value; return copy; }
+inline PageName forwardInheritedValue(const PageName& value) { auto copy = value; return copy; }
 inline BorderImageSource forwardInheritedValue(const BorderImageSource& value) { auto copy = value; return copy; }
 inline BorderImageSlice forwardInheritedValue(const BorderImageSlice& value) { auto copy = value; return copy; }
 inline BorderImageWidth forwardInheritedValue(const BorderImageWidth& value) { auto copy = value; return copy; }

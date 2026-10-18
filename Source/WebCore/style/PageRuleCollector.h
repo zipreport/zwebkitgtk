@@ -39,7 +39,7 @@ public:
         , m_result(MatchResult::create())
     { }
 
-    void matchAllPageRules(int pageIndex, bool isBlankPage = false);
+    void matchAllPageRules(int pageIndex, bool isBlankPage = false, const String& pageNameOverride = String { });
     const MatchResult& matchResult() const { return m_result; }
 
     const Vector<StyleRulePage*>& matchedPageRules() const { return m_matchedPageRules; }

@@ -139,6 +139,7 @@ private:
     // WebPrint: per-page blankness (for `@page :blank`), computed once.
     mutable bool m_pageBlankComputed { false };
     mutable Vector<bool> m_pageBlank;
+    mutable Vector<String> m_pageNames;
 };
 
 } // namespace WebCore
