@@ -758,6 +758,20 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
             const float contentHeight = paperHeightPx - marginTopPx - marginBottomPx;
             const float midTop = marginTopPx * 0.5f;
             const float midBottom = paperHeightPx - marginBottomPx * 0.5f;
+            auto topBandY = [&](const PrintContext::MarginBox& box) {
+                if (box.verticalAlign == "top"_s)
+                    return static_cast<float>(marginTopPx * 0.25);
+                if (box.verticalAlign == "bottom"_s)
+                    return static_cast<float>(marginTopPx * 0.75);
+                return midTop;
+            };
+            auto bottomBandY = [&](const PrintContext::MarginBox& box) {
+                if (box.verticalAlign == "top"_s)
+                    return static_cast<float>(paperHeightPx - marginBottomPx * 0.75);
+                if (box.verticalAlign == "bottom"_s)
+                    return static_cast<float>(paperHeightPx - marginBottomPx * 0.25);
+                return midBottom;
+            };
             const float midLeft = marginLeftPx * 0.5f;
             const float midRight = paperWidthPx - marginRightPx * 0.5f;
             const float topRightCornerX = paperWidthPx - marginRightPx * 0.5f;
@@ -797,25 +811,25 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
             for (auto& box : boxes) {
                 const auto& name = box.name;
                 if (name == "top-left"_s)
-                    drawBox(box, marginLeftPx, midTop, Anchor::Left, 0);
+                    drawBox(box, marginLeftPx, topBandY(box), Anchor::Left, 0);
                 else if (name == "top-center"_s)
-                    drawBox(box, paperWidthPx / 2.0f, midTop, Anchor::Center, 0);
+                    drawBox(box, paperWidthPx / 2.0f, topBandY(box), Anchor::Center, 0);
                 else if (name == "top-right"_s)
-                    drawBox(box, paperWidthPx - marginRightPx, midTop, Anchor::Right, 0);
+                    drawBox(box, paperWidthPx - marginRightPx, topBandY(box), Anchor::Right, 0);
                 else if (name == "bottom-left"_s)
-                    drawBox(box, marginLeftPx, midBottom, Anchor::Left, 0);
+                    drawBox(box, marginLeftPx, bottomBandY(box), Anchor::Left, 0);
                 else if (name == "bottom-center"_s)
-                    drawBox(box, paperWidthPx / 2.0f, midBottom, Anchor::Center, 0);
+                    drawBox(box, paperWidthPx / 2.0f, bottomBandY(box), Anchor::Center, 0);
                 else if (name == "bottom-right"_s)
-                    drawBox(box, paperWidthPx - marginRightPx, midBottom, Anchor::Right, 0);
+                    drawBox(box, paperWidthPx - marginRightPx, bottomBandY(box), Anchor::Right, 0);
                 else if (name == "top-left-corner"_s)
-                    drawBox(box, midLeft, midTop, Anchor::Center, 0);
+                    drawBox(box, midLeft, topBandY(box), Anchor::Center, 0);
                 else if (name == "top-right-corner"_s)
-                    drawBox(box, topRightCornerX, midTop, Anchor::Center, 0);
+                    drawBox(box, topRightCornerX, topBandY(box), Anchor::Center, 0);
                 else if (name == "bottom-left-corner"_s)
-                    drawBox(box, midLeft, midBottom, Anchor::Center, 0);
+                    drawBox(box, midLeft, bottomBandY(box), Anchor::Center, 0);
                 else if (name == "bottom-right-corner"_s)
-                    drawBox(box, topRightCornerX, midBottom, Anchor::Center, 0);
+                    drawBox(box, topRightCornerX, bottomBandY(box), Anchor::Center, 0);
                 else if (name == "left-top"_s)
                     drawBox(box, midLeft, contentTop + contentHeight / 6.0f, Anchor::Center, -1.5707963f);
                 else if (name == "left-middle"_s)
