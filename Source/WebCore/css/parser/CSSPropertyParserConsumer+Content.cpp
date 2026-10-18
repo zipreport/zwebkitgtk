@@ -204,6 +204,14 @@ RefPtr<CSSValue> consumeContent(CSSParserTokenRange& range, CSS::PropertyParserS
                             parsedValue = consumeCounterContent(consumeFunction(range), state);
                         else if (range.peek().functionId() == CSSValueCounters)
                             parsedValue = consumeCountersContent(consumeFunction(range), state);
+                        else if (range.peek().type() == FunctionToken && equalLettersIgnoringASCIICase(range.peek().value(), "element"_s) && (state.currentRule == StyleRuleType::Page || state.currentRule == StyleRuleType::Margin)) {
+                            // content: element(NAME) — running element content, resolved
+                            // like string(NAME) from the element marked position: running().
+                            auto args = consumeFunction(range);
+                            auto name = consumeCustomIdent(args);
+                            if (name && args.atEnd())
+                                parsedValue = CSSFunctionValue::create(CSSValueElement, name.releaseNonNull());
+                        }
                         else if (range.peek().functionId() == CSSValueString && (state.currentRule == StyleRuleType::Page || state.currentRule == StyleRuleType::Margin)) {
                             // `string()` is only valid in a page margin box (CSS GCPM).
                             // string( <custom-ident> [ , first | start | last ]? )

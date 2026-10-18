@@ -372,7 +372,7 @@ static String marginContentText(const StyleRuleMargin& margin, int pageIndex, si
             auto args = value.substring(i + 1, close - (i + 1));
             if (ident == "counter"_s)
                 out.append(args == "pages"_s ? String::number(totalPages) : String::number(pageIndex + 1));
-            else if (ident == "string"_s)
+            else if (ident == "string"_s || ident == "element"_s)
                 appendResolvedString(out, args, firstValues, startValues, lastValues);
             i = close + 1;
             continue;

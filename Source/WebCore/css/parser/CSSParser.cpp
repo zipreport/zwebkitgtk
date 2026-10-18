@@ -29,6 +29,9 @@
 // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include "config.h"
+#include "CSSProperty.h"
+#include "MutableStyleProperties.h"
+#include <wtf/text/MakeString.h>
 #include "CSSParser.h"
 
 #include "CSSAtRuleID.h"
@@ -1888,6 +1891,27 @@ bool CSSParser::consumeDeclaration(CSSParserTokenRange range, StyleRuleType rule
     if (propertyID == CSSPropertyInvalid && CSSVariableParser::isValidVariableName(token) && ruleType != StyleRuleType::PositionTry) {
         AtomString variableName = token.value().toAtomString();
         consumeCustomPropertyValue(range, variableName, important);
+    }
+
+    // `position: running(name)` marks a running element. Capture its content as
+    // a named string so `content: element(name)` can resolve it (GCPM).
+    if (propertyID == CSSPropertyPosition && ruleType == StyleRuleType::Style
+        && range.peek().type() == FunctionToken
+        && equalLettersIgnoringASCIICase(range.peek().value(), "running"_s)) {
+        auto args = CSSPropertyParserHelpers::consumeFunction(range);
+        auto nameToken = args.consumeIncludingWhitespace();
+        if (nameToken.type() == IdentToken) {
+            auto name = nameToken.value().toString();
+            args.consumeWhitespace();
+            if (args.atEnd()) {
+                auto temporary = MutableStyleProperties::create();
+                CSSParser::parseValue(temporary.get(), CSSPropertyStringSet,
+                                      makeString(name, " content()"_s), important, m_context);
+                for (auto reference : temporary.get())
+                    topContext().m_parsedProperties.append(reference.toCSSProperty());
+                return didParseNewProperties();
+            }
+        }
     }
 
     if (propertyID != CSSPropertyInvalid)
