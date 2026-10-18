@@ -37,6 +37,11 @@
 namespace WebCore {
 namespace Style {
 
+void Serialize<ContentTargetCounter>::operator()(StringBuilder& builder, const CSS::SerializationContext&, const ComputedStyle&, const ContentTargetCounter& value)
+{
+    builder.append("target-counter(attr("_s, value.attribute, "), "_s, value.counterName, ")"_s);
+}
+
 WTF::String Content::altText() const
 {
     if (auto* contentData = tryData())
@@ -90,6 +95,14 @@ auto ToCSS<Content::Data>::operator()(const Content::Data& value, const Style::C
                         return CSS::Content::Quote { CSS::Keyword::NoCloseQuote { } };
                     }
                     RELEASE_ASSERT_NOT_REACHED();
+                },
+                [&](const Content::TargetCounter& counter) -> CSS::Content::VisibleContentListItem {
+                    return CSS::Content::TargetCounter {
+                        .parameters = {
+                            CSS::CustomIdent { AtomString { counter.attribute } },
+                            CSS::CustomIdent { AtomString { counter.counterName } },
+                        }
+                    };
                 }
             );
         });
@@ -167,6 +180,12 @@ auto ToStyle<CSS::Content::Data>::operator()(const CSS::Content::Data& value, co
                         [](CSS::Keyword::NoOpenQuote) -> Content::Quote { return { QuoteType::NoOpenQuote }; },
                         [](CSS::Keyword::NoCloseQuote) -> Content::Quote { return { QuoteType::NoCloseQuote }; }
                     );
+                },
+                [&](const CSS::Content::TargetCounter& counter) -> Content::VisibleContentListItem {
+                    return Content::TargetCounter {
+                        WTF::String { toStyle(counter->attribute, state).value },
+                        WTF::String { toStyle(counter->counterName, state).value },
+                    };
                 }
             );
         });

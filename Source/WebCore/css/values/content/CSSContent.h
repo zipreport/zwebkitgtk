@@ -124,6 +124,15 @@ struct ContentLegacyAttrFunctionWrapper {
     bool operator==(const ContentLegacyAttrFunctionWrapper&) const = default;
 };
 
+// <target-counter()> = target-counter( attr( <ident> ) , <custom-ident> )
+struct ContentTargetCounterParameters {
+    CustomIdent attribute;
+    CustomIdent counterName;
+
+    bool operator==(const ContentTargetCounterParameters&) const = default;
+};
+using ContentTargetCounter = FunctionNotation<CSSValueTargetCounter, ContentTargetCounterParameters>;
+
 struct Content {
     using Text = ContentText;
     using Image = ContentImage;
@@ -131,7 +140,8 @@ struct Content {
     using CountersFunction = ContentCountersFunction;
     using Quote = ContentQuote;
     using LegacyAttrFunction = ContentLegacyAttrFunction;
-    using VisibleContentListItem = Variant<Text, LegacyAttrFunction, Image, CounterFunction, CountersFunction, Quote>;
+    using TargetCounter = ContentTargetCounter;
+    using VisibleContentListItem = Variant<Text, LegacyAttrFunction, Image, CounterFunction, CountersFunction, Quote, TargetCounter>;
     using VisibleContentList = SpaceSeparatedVector<VisibleContentListItem>;
     using AltContentListItem = Variant<Text, LegacyAttrFunction>;
     using AltContentList = SpaceSeparatedVector<AltContentListItem>;
@@ -199,6 +209,7 @@ template<size_t I> const auto& get(const Content::Data& value)
 
 template<> struct Serialize<ContentCounterFunctionParameters> { void operator()(StringBuilder&, const SerializationContext&, const ContentCounterFunctionParameters&); };
 template<> struct Serialize<ContentCountersFunctionParameters> { void operator()(StringBuilder&, const SerializationContext&, const ContentCountersFunctionParameters&); };
+template<> struct Serialize<ContentTargetCounterParameters> { void operator()(StringBuilder&, const SerializationContext&, const ContentTargetCounterParameters&); };
 
 // MARK: - DeprecatedCSSOMValue Creation
 
@@ -216,6 +227,7 @@ template<> struct DeprecatedCSSOMValueCreation<Content::Data> { Ref<DeprecatedCS
 DEFINE_COMMA_SEPARATED_TUPLE_LIKE_CONFORMANCE(WebCore::CSS::ContentCounterFunctionParameters, 2)
 DEFINE_COMMA_SEPARATED_TUPLE_LIKE_CONFORMANCE(WebCore::CSS::ContentCountersFunctionParameters, 3)
 DEFINE_COMMA_SEPARATED_TUPLE_LIKE_CONFORMANCE(WebCore::CSS::ContentLegacyAttrFunctionParameters, 2)
+DEFINE_COMMA_SEPARATED_TUPLE_LIKE_CONFORMANCE(WebCore::CSS::ContentTargetCounterParameters, 2)
 DEFINE_SLASH_SEPARATED_TUPLE_LIKE_CONFORMANCE(WebCore::CSS::Content::Data, 2)
 DEFINE_TUPLE_LIKE_CONFORMANCE_FOR_TYPE_WRAPPER(WebCore::CSS::ContentText)
 DEFINE_TUPLE_LIKE_CONFORMANCE_FOR_TYPE_WRAPPER(WebCore::CSS::ContentImage)

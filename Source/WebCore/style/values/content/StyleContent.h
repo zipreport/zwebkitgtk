@@ -92,12 +92,21 @@ struct ContentQuote {
 };
 DEFINE_TYPE_WRAPPER_GET(ContentQuote, quote);
 
+struct ContentTargetCounter {
+    WTF::String attribute;
+    WTF::String counterName;
+
+    bool operator==(const ContentTargetCounter&) const = default;
+};
+template<> struct Serialize<ContentTargetCounter> { void operator()(StringBuilder&, const CSS::SerializationContext&, const ComputedStyle&, const ContentTargetCounter&); };
+
 struct Content {
     using Text = ContentText;
     using Image = ContentImage;
     using Counter = ContentCounter;
     using Quote = ContentQuote;
-    using VisibleContentListItem = Variant<Text, Image, Counter, Quote>;
+    using TargetCounter = ContentTargetCounter;
+    using VisibleContentListItem = Variant<Text, Image, Counter, Quote, TargetCounter>;
     using VisibleContentList = SpaceSeparatedFixedVector<VisibleContentListItem>;
 
     // FIXME: This struct could be optimized down to a pointer when unused by using TrailingArray.

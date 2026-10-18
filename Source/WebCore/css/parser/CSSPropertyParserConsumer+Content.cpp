@@ -300,6 +300,27 @@ static std::optional<CSS::Content> consumeUnresolvedContent(CSSParserTokenRange&
             return consumeUnresolvedContentCounterFunction(consumeFunction(range), state);
         case CSSValueCounters:
             return consumeUnresolvedContentCountersFunction(consumeFunction(range), state);
+        case CSSValueTargetCounter: {
+            // target-counter( attr( <ident> ) , <custom-ident> )
+            auto args = consumeFunction(range);
+            if (args.peek().functionId() != CSSValueAttr)
+                return std::nullopt;
+            auto attrArgs = consumeFunction(args);
+            auto attrToken = attrArgs.consumeIncludingWhitespace();
+            if (attrToken.type() != IdentToken || !attrArgs.atEnd())
+                return std::nullopt;
+            if (!consumeCommaIncludingWhitespace(args))
+                return std::nullopt;
+            auto counterToken = args.consumeIncludingWhitespace();
+            if (counterToken.type() != IdentToken || !args.atEnd())
+                return std::nullopt;
+            return CSS::Content::TargetCounter {
+                .parameters = {
+                    CSS::CustomIdent { AtomString { attrToken.value().toString() } },
+                    CSS::CustomIdent { AtomString { counterToken.value().toString() } },
+                }
+            };
+        }
         case CSSValueString: {
             // `string()` is only valid in a page margin box (CSS GCPM).
             if (state.currentRule != StyleRuleType::Page && state.currentRule != StyleRuleType::Margin)
