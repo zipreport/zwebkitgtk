@@ -565,6 +565,8 @@
         "first-line": {
             "supports-single-colon-for-compatibility": true
         },
+        "footnote-call": {},
+        "footnote-marker": {},
         "grammar-error": {},
         "highlight": {
             "argument": "required"

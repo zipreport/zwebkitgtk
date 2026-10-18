@@ -54,6 +54,8 @@ enum class PseudoElementType : uint8_t {
     // Public:
     FirstLine,
     FirstLetter,
+    FootnoteCall,
+    FootnoteMarker,
     GrammarError,
     Highlight,
     Marker,
@@ -217,6 +219,7 @@ enum class Float : uint8_t {
     Right,
     InlineStart,
     InlineEnd,
+    Footnote,
 };
 
 enum class UsedFloat : uint8_t {

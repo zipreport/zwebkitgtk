@@ -618,6 +618,7 @@ TextStream& operator<<(TextStream& ts, Float floating)
     case Float::Right: ts << "right"_s; break;
     case Float::InlineStart: ts << "inline-start"_s; break;
     case Float::InlineEnd: ts << "inline-end"_s; break;
+    case Float::Footnote: ts << "footnote"_s; break;
     }
     return ts;
 }

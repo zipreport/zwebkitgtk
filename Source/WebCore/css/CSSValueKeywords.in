@@ -775,6 +775,7 @@ block-end
 // inline
 inline-start
 inline-end
+footnote
 
 // CSS_PROP_MARQUEE_DIRECTION
 forwards
