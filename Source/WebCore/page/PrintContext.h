@@ -94,6 +94,14 @@ public:
     };
     WEBCORE_EXPORT Vector<MarginBox> marginBoxesForPage(int pageIndex, size_t totalPages) const;
 
+    // WebPrint: footnotes (`float: footnote`) belonging to a page, in document
+    // order, with their 1-based footnote number.
+    struct Footnote {
+        String text;
+        unsigned number { 0 };
+    };
+    WEBCORE_EXPORT Vector<Footnote> footnotesForPage(int pageIndex) const;
+
     // WebPrint: element id -> 1-based page, the basis for target-counter
     // (cross-references). Computed from the laid-out page rects.
     WEBCORE_EXPORT const HashMap<String, unsigned>& targetPages() const;
@@ -149,6 +157,9 @@ private:
     mutable HashMap<String, unsigned> m_targetPages;
     void computeTargetPages() const;
     mutable Vector<String> m_pageNames;
+    mutable bool m_footnotesComputed { false };
+    mutable Vector<std::pair<unsigned, Footnote>> m_footnotes; // (page, footnote)
+    void computeFootnotes() const;
 };
 
 } // namespace WebCore

@@ -475,6 +475,67 @@ void PrintContext::computeTargetPages() const
     walk(*renderView);
 }
 
+Vector<PrintContext::Footnote> PrintContext::footnotesForPage(int pageIndex) const
+{
+    if (!m_footnotesComputed)
+        computeFootnotes();
+    Vector<Footnote> result;
+    for (auto& entry : m_footnotes) {
+        if (static_cast<int>(entry.first) == pageIndex + 1)
+            result.append(entry.second);
+    }
+    return result;
+}
+
+void PrintContext::computeFootnotes() const
+{
+    m_footnotesComputed = true;
+    RefPtr frame = this->frame();
+    if (!frame)
+        return;
+    RefPtr document = frame->document();
+    if (!document)
+        return;
+    auto* renderView = document->renderView();
+    if (!renderView)
+        return;
+
+    auto isFootnote = [](const Style::ComputedStyle& style) {
+        auto& stringSet = style.stringSet();
+        if (stringSet.isNone())
+            return false;
+        for (auto& entry : stringSet.values()) {
+            if (entry.name == AtomString("wpfootnote"_s))
+                return true;
+        }
+        return false;
+    };
+
+    unsigned number = 0;
+    std::function<void(RenderObject&)> walk = [&](RenderObject& object) {
+        if (auto* renderElement = dynamicDowncast<RenderElement>(object)) {
+            if (isFootnote(renderElement->style())) {
+                ++number;
+                int top = renderElement->absoluteBoundingBoxRect().y();
+                unsigned page = 1;
+                for (size_t p = 0; p < pageRects().size(); ++p) {
+                    if (pageRects()[p].y() <= top)
+                        page = p + 1;
+                    else
+                        break;
+                }
+                String text;
+                if (auto* element = renderElement->element())
+                    text = element->textContent();
+                m_footnotes.append({ page, Footnote { text, number } });
+            }
+        }
+        for (auto* child = object.firstChildSlow(); child; child = child->nextSibling())
+            walk(*child);
+    };
+    walk(*renderView);
+}
+
 Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, size_t totalPages) const
 {
     Vector<MarginBox> boxes;

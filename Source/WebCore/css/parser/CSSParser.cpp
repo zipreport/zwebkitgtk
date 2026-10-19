@@ -1988,6 +1988,18 @@ bool CSSParser::consumeDeclaration(CSSParserTokenRange range, StyleRuleType rule
         }
     }
 
+    // `float: footnote` — mark the element as a footnote (string-set marker),
+    // hide its inline copy, but keep the declaration so it keeps its layout
+    // position (used to place the footnote call).
+    if (propertyID == CSSPropertyFloat && ruleType == StyleRuleType::Style
+        && range.peek().type() == IdentToken && range.peek().id() == CSSValueFootnote) {
+        auto temporary = MutableStyleProperties::create();
+        CSSParser::parseValue(temporary.get(), CSSPropertyStringSet, "wpfootnote content()"_s, important, m_context);
+        CSSParser::parseValue(temporary.get(), CSSPropertyVisibility, "hidden"_s, important, m_context);
+        for (auto reference : temporary.get())
+            topContext().m_parsedProperties.append(reference.toCSSProperty());
+    }
+
     if (propertyID != CSSPropertyInvalid)
         consumeDeclarationValue(range, propertyID, important, ruleType);
 
