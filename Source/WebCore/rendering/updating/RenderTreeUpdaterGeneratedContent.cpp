@@ -171,7 +171,7 @@ static RenderPtr<RenderObject> createContentRenderer(const Style::Content::Targe
 {
     // Phase 2 placeholder: renders empty until the page number is resolved in a
     // later layout pass (Phase 3).
-    auto contentRenderer = createRenderer<RenderTextFragment>(document, String { "0"_s });
+    auto contentRenderer = createRenderer<RenderTextFragment>(document, String { " "_s });
     contentRenderer->setAltText(altText);
     return contentRenderer;
 }

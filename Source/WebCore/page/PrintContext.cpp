@@ -763,6 +763,9 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
     // -> author and by ascending specificity (PageRuleCollector::matchPageRules),
     // so the last box seen for a name is the winner. Painting every match would
     // overprint e.g. `@page` and `@page :first` at the same position.
+    auto specifiedProperty = [](const StyleRuleMargin& margin, CSSPropertyID id) {
+        return !margin.properties().getPropertyValue(id).isEmpty();
+    };
     HashMap<AtomString, size_t> boxIndexByName;
     for (auto* pageRule : collector.matchedPageRules()) {
         for (auto& childRule : pageRule->childRules()) {
@@ -788,9 +791,39 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
                     box.fontWeight = 700;
                 else if (!fontWeightValue.isEmpty())
                     box.fontWeight = fontWeightValue.toFloat();
-                if (auto it = boxIndexByName.find(name); it != boxIndexByName.end())
-                    boxes[it->value] = WTF::move(box);
-                else {
+                if (auto it = boxIndexByName.find(name); it != boxIndexByName.end()) {
+                    // Cascade per property: a higher-priority rule only
+                    // overrides the properties it actually declares.
+                    auto& previous = boxes[it->value];
+                    if (specifiedProperty(*margin, CSSPropertyContent))
+                        previous.text = box.text;
+                    if (specifiedProperty(*margin, CSSPropertyFontSize))
+                        previous.fontSize = box.fontSize;
+                    if (specifiedProperty(*margin, CSSPropertyColor))
+                        previous.color = box.color;
+                    if (specifiedProperty(*margin, CSSPropertyFontFamily))
+                        previous.fontFamily = box.fontFamily;
+                    if (specifiedProperty(*margin, CSSPropertyFontStyle))
+                        previous.fontStyle = box.fontStyle;
+                    if (specifiedProperty(*margin, CSSPropertyFontWeight))
+                        previous.fontWeight = box.fontWeight;
+                    if (specifiedProperty(*margin, CSSPropertyVerticalAlign))
+                        previous.verticalAlign = box.verticalAlign;
+                    if (specifiedProperty(*margin, CSSPropertyTextAlign))
+                        previous.textAlign = box.textAlign;
+                    if (specifiedProperty(*margin, CSSPropertyWidth))
+                        previous.width = box.width;
+                    if (specifiedProperty(*margin, CSSPropertyHeight))
+                        previous.height = box.height;
+                    if (specifiedProperty(*margin, CSSPropertyMinWidth))
+                        previous.minWidth = box.minWidth;
+                    if (specifiedProperty(*margin, CSSPropertyMaxWidth))
+                        previous.maxWidth = box.maxWidth;
+                    if (specifiedProperty(*margin, CSSPropertyMinHeight))
+                        previous.minHeight = box.minHeight;
+                    if (specifiedProperty(*margin, CSSPropertyMaxHeight))
+                        previous.maxHeight = box.maxHeight;
+                } else {
                     boxIndexByName.set(name, boxes.size());
                     boxes.append(WTF::move(box));
                 }
