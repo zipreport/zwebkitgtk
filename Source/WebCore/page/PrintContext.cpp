@@ -736,14 +736,20 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
                             auto pageProperty = renderElement->style().page();
                             bool hasName = !pageProperty.isAuto();
                             String name = hasName ? String(pageProperty.name()) : String { };
-                            for (size_t p = 0; p < pageCount(); ++p) {
-                                int top = pageRects()[p].y();
-                                int bottom = (p + 1 < pageCount()) ? pageRects()[p + 1].y() : std::numeric_limits<int>::max();
-                                if (rect.y() < bottom && rect.maxY() > top) {
-                                    m_pageBlank[p] = false;
-                                    if (hasName && m_pageNames[p].isEmpty())
-                                        m_pageNames[p] = name;
-                                }
+                            // Only visit the pages this box can intersect
+                            // (avoids an O(elements x pages) scan).
+                            const auto& rects = pageRects();
+                            size_t firstPage = static_cast<size_t>(std::lower_bound(
+                                rects.begin(), rects.end(), rect.y(),
+                                [](const IntRect& pageRect, int y) { return pageRect.maxY() <= y; })
+                                - rects.begin());
+                            for (size_t p = firstPage; p < rects.size(); ++p) {
+                                int top = rects[p].y();
+                                if (top >= rect.maxY())
+                                    break;
+                                m_pageBlank[p] = false;
+                                if (hasName && m_pageNames[p].isEmpty())
+                                    m_pageNames[p] = name;
                             }
                         }
                     }
