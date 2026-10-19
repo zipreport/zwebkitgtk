@@ -516,7 +516,8 @@ void PrintContext::computeFootnotes() const
         if (auto* renderElement = dynamicDowncast<RenderElement>(object)) {
             if (isFootnote(renderElement->style())) {
                 ++number;
-                int top = renderElement->absoluteBoundingBoxRect().y();
+                auto rect = renderElement->absoluteBoundingBoxRect();
+                int top = rect.y();
                 unsigned page = 1;
                 for (size_t p = 0; p < pageRects().size(); ++p) {
                     if (pageRects()[p].y() <= top)
@@ -527,7 +528,15 @@ void PrintContext::computeFootnotes() const
                 String text;
                 if (auto* element = renderElement->element())
                     text = element->textContent();
-                m_footnotes.append({ page, Footnote { text, number } });
+                const auto& pageRect = pageRects()[page - 1];
+                Footnote footnote;
+                footnote.text = text;
+                footnote.number = number;
+                footnote.callX = rect.x() - pageRect.x();
+                footnote.callY = rect.y() - pageRect.y();
+                footnote.layoutPageWidth = pageRect.width();
+                footnote.layoutPageHeight = pageRect.height();
+                m_footnotes.append({ page, WTF::move(footnote) });
             }
         }
         for (auto* child = object.firstChildSlow(); child; child = child->nextSibling())
