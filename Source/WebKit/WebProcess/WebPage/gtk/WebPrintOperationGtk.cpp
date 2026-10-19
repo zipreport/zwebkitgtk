@@ -636,6 +636,28 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                 if (box.text.isEmpty())
                     return;
                 Anchor anchor = resolveAnchor(box, fallback);
+                // Resolve the used box width (CSS px -> device px; min-width wins
+                // over max-width per CSS 2.1 10.4).
+                float cssToDeviceX = static_cast<float>(m_xDPI) / 96.0f;
+                if ((box.width > 0 || box.minWidth > 0 || box.maxWidth > 0) && (right - left) > 0) {
+                    float usedW = box.width > 0 ? box.width * cssToDeviceX : (right - left);
+                    if (box.maxWidth > 0 && usedW > box.maxWidth * cssToDeviceX)
+                        usedW = box.maxWidth * cssToDeviceX;
+                    if (box.minWidth > 0 && usedW < box.minWidth * cssToDeviceX)
+                        usedW = box.minWidth * cssToDeviceX;
+                    // Place the (sized) box using the box type's alignment, then
+                    // let text-align position the text within it.
+                    if (usedW > 0 && usedW < (right - left)) {
+                        if (fallback == Anchor::Right)
+                            left = right - usedW;
+                        else if (fallback == Anchor::Center) {
+                            float center = (left + right) / 2.0f;
+                            left = center - usedW / 2.0f;
+                            right = center + usedW / 2.0f;
+                        } else
+                            right = left + usedW;
+                    }
+                }
                 float x = anchor == Anchor::Left ? left : (anchor == Anchor::Right ? right : (left + right) / 2.0f);
                 float fpx = box.fontSize > 0 ? box.fontSize : 12.0f; // CSS px (~9pt)
                 double fontSize = fpx * m_yDPI / 96.0;
