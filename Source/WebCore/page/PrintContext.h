@@ -165,7 +165,10 @@ private:
     mutable Vector<String> m_pageNames;
     mutable bool m_footnotesComputed { false };
     mutable Vector<std::pair<unsigned, Footnote>> m_footnotes; // (page, footnote)
+    mutable bool m_footnoteCallsComputed { false };
+    mutable Vector<int> m_footnoteCallYs; // document-layout y of each call
     void computeFootnotes() const;
+    void collectFootnoteCalls() const;
 };
 
 } // namespace WebCore
