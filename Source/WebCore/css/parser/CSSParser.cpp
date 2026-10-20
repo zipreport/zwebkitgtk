@@ -1974,6 +1974,7 @@ bool CSSParser::consumeDeclaration(CSSParserTokenRange range, StyleRuleType rule
     if (propertyID == CSSPropertyPosition && ruleType == StyleRuleType::Style
         && range.peek().type() == FunctionToken
         && equalLettersIgnoringASCIICase(range.peek().value(), "running"_s)) {
+        auto valueRangeCopy = range;
         auto args = CSSPropertyParserHelpers::consumeFunction(range);
         auto nameToken = args.consumeIncludingWhitespace();
         if (nameToken.type() == IdentToken) {
@@ -1991,6 +1992,8 @@ bool CSSParser::consumeDeclaration(CSSParserTokenRange range, StyleRuleType rule
                 return didParseNewProperties();
             }
         }
+        // Failed: restore the range so `position` parses normally.
+        range = valueRangeCopy;
     }
 
     // `float: footnote` — mark the element as a footnote (string-set marker),
