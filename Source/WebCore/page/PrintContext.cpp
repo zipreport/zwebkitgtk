@@ -32,6 +32,12 @@
 #include "LocalFrame.h"
 #include "LocalFrameInlines.h"
 #include "LocalFrameView.h"
+#include "CSSParserContext.h"
+#include "CSSProperty.h"
+#include "CSSPropertyParserConsumer+Color.h"
+#include "CSSPropertyParserConsumer+ColorInlines.h"
+#include "CSSTokenizer.h"
+#include <optional>
 #include "CSSPropertyNames.h"
 #include "Logging.h"
 #include "Node.h"
@@ -398,9 +404,10 @@ static void appendResolvedString(StringBuilder& out, const String& rawArgs,
 static String marginContentText(const StyleRuleMargin& margin, int pageIndex, size_t totalPages,
     const HashMap<AtomString, String>& firstValues,
     const HashMap<AtomString, String>& startValues,
-    const HashMap<AtomString, String>& lastValues)
+    const HashMap<AtomString, String>& lastValues,
+    const String& contentOverride = String { })
 {
-    auto value = margin.properties().getPropertyValue(CSSPropertyContent);
+    auto value = contentOverride.isNull() ? margin.properties().getPropertyValue(CSSPropertyContent) : contentOverride;
     if (value.isEmpty() || value == "none"_s || value == "normal"_s)
         return { };
 
@@ -456,45 +463,270 @@ static String marginContentText(const StyleRuleMargin& margin, int pageIndex, si
     return out.toString();
 }
 
-static float cssLengthToPx(const String& value)
+namespace {
+
+struct MarginResolveContext {
+    const Document& document;
+    const StyleRulePage& pageRule;
+    const StyleRuleMargin& marginRule;
+    float rootFontSize { 16 };
+    float pageWidth { 0 };
+    float pageHeight { 0 };
+};
+
+static String marginCustomProperty(const MarginResolveContext& context, const String& name)
 {
-    unsigned i = 0;
-    while (i < value.length() && (isASCIIDigit(value[i]) || value[i] == '.'))
-        ++i;
-    if (!i)
-        return 0;
-    double number = value.substring(0, i).toDouble();
-    auto unit = value.substring(i);
-    double factor = 0;
-    if (unit.startsWithIgnoringASCIICase("px"_s))
-        factor = 1.0;
-    else if (unit.startsWithIgnoringASCIICase("pt"_s))
-        factor = 96.0 / 72.0;
-    else if (unit.startsWithIgnoringASCIICase("mm"_s))
-        factor = 96.0 / 25.4;
-    else if (unit.startsWithIgnoringASCIICase("cm"_s))
-        factor = 96.0 / 2.54;
-    else if (unit.startsWithIgnoringASCIICase("in"_s))
-        factor = 96.0;
-    if (!factor)
-        return 0;
-    return static_cast<float>(number * factor);
+    if (auto value = context.marginRule.properties().getCustomPropertyValue(name); !value.isEmpty())
+        return value;
+    return context.pageRule.properties().getCustomPropertyValue(name);
 }
 
-static Color cssColorValue(const String& value)
+static size_t findVarFunction(const String& value, size_t from)
 {
-    auto open = value.find('(');
-    auto close = value.reverseFind(')');
-    if (!value.startsWithIgnoringASCIICase("rgb"_s) || open == notFound || close == notFound || close <= open)
-        return { };
-    auto parts = value.substring(open + 1, close - open - 1).split(',');
-    if (parts.size() < 3)
-        return { };
-    return Color(SRGBA<uint8_t> {
-        static_cast<uint8_t>(parts[0].toDouble()),
-        static_cast<uint8_t>(parts[1].toDouble()),
-        static_cast<uint8_t>(parts[2].toDouble()) });
+    auto length = value.length();
+    for (size_t i = from; i + 3 < length; ++i) {
+        auto c = value[i];
+        if ((c == 'v' || c == 'V')
+            && (value[i + 1] == 'a' || value[i + 1] == 'A')
+            && (value[i + 2] == 'r' || value[i + 2] == 'R')
+            && value[i + 3] == '(')
+            return i;
+    }
+    return notFound;
 }
+
+static size_t matchingCloseParen(const String& value, size_t open)
+{
+    unsigned depth = 0;
+    for (size_t i = open; i < value.length(); ++i) {
+        if (value[i] == '(')
+            ++depth;
+        else if (value[i] == ')') {
+            if (!--depth)
+                return i;
+        }
+    }
+    return notFound;
+}
+
+// Substitute `var(--name[, fallback])` from custom properties declared on the
+// margin rule, its enclosing page rule, or the document root.
+static String resolveMarginVariables(const String& value, const MarginResolveContext& context, unsigned depth = 0)
+{
+    if (depth > 16 || value.isEmpty())
+        return value;
+    size_t varPosition = findVarFunction(value, 0);
+    if (varPosition == notFound)
+        return value;
+
+    StringBuilder out;
+    size_t copied = 0;
+    while (varPosition != notFound) {
+        out.append(value.substring(copied, varPosition - copied));
+        size_t open = varPosition + 3;
+        size_t close = matchingCloseParen(value, open);
+        if (close == notFound) {
+            out.append(value.substring(varPosition));
+            return out.toString();
+        }
+        auto arguments = value.substring(open + 1, close - open - 1);
+        size_t parenDepth = 0;
+        size_t comma = notFound;
+        for (size_t i = 0; i < arguments.length(); ++i) {
+            if (arguments[i] == '(')
+                ++parenDepth;
+            else if (arguments[i] == ')')
+                --parenDepth;
+            else if (arguments[i] == ',' && !parenDepth) {
+                comma = i;
+                break;
+            }
+        }
+        auto name = (comma == notFound ? arguments : arguments.left(comma)).simplifyWhiteSpace(deprecatedIsSpaceOrNewline);
+        String replacement;
+        if (name.startsWith("--"_s))
+            replacement = marginCustomProperty(context, name);
+        if (replacement.isEmpty() && comma != notFound)
+            replacement = arguments.substring(comma + 1).simplifyWhiteSpace(deprecatedIsSpaceOrNewline);
+        out.append(resolveMarginVariables(replacement, context, depth + 1));
+        copied = close + 1;
+        varPosition = findVarFunction(value, copied);
+    }
+    out.append(value.substring(copied));
+    return out.toString();
+}
+
+// Resolve a CSS length (absolute, font-relative, viewport-relative or %).
+static std::optional<float> marginLengthValue(const String& value, float fontSize, float rootFontSize,
+    float pageWidth, float pageHeight, float percentageBase)
+{
+    auto text = value.simplifyWhiteSpace(deprecatedIsSpaceOrNewline);
+    if (text.isEmpty())
+        return std::nullopt;
+    unsigned i = 0;
+    if (text[i] == '+' || text[i] == '-')
+        ++i;
+    bool sawDigit = false;
+    while (i < text.length() && (isASCIIDigit(text[i]) || text[i] == '.')) {
+        if (isASCIIDigit(text[i]))
+            sawDigit = true;
+        ++i;
+    }
+    if (!sawDigit)
+        return std::nullopt;
+    float number = text.left(i).toFloat();
+    auto unit = text.substring(i).simplifyWhiteSpace(deprecatedIsSpaceOrNewline).convertToASCIILowercase();
+    if (unit.isEmpty())
+        return number == 0 ? std::optional<float> { 0 } : std::nullopt;
+    if (unit == "%"_s)
+        return percentageBase * number / 100.0f;
+    float factor = 0;
+    if (unit == "px"_s)
+        factor = 1;
+    else if (unit == "pt"_s)
+        factor = 96.0f / 72.0f;
+    else if (unit == "pc"_s)
+        factor = 16;
+    else if (unit == "mm"_s)
+        factor = 96.0f / 25.4f;
+    else if (unit == "cm"_s)
+        factor = 96.0f / 2.54f;
+    else if (unit == "in"_s)
+        factor = 96;
+    else if (unit == "q"_s)
+        factor = 96.0f / 25.4f / 4.0f;
+    else if (unit == "em"_s)
+        factor = fontSize;
+    else if (unit == "rem"_s)
+        factor = rootFontSize;
+    else if (unit == "ex"_s || unit == "ch"_s)
+        factor = fontSize * 0.5f;
+    else if (unit == "vw"_s)
+        factor = pageWidth / 100.0f;
+    else if (unit == "vh"_s)
+        factor = pageHeight / 100.0f;
+    else if (unit == "vmin"_s)
+        factor = std::min(pageWidth, pageHeight) / 100.0f;
+    else if (unit == "vmax"_s)
+        factor = std::max(pageWidth, pageHeight) / 100.0f;
+    else
+        return std::nullopt;
+    return number * factor;
+}
+
+static float marginFontSize(const String& value, float parentFontSize, float rootFontSize,
+    float pageWidth, float pageHeight)
+{
+    auto text = value.simplifyWhiteSpace(deprecatedIsSpaceOrNewline).convertToASCIILowercase();
+    if (text.isEmpty())
+        return 0;
+    static constexpr std::pair<ASCIILiteral, float> keywordSizes[] = {
+        { "xx-small"_s, 9 }, { "x-small"_s, 10 }, { "small"_s, 13 }, { "medium"_s, 16 },
+        { "large"_s, 18 }, { "x-large"_s, 24 }, { "xx-large"_s, 32 }, { "xxx-large"_s, 48 },
+    };
+    for (auto& [keyword, size] : keywordSizes) {
+        if (text == keyword)
+            return size;
+    }
+    if (text == "smaller"_s)
+        return parentFontSize * 0.8f;
+    if (text == "larger"_s)
+        return parentFontSize * 1.2f;
+    if (auto length = marginLengthValue(text, parentFontSize, rootFontSize, pageWidth, pageHeight, parentFontSize))
+        return *length;
+    return 0;
+}
+
+static Color marginColorValue(const String& value, const Document& document)
+{
+    if (value.isEmpty())
+        return { };
+    return CSSPropertyParserHelpers::parseColorRawSimple(value, CSSParserContext { document });
+}
+
+// Expand the `font` shorthand into the longhands the margin painter uses.
+static Vector<std::pair<CSSPropertyID, String>> expandFontShorthand(const String& value, const Document&)
+{
+    Vector<std::pair<CSSPropertyID, String>> longhands;
+    auto text = value.simplifyWhiteSpace(deprecatedIsSpaceOrNewline);
+    if (text.isEmpty())
+        return longhands;
+
+    auto isFontSize = [](const String& lower) {
+        static constexpr ASCIILiteral keywords[] = {
+            "xx-small"_s, "x-small"_s, "small"_s, "medium"_s, "large"_s, "x-large"_s,
+            "xx-large"_s, "xxx-large"_s, "smaller"_s, "larger"_s
+        };
+        for (auto keyword : keywords) {
+            if (lower == keyword)
+                return true;
+        }
+        if (lower.isEmpty() || !(isASCIIDigit(lower[0]) || lower[0] == '.'))
+            return false;
+        return lower.endsWith("px"_s) || lower.endsWith("pt"_s) || lower.endsWith("pc"_s)
+            || lower.endsWith("mm"_s) || lower.endsWith("cm"_s) || lower.endsWith("in"_s)
+            || lower.endsWith("q"_s) || lower.endsWith("em"_s) || lower.endsWith("rem"_s)
+            || lower.endsWith("ex"_s) || lower.endsWith("ch"_s) || lower.endsWith("vw"_s)
+            || lower.endsWith("vh"_s) || lower.endsWith("vmin"_s) || lower.endsWith("vmax"_s)
+            || lower.endsWith("%"_s);
+    };
+    auto isWeightNumber = [](const String& lower) {
+        return lower.length() == 3 && isASCIIDigit(lower[0]) && isASCIIDigit(lower[1]) && isASCIIDigit(lower[2]);
+    };
+
+    String fontStyle, fontWeight, fontSize;
+    unsigned i = 0;
+    while (i < text.length()) {
+        while (i < text.length() && isASCIIWhitespace(text[i]))
+            ++i;
+        unsigned start = i;
+        while (i < text.length() && !isASCIIWhitespace(text[i]) && text[i] != '/')
+            ++i;
+        if (start == i)
+            break;
+        auto token = text.substring(start, i - start);
+        auto lower = token.convertToASCIILowercase();
+        if (isFontSize(lower)) {
+            fontSize = token;
+            break;
+        }
+        if (lower == "italic"_s || lower == "oblique"_s)
+            fontStyle = lower;
+        else if (lower == "bold"_s || lower == "bolder"_s || lower == "lighter"_s || isWeightNumber(lower))
+            fontWeight = lower;
+        else if (lower == "normal"_s || lower == "small-caps"_s || lower == "ultra-condensed"_s
+            || lower == "extra-condensed"_s || lower == "condensed"_s || lower == "semi-condensed"_s
+            || lower == "semi-expanded"_s || lower == "expanded"_s || lower == "extra-expanded"_s
+            || lower == "ultra-expanded"_s) {
+            // font-variant/stretch or the default weight; not painted.
+        } else
+            return { };
+    }
+    if (fontSize.isEmpty())
+        return { };
+
+    if (i < text.length() && text[i] == '/') {
+        ++i;
+        while (i < text.length() && isASCIIWhitespace(text[i]))
+            ++i;
+        while (i < text.length() && !isASCIIWhitespace(text[i]))
+            ++i;
+    }
+    while (i < text.length() && isASCIIWhitespace(text[i]))
+        ++i;
+    auto family = text.substring(i);
+
+    longhands.append(std::pair<CSSPropertyID, String> { CSSPropertyFontSize, fontSize });
+    if (!family.isEmpty())
+        longhands.append(std::pair<CSSPropertyID, String> { CSSPropertyFontFamily, family });
+    if (!fontStyle.isEmpty())
+        longhands.append(std::pair<CSSPropertyID, String> { CSSPropertyFontStyle, fontStyle });
+    if (!fontWeight.isEmpty())
+        longhands.append(std::pair<CSSPropertyID, String> { CSSPropertyFontWeight, fontWeight });
+    return longhands;
+}
+
+} // namespace
 
 const HashMap<String, unsigned>& PrintContext::targetPages() const
 {
@@ -781,65 +1013,97 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
     // -> author and by ascending specificity (PageRuleCollector::matchPageRules),
     // so the last box seen for a name is the winner. Painting every match would
     // overprint e.g. `@page` and `@page :first` at the same position.
-    auto specifiedProperty = [](const StyleRuleMargin& margin, CSSPropertyID id) {
-        return !margin.properties().getPropertyValue(id).isEmpty();
-    };
+    float rootFontSize = documentElement->renderStyle()->fontCascade().size();
+    float pageWidth = 0;
+    float pageHeight = 0;
+    if (pageIndex >= 0 && static_cast<size_t>(pageIndex) < pageRects().size()) {
+        pageWidth = pageRects()[pageIndex].width();
+        pageHeight = pageRects()[pageIndex].height();
+    }
+
     HashMap<AtomString, size_t> boxIndexByName;
     for (auto& pageRule : collector.matchedPageRules()) {
         for (auto& childRule : pageRule->childRules()) {
             if (auto* margin = dynamicDowncast<StyleRuleMargin>(childRule.get())) {
                 auto name = margin->name();
+                MarginResolveContext context { *document, pageRule.get(), *margin, rootFontSize, pageWidth, pageHeight };
+                auto fontShorthand = expandFontShorthand(resolveMarginVariables(margin->properties().getPropertyValue(CSSPropertyFont), context), *document);
+                auto fontLonghand = [&](CSSPropertyID id) -> String {
+                    for (auto& [property, value] : fontShorthand) {
+                        if (property == id)
+                            return value;
+                    }
+                    return { };
+                };
+                auto propertyValue = [&](CSSPropertyID id) -> String {
+                    auto value = margin->properties().getPropertyValue(id);
+                    if (value.isEmpty())
+                        value = fontLonghand(id);
+                    if (value.isEmpty())
+                        return value;
+                    return resolveMarginVariables(value, context);
+                };
+                auto isSpecified = [&](CSSPropertyID id) {
+                    return !margin->properties().getPropertyValue(id).isEmpty() || !fontLonghand(id).isEmpty();
+                };
+
                 MarginBox box;
                 box.name = name;
-                box.text = marginContentText(*margin, pageIndex, totalPages, firstValues, startValues, lastValues);
-                box.fontSize = cssLengthToPx(margin->properties().getPropertyValue(CSSPropertyFontSize));
-                box.color = cssColorValue(margin->properties().getPropertyValue(CSSPropertyColor));
-                box.fontFamily = margin->properties().getPropertyValue(CSSPropertyFontFamily);
-                box.verticalAlign = margin->properties().getPropertyValue(CSSPropertyVerticalAlign);
-                box.textAlign = margin->properties().getPropertyValue(CSSPropertyTextAlign);
-                box.width = cssLengthToPx(margin->properties().getPropertyValue(CSSPropertyWidth));
-                box.height = cssLengthToPx(margin->properties().getPropertyValue(CSSPropertyHeight));
-                box.minWidth = cssLengthToPx(margin->properties().getPropertyValue(CSSPropertyMinWidth));
-                box.maxWidth = cssLengthToPx(margin->properties().getPropertyValue(CSSPropertyMaxWidth));
-                box.minHeight = cssLengthToPx(margin->properties().getPropertyValue(CSSPropertyMinHeight));
-                box.maxHeight = cssLengthToPx(margin->properties().getPropertyValue(CSSPropertyMaxHeight));
-                box.fontStyle = margin->properties().getPropertyValue(CSSPropertyFontStyle);
-                auto fontWeightValue = margin->properties().getPropertyValue(CSSPropertyFontWeight);
+                box.text = marginContentText(*margin, pageIndex, totalPages, firstValues, startValues, lastValues,
+                    resolveMarginVariables(margin->properties().getPropertyValue(CSSPropertyContent), context));
+                float fontSize = marginFontSize(propertyValue(CSSPropertyFontSize), rootFontSize, rootFontSize, pageWidth, pageHeight);
+                if (!fontSize)
+                    fontSize = rootFontSize;
+                box.fontSize = fontSize;
+                box.color = marginColorValue(propertyValue(CSSPropertyColor), *document);
+                box.fontFamily = propertyValue(CSSPropertyFontFamily);
+                box.verticalAlign = propertyValue(CSSPropertyVerticalAlign);
+                box.textAlign = propertyValue(CSSPropertyTextAlign);
+                box.width = marginLengthValue(propertyValue(CSSPropertyWidth), fontSize, rootFontSize, pageWidth, pageHeight, pageWidth).value_or(0);
+                box.height = marginLengthValue(propertyValue(CSSPropertyHeight), fontSize, rootFontSize, pageWidth, pageHeight, pageHeight).value_or(0);
+                box.minWidth = marginLengthValue(propertyValue(CSSPropertyMinWidth), fontSize, rootFontSize, pageWidth, pageHeight, pageWidth).value_or(0);
+                box.maxWidth = marginLengthValue(propertyValue(CSSPropertyMaxWidth), fontSize, rootFontSize, pageWidth, pageHeight, pageWidth).value_or(0);
+                box.minHeight = marginLengthValue(propertyValue(CSSPropertyMinHeight), fontSize, rootFontSize, pageWidth, pageHeight, pageHeight).value_or(0);
+                box.maxHeight = marginLengthValue(propertyValue(CSSPropertyMaxHeight), fontSize, rootFontSize, pageWidth, pageHeight, pageHeight).value_or(0);
+                box.fontStyle = propertyValue(CSSPropertyFontStyle);
+                auto fontWeightValue = propertyValue(CSSPropertyFontWeight);
                 if (fontWeightValue.startsWithIgnoringASCIICase("bold"_s))
                     box.fontWeight = 700;
+                else if (fontWeightValue.startsWithIgnoringASCIICase("normal"_s))
+                    box.fontWeight = 0;
                 else if (!fontWeightValue.isEmpty())
                     box.fontWeight = fontWeightValue.toFloat();
                 if (auto it = boxIndexByName.find(name); it != boxIndexByName.end()) {
                     // Cascade per property: a higher-priority rule only
                     // overrides the properties it actually declares.
                     auto& previous = boxes[it->value];
-                    if (specifiedProperty(*margin, CSSPropertyContent))
+                    if (isSpecified(CSSPropertyContent))
                         previous.text = box.text;
-                    if (specifiedProperty(*margin, CSSPropertyFontSize))
+                    if (isSpecified(CSSPropertyFontSize))
                         previous.fontSize = box.fontSize;
-                    if (specifiedProperty(*margin, CSSPropertyColor))
+                    if (isSpecified(CSSPropertyColor))
                         previous.color = box.color;
-                    if (specifiedProperty(*margin, CSSPropertyFontFamily))
+                    if (isSpecified(CSSPropertyFontFamily))
                         previous.fontFamily = box.fontFamily;
-                    if (specifiedProperty(*margin, CSSPropertyFontStyle))
+                    if (isSpecified(CSSPropertyFontStyle))
                         previous.fontStyle = box.fontStyle;
-                    if (specifiedProperty(*margin, CSSPropertyFontWeight))
+                    if (isSpecified(CSSPropertyFontWeight))
                         previous.fontWeight = box.fontWeight;
-                    if (specifiedProperty(*margin, CSSPropertyVerticalAlign))
+                    if (isSpecified(CSSPropertyVerticalAlign))
                         previous.verticalAlign = box.verticalAlign;
-                    if (specifiedProperty(*margin, CSSPropertyTextAlign))
+                    if (isSpecified(CSSPropertyTextAlign))
                         previous.textAlign = box.textAlign;
-                    if (specifiedProperty(*margin, CSSPropertyWidth))
+                    if (isSpecified(CSSPropertyWidth))
                         previous.width = box.width;
-                    if (specifiedProperty(*margin, CSSPropertyHeight))
+                    if (isSpecified(CSSPropertyHeight))
                         previous.height = box.height;
-                    if (specifiedProperty(*margin, CSSPropertyMinWidth))
+                    if (isSpecified(CSSPropertyMinWidth))
                         previous.minWidth = box.minWidth;
-                    if (specifiedProperty(*margin, CSSPropertyMaxWidth))
+                    if (isSpecified(CSSPropertyMaxWidth))
                         previous.maxWidth = box.maxWidth;
-                    if (specifiedProperty(*margin, CSSPropertyMinHeight))
+                    if (isSpecified(CSSPropertyMinHeight))
                         previous.minHeight = box.minHeight;
-                    if (specifiedProperty(*margin, CSSPropertyMaxHeight))
+                    if (isSpecified(CSSPropertyMaxHeight))
                         previous.maxHeight = box.maxHeight;
                 } else {
                     boxIndexByName.set(name, boxes.size());
