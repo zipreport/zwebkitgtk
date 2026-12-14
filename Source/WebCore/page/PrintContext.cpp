@@ -1565,6 +1565,11 @@ void PrintContext::collectFootnoteData(float contentWidth)
                     return borderStyle != BorderStyle::None && borderStyle != BorderStyle::Hidden
                         && !width.isZero();
                 };
+                // Plan 013 P2b: anchor the call marker at the inline-start
+                // edge of the note box; in RTL that is the box's right edge.
+                footnote.callWidth = rect.width();
+                footnote.callRtl = writingMode.isHorizontal() && writingMode.isInlineFlipped();
+
                 // Plan 013 P2b: author left/right insets are supported (they
                 // shrink the wrap width and offset the painted lines), so a
                 // margin no longer disqualifies the note. Borders/top-bottom
@@ -1818,6 +1823,12 @@ void PrintContext::computeFootnotes() const
             // skips them when building the per-page records.
             if (m_nonconverged)
                 fprintf(file, "meta nonconverged 1\n");
+            for (auto& entry : m_footnotes) {
+                auto& note = entry.second;
+                fprintf(file, "meta call%u_x %.2f\n", note.number, note.callX);
+                fprintf(file, "meta call%u_w %.2f\n", note.number, note.callWidth);
+                fprintf(file, "meta call%u_rtl %d\n", note.number, note.callRtl ? 1 : 0);
+            }
             fprintf(file, "meta points_per_layout_unit %.4f\n", m_pointsPerLayoutUnit);
             for (size_t pageIndex = 0; pageIndex < pageRects().size(); ++pageIndex) {
                 unsigned page = pageIndex + 1;

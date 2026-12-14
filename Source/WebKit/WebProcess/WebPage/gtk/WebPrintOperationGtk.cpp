@@ -1315,12 +1315,21 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                         : sx;
                     float mx = contentLeft + fn.callX * sx;
                     float my = contentTop + fn.callY * sy;
+                    // Plan 013 P2b: in RTL the call's inline-start edge is the
+                    // box's right edge, so the marker is right-aligned there
+                    // instead of being pushed to the far (left) end.
+                    float anchorX = mx;
+                    Anchor anchor = Anchor::Left;
+                    if (fn.callRtl && fn.callWidth > 0) {
+                        anchorX = contentLeft + (fn.callX + fn.callWidth) * sx;
+                        anchor = Anchor::Right;
+                    }
                     PrintContext::MarginBox marker = fn.call;
                     if (marker.text.isEmpty())
                         marker.text = String::number(fn.number);
                     if (!marker.fontSize)
                         marker.fontSize = 9;
-                    drawBox(marker, mx, mx, my - 3.0f, Anchor::Left, pageVertical ? 1.5707963f : 0, false, 0);
+                    drawBox(marker, anchorX, anchorX, my - 3.0f, anchor, pageVertical ? 1.5707963f : 0, false, 0);
                 }
             }
         }

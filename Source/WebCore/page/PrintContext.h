@@ -195,6 +195,11 @@ public:
         // wrap width and offset the painted lines; see plan 013 P2b.
         float insetLeft { 0 };
         float insetRight { 0 };
+        // Call anchoring (plan 013 P2b): the note box's width and whether the
+        // call sits in RTL text. The marker is drawn at the inline-start edge of
+        // the box (left for LTR, right for RTL), not at its far end.
+        float callWidth { 0 };
+        bool callRtl { false };
         // Set when truncation leaves no line: the note is dropped from both the
         // footnote area and its call marker.
         bool dropped { false };
