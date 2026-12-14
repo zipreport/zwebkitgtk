@@ -41,7 +41,7 @@
 #import <mach/mach.h>
 #import <math.h>
 #elif OS(UNIX)
-#if OS(FREEBSD) || OS(LINUX)
+#if OS(LINUX)
 #include <sys/sysinfo.h>
 #endif
 #if OS(LINUX)
@@ -125,7 +125,7 @@ struct LinuxMemory {
         auto parsingBuffer = spanReinterpretCast<const Latin1Character>(unsafeMakeSpan(statmBuffer.data(), numBytes));
         skipUntil<isASCIIWhitespace>(parsingBuffer);
         if (parsingBuffer.size() && isASCIIWhitespace(parsingBuffer[0])) {
-            auto result = checkedProduct<size_t>(pageSize, parseInteger<size_t>(parsingBuffer).value_or(0));
+            auto result = checkedProduct<size_t>(pageSize, parseIntegerAllowingTrailingJunk<size_t>(parsingBuffer).value_or(0));
             if (!result.hasOverflowed()) [[likely]]
                 return result.value();
         }
@@ -149,7 +149,7 @@ static size_t computeAvailableMemory()
     // Round up the memory size to a multiple of 128MB because max_mem may not be exactly 512MB
     // (for example) and we have code that depends on those boundaries.
     return ((sizeAccordingToKernel + multiple - 1) / multiple) * multiple;
-#elif OS(FREEBSD) || OS(LINUX)
+#elif OS(LINUX)
     struct sysinfo info;
     if (!sysinfo(&info))
         return info.totalram * info.mem_unit;

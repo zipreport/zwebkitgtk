@@ -66,7 +66,28 @@ void GStreamerVideoCapturer::handleSample(GRefPtr<GstSample>&& sample)
         presentationTime = fromGstClockTime(GST_BUFFER_PTS(buffer));
 
     auto rotationFromMeta = webkitGstBufferGetVideoRotation(buffer);
-    auto size = this->size();
+
+    IntSize size = this->size();
+    if (isCapturingDisplay()) {
+        auto caps = gst_sample_get_caps(sample.get());
+        if (!caps) {
+            GST_ERROR("Received video sample without caps");
+            ASSERT_NOT_REACHED();
+            return;
+        }
+        if (m_screenCaptureSize.isEmpty() || (m_screenCaptureCaps && !gst_caps_is_equal(m_screenCaptureCaps.get(), caps))) {
+            auto videoResolution = getVideoResolutionFromCaps(caps);
+            if (!videoResolution) {
+                GST_ERROR("Unable to determine video resolution from caps %" GST_PTR_FORMAT, caps);
+                ASSERT_NOT_REACHED();
+                return;
+            }
+            m_screenCaptureSize = IntSize(*videoResolution);
+            m_screenCaptureCaps = caps;
+        }
+        size = m_screenCaptureSize;
+    }
+
     VideoFrameGStreamer::CreateOptions options(WTF::move(size));
     options.presentationTime = presentationTime;
     options.rotation = rotationFromMeta.first;
@@ -77,19 +98,12 @@ void GStreamerVideoCapturer::handleSample(GRefPtr<GstSample>&& sample)
 
 void GStreamerVideoCapturer::setSinkVideoFrameCallback(SinkVideoFrameCallback&& callback)
 {
-    if (m_sinkVideoFrameCallback.first.newSampleSignalId) {
+    if (m_sinkVideoFrameCallback.first.newSampleSignalId)
         g_signal_handler_disconnect(sink(), m_sinkVideoFrameCallback.first.newSampleSignalId);
-        g_signal_handler_disconnect(sink(), m_sinkVideoFrameCallback.first.prerollSignalId);
-    }
+
     m_sinkVideoFrameCallback.second = WTF::move(callback);
     m_sinkVideoFrameCallback.first.newSampleSignalId = g_signal_connect_swapped(sink(), "new-sample", G_CALLBACK(+[](GStreamerVideoCapturer* capturer, GstElement* sink) -> GstFlowReturn {
         GRefPtr sample = adoptGRef(gst_app_sink_pull_sample(GST_APP_SINK(sink)));
-        capturer->handleSample(WTF::move(sample));
-        return GST_FLOW_OK;
-    }), this);
-
-    m_sinkVideoFrameCallback.first.prerollSignalId = g_signal_connect_swapped(sink(), "new-preroll", G_CALLBACK(+[](GStreamerVideoCapturer* capturer, GstElement* sink) -> GstFlowReturn {
-        GRefPtr sample = adoptGRef(gst_app_sink_pull_preroll(GST_APP_SINK(sink)));
         capturer->handleSample(WTF::move(sample));
         return GST_FLOW_OK;
     }), this);
@@ -135,6 +149,14 @@ GstElement* GStreamerVideoCapturer::createConverter()
 
     auto* bin = gst_bin_new(nullptr);
     auto* videorate = makeGStreamerElement("videorate"_s, "videorate"_s);
+
+    // The capture pipeline runs with a zero base time (see GStreamerCapturer::setupPipeline), so buffer
+    // timestamps are absolute clock times. videorate has to start counting at the first buffer it receives:
+    // with its default (the segment start, 0) it fills the gap between 0 and the first PTS with duplicates of
+    // the first frame -- uptime x framerate of them, pushed as fast as the CPU allows -- so the stream appears
+    // frozen on its first frame for minutes on any machine that has been up for a few hours. drop-only used
+    // to imply this; it is no longer set on GStreamer >= 1.28 (see below), but skip-to-first is still needed.
+    g_object_set(videorate, "skip-to-first", TRUE, nullptr);
 
     // The workaround below doesn't seem necessary anymore in GStreamer 1.28 and beyond.
     // Fixed by: https://gitlab.freedesktop.org/gstreamer/gstreamer/-/commit/6f623af4d745efaacd0c8639b99536def4a65c78

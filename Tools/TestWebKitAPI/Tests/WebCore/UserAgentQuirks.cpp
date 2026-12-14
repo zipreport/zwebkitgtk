@@ -117,9 +117,16 @@ TEST(UserAgentTest, Quirks)
     assertUserAgentForURLHasChromeBrowserQuirk("http://www.primevideo.com/");
 #endif
 
+    assertUserAgentForURLHasChromeBrowserQuirk("http://play.xbox.com/");
+    assertUserAgentForURLHasChromeBrowserQuirk("http://chat.xboxlive.com/");
+
     assertUserAgentForURLHasChromeBrowserQuirk("http://luna.amazon.com/");
     assertUserAgentForURLHasChromeBrowserQuirk("http://luna.amazon.es/");
     assertUserAgentForURLHasChromeBrowserQuirk("http://luna.amazon.fr/");
+
+    assertUserAgentForURLHasChromeBrowserQuirk("http://tv.orange.fr/");
+
+    assertUserAgentForURLHasChromeBrowserQuirk("http://www.rts.ch/");
 
     assertUserAgentForURLHasFirefoxBrowserQuirk("http://bugzilla.redhat.com/");
     assertUserAgentForURLHasFirefoxBrowserQuirk("http://www.bilibili.com/");
@@ -131,6 +138,8 @@ TEST(UserAgentTest, Quirks)
     assertUserAgentForURLHasFirefoxBrowserQuirk("http://auth.hbomax.com/");
     assertUserAgentForURLHasFirefoxBrowserQuirk("http://play.hbomax.com/");
 #endif
+
+    assertUserAgentForURLHasFirefoxBrowserQuirk("http://play.geforcenow.com/");
 
 #if ENABLE(WEBXR) && PLATFORM(WPE)
     assertUserAgentForURLHasAndroidQuirk("https://www.ikea.com/");

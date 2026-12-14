@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2012 Apple Inc. All rights reserved.
+ * Copyright (C) 2026 Apple Inc. All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions
@@ -20,41 +20,14 @@
  * PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY
  * OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
  * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
- * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE. 
+ * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
-#pragma once
+#ifndef INCLUDE_DAWN_DAWN_PROC_H_
+#define INCLUDE_DAWN_DAWN_PROC_H_
 
-#include <JavaScriptCore/ArrayStorage.h>
-#include <JavaScriptCore/IndexingHeader.h>
-#include <JavaScriptCore/Structure.h>
+#include <webgpu/webgpu.h>
 
-namespace JSC {
+#include "dawn/dawn_proc_table.h"
 
-inline size_t IndexingHeader::preCapacity(Structure* structure)
-{
-    if (!hasAnyArrayStorage(structure->indexingType())) [[likely]]
-        return 0;
-    
-    return arrayStorage()->m_indexBias;
-}
-
-inline size_t IndexingHeader::indexingPayloadSizeInBytes(Structure* structure)
-{
-    switch (structure->indexingType()) {
-    case ALL_UNDECIDED_INDEXING_TYPES:
-    case ALL_INT32_INDEXING_TYPES:
-    case ALL_DOUBLE_INDEXING_TYPES:
-    case ALL_CONTIGUOUS_INDEXING_TYPES:
-        return vectorLength() * sizeof(EncodedJSValue);
-        
-    case ALL_ARRAY_STORAGE_INDEXING_TYPES:
-        return ArrayStorage::sizeFor(arrayStorage()->vectorLength());
-        
-    default:
-        ASSERT(!hasIndexedProperties(structure->indexingType()));
-        return 0;
-    }
-}
-
-} // namespace JSC
+#endif  // INCLUDE_DAWN_DAWN_PROC_H_

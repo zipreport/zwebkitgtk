@@ -41,6 +41,8 @@
  */
 
 struct _JSCExceptionPrivate {
+    // Never read: keeps the VM of jsException alive, since context is a weak pointer.
+    GRefPtr<JSCVirtualMachine> vm;
     GWeakPtr<JSCContext> context;
     JSC::Strong<JSC::JSObject> jsException;
     bool cached;
@@ -65,6 +67,7 @@ GRefPtr<JSCException> jscExceptionCreate(JSCContext* context, JSValueRef jsExcep
     JSC::JSGlobalObject* globalObject = toJS(jsContext);
     Ref vm = globalObject->vm();
     JSC::JSLockHolder locker(vm);
+    exception->priv->vm = jsc_context_get_virtual_machine(context);
     exception->priv->jsException.set(vm, toJS(JSValueToObject(jsContext, jsException, nullptr)));
     // The context has a strong reference to the exception, so we can't ref the context. We use a weak
     // pointer instead to invalidate the exception if the context is destroyed before.
@@ -77,7 +80,27 @@ JSValueRef jscExceptionGetJSValue(JSCException* exception)
     return toRef(exception->priv->jsException.get());
 }
 
-void jscExceptionEnsureProperties(JSCException* exception)
+// Reading the exception object properties can run JavaScript code that throws. Those
+// exceptions are ignored and don't change the context exception.
+class IgnoreExceptionsScope {
+    WTF_MAKE_NONCOPYABLE(IgnoreExceptionsScope);
+public:
+    explicit IgnoreExceptionsScope(JSCContext* context)
+        : m_context(context)
+    {
+        jsc_context_push_exception_handler(m_context.get(), [](JSCContext*, JSCException*, gpointer) { }, nullptr, nullptr);
+    }
+
+    ~IgnoreExceptionsScope()
+    {
+        jsc_context_pop_exception_handler(m_context.get());
+    }
+
+private:
+    GRefPtr<JSCContext> m_context;
+};
+
+static void jscExceptionEnsureProperties(JSCException* exception)
 {
     JSCExceptionPrivate* priv = exception->priv;
     if (priv->cached)
@@ -85,6 +108,8 @@ void jscExceptionEnsureProperties(JSCException* exception)
 
     priv->cached = true;
 
+    ASSERT(priv->context);
+    IgnoreExceptionsScope ignoreExceptionsScope(priv->context.get());
     auto value = jscContextGetOrCreateValue(priv->context.get(), toRef(priv->jsException.get()));
     auto propertyValue = adoptGRef(jsc_value_object_get_property(value.get(), "name"));
     if (!jsc_value_is_undefined(propertyValue.get()))
@@ -250,7 +275,8 @@ const char* jsc_exception_get_name(JSCException* exception)
     g_return_val_if_fail(JSC_IS_EXCEPTION(exception), nullptr);
 
     JSCExceptionPrivate* priv = exception->priv;
-    g_return_val_if_fail(priv->context, nullptr);
+    if (!priv->context)
+        return nullptr;
 
     jscExceptionEnsureProperties(exception);
     return priv->errorName.get();
@@ -269,7 +295,8 @@ const char* jsc_exception_get_message(JSCException* exception)
     g_return_val_if_fail(JSC_IS_EXCEPTION(exception), nullptr);
 
     JSCExceptionPrivate* priv = exception->priv;
-    g_return_val_if_fail(priv->context, nullptr);
+    if (!priv->context)
+        return nullptr;
 
     jscExceptionEnsureProperties(exception);
     return priv->message.get();
@@ -288,7 +315,8 @@ guint jsc_exception_get_line_number(JSCException* exception)
     g_return_val_if_fail(JSC_IS_EXCEPTION(exception), 0);
 
     JSCExceptionPrivate* priv = exception->priv;
-    g_return_val_if_fail(priv->context, 0);
+    if (!priv->context)
+        return 0;
 
     jscExceptionEnsureProperties(exception);
     return priv->lineNumber;
@@ -307,7 +335,8 @@ guint jsc_exception_get_column_number(JSCException* exception)
     g_return_val_if_fail(JSC_IS_EXCEPTION(exception), 0);
 
     JSCExceptionPrivate* priv = exception->priv;
-    g_return_val_if_fail(priv->context, 0);
+    if (!priv->context)
+        return 0;
 
     jscExceptionEnsureProperties(exception);
     return priv->columnNumber;
@@ -326,7 +355,8 @@ const char* jsc_exception_get_source_uri(JSCException* exception)
     g_return_val_if_fail(JSC_IS_EXCEPTION(exception), nullptr);
 
     JSCExceptionPrivate* priv = exception->priv;
-    g_return_val_if_fail(priv->context, nullptr);
+    if (!priv->context)
+        return nullptr;
 
     jscExceptionEnsureProperties(exception);
     return priv->sourceURI.get();
@@ -345,7 +375,8 @@ const char* jsc_exception_get_backtrace_string(JSCException* exception)
     g_return_val_if_fail(JSC_IS_EXCEPTION(exception), nullptr);
 
     JSCExceptionPrivate* priv = exception->priv;
-    g_return_val_if_fail(priv->context, nullptr);
+    if (!priv->context)
+        return nullptr;
 
     jscExceptionEnsureProperties(exception);
     return priv->backtrace.get();
@@ -364,8 +395,10 @@ char* jsc_exception_to_string(JSCException* exception)
     g_return_val_if_fail(JSC_IS_EXCEPTION(exception), nullptr);
 
     JSCExceptionPrivate* priv = exception->priv;
-    g_return_val_if_fail(priv->context, nullptr);
+    if (!priv->context)
+        return g_strdup("");
 
+    IgnoreExceptionsScope ignoreExceptionsScope(priv->context.get());
     auto value = jscContextGetOrCreateValue(priv->context.get(), toRef(priv->jsException.get()));
     return jsc_value_to_string(value.get());
 }
@@ -384,12 +417,13 @@ char* jsc_exception_report(JSCException* exception)
     g_return_val_if_fail(JSC_IS_EXCEPTION(exception), nullptr);
 
     JSCExceptionPrivate* priv = exception->priv;
-    g_return_val_if_fail(priv->context, nullptr);
+    if (!priv->context)
+        return g_strdup("");
 
     jscExceptionEnsureProperties(exception);
     auto report = StringBuilder();
     if (priv->sourceURI)
-        report.append(unsafeSpan(priv->sourceURI.get()));
+        report.append(String::fromUTF8(priv->sourceURI.get()));
     if (priv->lineNumber)
         report.append(':', priv->lineNumber);
     if (priv->columnNumber)
@@ -397,11 +431,11 @@ char* jsc_exception_report(JSCException* exception)
     report.append(' ');
     GUniquePtr<char> errorMessage(jsc_exception_to_string(exception));
     if (errorMessage)
-        report.append(unsafeSpan(errorMessage.get()));
+        report.append(String::fromUTF8(errorMessage.get()));
     report.append('\n');
 
     if (priv->backtrace) {
-        for (auto line : StringView::fromLatin1(priv->backtrace.get()).split('\n'))
+        for (auto& line : String::fromUTF8(priv->backtrace.get()).split('\n'))
             report.append("  "_s, line, '\n');
     }
 

@@ -75,8 +75,20 @@ static bool urlRequiresChromeBrowser(const String& domain, const String& baseDom
         return true;
 #endif
 
+    if (domain == "play.xbox.com"_s || baseDomain == "xboxlive.com"_s)
+        return true;
+
     // Use Chrome UA for luna.amazon.* otherwise the user gets an error popup when starting a game.
     if (domain.startsWith("luna."_s) && PublicSuffixStore::singleton().domainWithoutPublicSuffix(baseDomain) == "amazon"_s)
+        return true;
+
+    // DRM playback fails on tv.orange.fr with WebKitGTK's standard user agent.
+    if (domain == "tv.orange.fr"_s)
+        return true;
+
+    // MSE playback stops and doesn't resume, the UA sets the MediaSource ready state to
+    // HaveCurrentData after a couple seconds of playback, which suspends the player.
+    if (baseDomain == "rts.ch"_s)
         return true;
 
     return false;
@@ -108,6 +120,11 @@ static bool urlRequiresFirefoxBrowser(const String& domain, [[maybe_unused]] con
     if (baseDomain == "hbomax.com"_s)
         return true;
 #endif
+
+    // GeForceNow currently requires a Firefox UA because its keyboard-lock implementation matches
+    // with ours.
+    if (domain == "play.geforcenow.com"_s)
+        return true;
 
     return false;
 }

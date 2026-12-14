@@ -1,4 +1,79 @@
 ================
+WebKitGTK 2.54.5
+================
+
+What's new in WebKitGTK 2.54.5?
+
+  - Add missing PGO instrumentation for the Skia graphics library.
+  - Fix font optical sizing not being applied.
+  - Fix jitter in WebXR experiences caused by incorrect repeated calls to
+    xrLocateViews().
+  - Fix collapsed table borders not being painted when CSS zoom makes them
+    thinner than half a pixel.
+  - Fix loading of media content over custom URI schemes.
+  - Fix video playback on rts.ch.
+  - Fix emission of the PropertyChanged AT-SPI accessibility signal.
+  - Fix the build on BSD.
+  - Fix several crashes and rendering issues.
+
+================
+WebKitGTK 2.54.4
+================
+
+What's new in WebKitGTK 2.54.4?
+
+  - Handle setting the GTK_INPUT_HINT_NO_SPELLCHECK when the spell checking
+    input hint is not set for input elements.
+  - Ensure that the on-screen keyboard is correctly requested when using
+    GTK 4.14 and newer.
+  - Improve memory usage when reading WebSocket incoming data blobs into
+    ArrayBuffer.
+  - Improve handling of critical memory pressure conditions.
+  - Workaround GL/EGL fence file descriptor leak in certain versions of the
+    Nvidia proprietary GPU driver.
+  - Fix fullscreen video playback in Reddit and potentially other video sites.
+  - Fix gamepad input not delivered when web views are mapped and visible,
+    but not focused.
+  - Fix the build with release logging disabled.
+  - Fix the build when using the bundled libsysprof-capture library.
+  - Fix several crashes and rendering issues.
+
+================
+WebKitGTK 2.54.3
+================
+
+What's new in WebKitGTK 2.54.3?
+
+  - Add User-Agent quirk for XBox Play.
+  - Fix usage of pre-warmed Web content processes.
+  - Reduce video format conversions when using the DMA-BUF video sink.
+  - Improve handling of text input methods focus handling.
+  - Improve handling of surrounding text for input methods.
+  - Fix CSS SVG image cursor scaling.
+  - Fix north and west face gamepad buttons that were swapped.
+  - Improve gamepad input latency.
+  - Support usage of GStreamer 1.28.
+  - Fix build issues with GCC 16.
+  - Fix several crashes and rendering issues.
+
+================
+WebKitGTK 2.54.2
+================
+
+What's new in WebKitGTK 2.54.2?
+
+  - Fix performance when compositing layers with backdrop filters.
+  - Fix prewarmed web process leak when they are rejected due to sandboxing.
+  - Release suspended pages and idle processes on memory pressure.
+  - Bind /dev/dxg in the bubblewrap sandbox.
+  - Notify input method about cursor area or surrounding text after a re-focus.
+  - Clear input method composition underlines before adding new ones.
+  - Do not enable input method for read-only text fields.
+  - Update the input method state when readonly changes on the focused element.
+  - Add User-Agent quirk for OrangeTV.
+  - Fix several crashes and rendering issues.
+
+================
 WebKitGTK 2.54.1
 ================
 

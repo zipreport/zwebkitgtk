@@ -67,6 +67,7 @@ static NeverDestroyed<URLSchemesMap> makeNeverDestroyedSchemeSet(ASCIILiteralSpa
 }
 
 static Lock schemeRegistryLock;
+static uint64_t s_schemesHandledBySchemeHandlerGeneration WTF_GUARDED_BY_LOCK(schemeRegistryLock);
 
 static const URLSchemesMap& allBuiltinSchemes()
 {
@@ -252,7 +253,14 @@ void LegacySchemeRegistry::registerURLSchemeAsHandledBySchemeHandler(const Strin
         return;
 
     Locker locker { schemeRegistryLock };
-    schemesHandledBySchemeHandler().add(scheme);
+    if (schemesHandledBySchemeHandler().add(scheme).isNewEntry)
+        ++s_schemesHandledBySchemeHandlerGeneration;
+}
+
+uint64_t LegacySchemeRegistry::urlSchemesHandledBySchemeHandlerGeneration()
+{
+    Locker locker { schemeRegistryLock };
+    return s_schemesHandledBySchemeHandlerGeneration;
 }
 
 bool LegacySchemeRegistry::schemeIsHandledBySchemeHandler(StringView scheme)
@@ -261,11 +269,10 @@ bool LegacySchemeRegistry::schemeIsHandledBySchemeHandler(StringView scheme)
     return schemesHandledBySchemeHandler().contains<StringViewHashTranslator>(scheme);
 }
 
-bool LegacySchemeRegistry::isBuiltInWebKitHandledScheme(StringView scheme)
+Vector<String> LegacySchemeRegistry::allURLSchemesRegisteredAsHandledBySchemeHandler()
 {
-    // These schemes are exempt from the generic cross-origin no-cors block applied to
-    // WKURLSchemeHandler supported schemes.
-    return scheme == "webkit-extension"_s;
+    Locker locker { schemeRegistryLock };
+    return copyToVector(schemesHandledBySchemeHandler());
 }
 
 static URLSchemesMap& NODELETE schemesAllowingDatabaseAccessInPrivateBrowsing()
@@ -457,16 +464,15 @@ bool LegacySchemeRegistry::allowsDatabaseAccessInPrivateBrowsing(const String& s
     return !scheme.isNull() && schemesAllowingDatabaseAccessInPrivateBrowsing().contains(scheme);
 }
 
-LegacySchemeRegistry::SchemeRegisteredForTheFirstTime LegacySchemeRegistry::registerURLSchemeAsCORSEnabled(const String& scheme)
+void LegacySchemeRegistry::registerURLSchemeAsCORSEnabled(const String& scheme)
 {
     if (scheme == "about"_s)
-        return SchemeRegisteredForTheFirstTime::No;
+        return;
 
     ASSERT(!isInNetworkProcess());
     if (scheme.isNull())
-        return SchemeRegisteredForTheFirstTime::No;
-
-    return CORSEnabledSchemes().add(scheme).isNewEntry ? SchemeRegisteredForTheFirstTime::Yes : SchemeRegisteredForTheFirstTime::No;
+        return;
+    CORSEnabledSchemes().add(scheme);
 }
 
 bool LegacySchemeRegistry::shouldTreatURLSchemeAsCORSEnabled(StringView scheme)

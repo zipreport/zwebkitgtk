@@ -45,6 +45,7 @@
 #include "WebKitSettingsPrivate.h"
 #include "WebKitURISchemeRequestPrivate.h"
 #include "WebKitUserMessagePrivate.h"
+#include "WebKitWebContextInternal.h"
 #include "WebKitWebContextPrivate.h"
 #include "WebKitWebViewPrivate.h"
 #include "WebKitWebsiteDataManagerPrivate.h"
@@ -499,6 +500,12 @@ static void webkitWebContextDispose(GObject* object)
 #endif
 
     if (priv->processPool) {
+#if ENABLE(REMOTE_INSPECTOR)
+        if (priv->automationSession) {
+            priv->processPool->setAutomationSession(nullptr);
+            priv->automationSession = nullptr;
+        }
+#endif
         priv->processPool->setUserMessageHandler(nullptr);
         priv->processPool = nullptr;
     }
@@ -2020,6 +2027,24 @@ GVariant* webkitWebContextInitializeWebProcessExtensions(WebKitWebContext* conte
     return g_variant_new("(msmv)",
         context->priv->webProcessExtensionsDirectory.data(),
         context->priv->webProcessExtensionsInitializationUserData.get());
+}
+
+void webkitWebContextSetSandboxEnabledForTesting(WebKitWebContext* context, bool enabled)
+{
+    Ref pool = *context->priv->processPool;
+    pool->setSandboxEnabledForTesting(enabled);
+}
+
+void webkitWebContextPrewarmProcessForTesting(WebKitWebContext* context, WebKitWebView* webView)
+{
+    context->priv->processPool->prewarmProcess(&webkitWebViewGetPage(webView).websiteDataStore());
+}
+
+unsigned webkitWebContextGetPrewarmedProcessCountForTesting(WebKitWebContext* context)
+{
+    return std::ranges::count_if(context->priv->processPool->processes(), [](auto& process) {
+        return process->isPrewarmed();
+    });
 }
 
 WebProcessPool& webkitWebContextGetProcessPool(WebKitWebContext* context)
