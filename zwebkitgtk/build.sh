@@ -6,6 +6,7 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd "$HERE/.." && pwd)"
 WEBKIT="$(cat "$HERE/PIN")"
 TARBALL="cache/webkitgtk-${WEBKIT}.tar.xz"
 GTK4="${GTK4:-OFF}"
@@ -43,8 +44,8 @@ if [ "${DEBUG:-0}" = "1" ]; then
   exit 0
 fi
 
-REVISION="${ZWEBKIT_REVISION:-$(git -C "$HERE" describe --tags --always 2>/dev/null || echo dev)}"
+REVISION="${ZWEBKIT_REVISION:-$(git -C "$ROOT" describe --tags --always 2>/dev/null || echo dev)}"
 docker build -f "$HERE/Dockerfile" --build-arg GTK4="$GTK4" --build-arg WEBKIT="$WEBKIT" \
   --build-arg JOBS="$JOBS" --build-arg ZWEBKIT_REVISION="$REVISION" \
-  -t "zwebkitgtk:${WEBKIT}-gtk4-${GTK4}" "$HERE"
+  -t "zwebkitgtk:${WEBKIT}-gtk4-${GTK4}" "$ROOT"
 echo "built image zwebkitgtk:${WEBKIT}-gtk4-${GTK4} (revision ${REVISION})"

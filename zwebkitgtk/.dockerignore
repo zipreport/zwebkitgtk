@@ -1,5 +1,0 @@
-# Local build output (large, machine-specific).
-build/
-# NOTE: cache/*.tar.xz must NOT be ignored: the Dockerfile COPYs the pinned
-# tarball from the build context (reproducible CI build). The cache is ~50 MB
-# per pinned release, which is a negligible context cost.

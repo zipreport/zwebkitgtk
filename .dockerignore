@@ -1,0 +1,10 @@
+# Keep the build context small: the Dockerfile only needs zwebkitgtk/cache,
+# zwebkitgtk/patches and the root license/notice docs.
+.git
+.github
+Source
+Tools
+Documentation
+NEWS
+CMakeLists.txt
+zwebkitgtk/build

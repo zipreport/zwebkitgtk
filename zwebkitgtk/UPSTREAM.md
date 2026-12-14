@@ -7,7 +7,7 @@ small, rebasable, and (where possible) upstreamable.
 ## Current pin
 
 - `PIN` = **2.54.5** — the **only supported line**. 2.52.6 support was dropped.
-- Fork: `zipreport/zwebkitgtk` (private).
+- Fork: `zipreport/zwebkitgtk`.
 - Release tags are `zwebkitgtk-<version>-rN`; the current release is
   `zwebkitgtk-2.54.5-r2` (69 patches). The fork's `.github/workflows/verify.yml`
   verifies the series against `PIN`; build via `GTK4=ON ./build.sh`.
@@ -149,4 +149,4 @@ promote it (remove the workaround) and note it here.
 
 WebCore is **LGPL-2.1** (parts BSD/MIT). A modified fork imposes
 source-availability obligations on redistribution; resolve before any commercial
-ship (the fork + published patch series is the current mitigation).
+ship (the published fork + patch series is the current mitigation).
