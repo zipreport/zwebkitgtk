@@ -21,6 +21,7 @@
 #pragma once
 
 #include <WebCore/BoxExtents.h>
+#include <WebCore/WritingMode.h>
 #include <WebCore/Color.h>
 #include <WebCore/FrameDestructionObserver.h>
 #include <tuple>
@@ -100,6 +101,7 @@ public:
         float maxHeight { 0 };
     };
     WEBCORE_EXPORT Vector<MarginBox> marginBoxesForPage(int pageIndex, size_t totalPages) const;
+    WEBCORE_EXPORT WritingMode pageWritingMode() const;
 
     // WebPrint: footnotes (`float: footnote`) belonging to a page, in document
     // order, with their 1-based footnote number.

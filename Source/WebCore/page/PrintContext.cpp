@@ -909,6 +909,15 @@ void PrintContext::computeFootnotes() const
     walk(*renderView);
 }
 
+WritingMode PrintContext::pageWritingMode() const
+{
+    if (RefPtr frame = this->frame()) {
+        if (auto* view = frame->document()->renderView())
+            return view->writingMode();
+    }
+    return { };
+}
+
 Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, size_t totalPages) const
 {
     Vector<MarginBox> boxes;

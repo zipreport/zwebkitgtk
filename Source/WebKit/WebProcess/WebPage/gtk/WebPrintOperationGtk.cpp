@@ -615,6 +615,12 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
             const float midRight = paperWidthPx - marginRightPx * 0.5f;
             const float topRightCornerX = paperWidthPx - marginRightPx * 0.5f;
 
+            // In vertical writing the page's inline axis runs top-to-bottom, so
+            // the top/bottom margin boxes set their text vertically too (the
+            // side boxes already rotate). Horizontal pages are unchanged.
+            const bool pageVertical = !m_printContext->pageWritingMode().isHorizontal();
+            const float bandRadians = pageVertical ? 1.5707963f : 0.0f;
+
             enum class Anchor { Left, Center, Right };
             auto resolveAnchor = [&](const PrintContext::MarginBox& box, Anchor fallback) {
                 if (box.textAlign == "left"_s || box.textAlign == "start"_s)
@@ -692,21 +698,21 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                 const auto& name = box.name;
                 if (name.endsWith("-left"_s)) {
                     bool bottom = name.startsWith("bottom"_s);
-                    drawBox(box, contentLeft, contentLeft + third, bottom ? bottomBandY(box) : topBandY(box), Anchor::Left, 0, true);
+                    drawBox(box, contentLeft, contentLeft + third, bottom ? bottomBandY(box) : topBandY(box), Anchor::Left, bandRadians, true);
                 } else if (name.endsWith("-center"_s)) {
                     bool bottom = name.startsWith("bottom"_s);
-                    drawBox(box, contentLeft + third, contentLeft + 2.0f * third, bottom ? bottomBandY(box) : topBandY(box), Anchor::Center, 0, true);
+                    drawBox(box, contentLeft + third, contentLeft + 2.0f * third, bottom ? bottomBandY(box) : topBandY(box), Anchor::Center, bandRadians, true);
                 } else if (name.endsWith("-right"_s)) {
                     bool bottom = name.startsWith("bottom"_s);
-                    drawBox(box, contentLeft + 2.0f * third, contentRight, bottom ? bottomBandY(box) : topBandY(box), Anchor::Right, 0, true);
+                    drawBox(box, contentLeft + 2.0f * third, contentRight, bottom ? bottomBandY(box) : topBandY(box), Anchor::Right, bandRadians, true);
                 } else if (name == "top-left-corner"_s)
-                    drawBox(box, midLeft, midLeft, topBandY(box), Anchor::Center, 0, false);
+                    drawBox(box, midLeft, midLeft, topBandY(box), Anchor::Center, bandRadians, false);
                 else if (name == "top-right-corner"_s)
-                    drawBox(box, topRightCornerX, topRightCornerX, topBandY(box), Anchor::Center, 0, false);
+                    drawBox(box, topRightCornerX, topRightCornerX, topBandY(box), Anchor::Center, bandRadians, false);
                 else if (name == "bottom-left-corner"_s)
-                    drawBox(box, midLeft, midLeft, bottomBandY(box), Anchor::Center, 0, false);
+                    drawBox(box, midLeft, midLeft, bottomBandY(box), Anchor::Center, bandRadians, false);
                 else if (name == "bottom-right-corner"_s)
-                    drawBox(box, topRightCornerX, topRightCornerX, bottomBandY(box), Anchor::Center, 0, false);
+                    drawBox(box, topRightCornerX, topRightCornerX, bottomBandY(box), Anchor::Center, bandRadians, false);
                 else if (name == "left-top"_s)
                     drawBox(box, midLeft, midLeft, contentTop + contentHeight / 6.0f, Anchor::Center, -1.5707963f, false);
                 else if (name == "left-middle"_s)
