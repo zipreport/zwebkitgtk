@@ -1523,6 +1523,15 @@ void PrintContext::collectFootnoteData(float contentWidth)
     unsigned number = 0;
     std::function<void(RenderObject&)> walk = [&](RenderObject& object) {
         if (auto* renderElement = dynamicDowncast<RenderElement>(object)) {
+            // Plan 013 P5: `counter-reset: footnote [N]` restarts note numbering
+            // for the following notes in document order (default reset = 0, so
+            // the next note is 1). `counter-increment` is implied by the note
+            // itself and needs no author rule.
+            const auto& counters = renderElement->style().usedCounterDirectives().map;
+            if (auto it = counters.find(AtomString { "footnote"_s }); it != counters.end()) {
+                if (it->value.resetValue)
+                    number = static_cast<unsigned>(std::max(0, *it->value.resetValue));
+            }
             if (isFootnoteStyle(renderElement->style())) {
                 ++number;
                 auto rect = renderElement->absoluteBoundingBoxRect();
