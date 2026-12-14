@@ -1578,6 +1578,7 @@ void PrintContext::collectFootnoteData(float contentWidth)
                 // edge of the note box; in RTL that is the box's right edge.
                 footnote.callWidth = rect.width();
                 footnote.callRtl = writingMode.isHorizontal() && writingMode.isInlineFlipped();
+                footnote.policy = style.footnotePolicy();
 
                 // Plan 013 P2b: author left/right insets are supported (they
                 // shrink the wrap width and offset the painted lines), so a
@@ -1837,6 +1838,7 @@ void PrintContext::computeFootnotes() const
                 fprintf(file, "meta call%u_x %.2f\n", note.number, note.callX);
                 fprintf(file, "meta call%u_w %.2f\n", note.number, note.callWidth);
                 fprintf(file, "meta call%u_rtl %d\n", note.number, note.callRtl ? 1 : 0);
+                fprintf(file, "meta call%u_policy %d\n", note.number, static_cast<int>(note.policy));
             }
             fprintf(file, "meta points_per_layout_unit %.4f\n", m_pointsPerLayoutUnit);
             for (size_t pageIndex = 0; pageIndex < pageRects().size(); ++pageIndex) {

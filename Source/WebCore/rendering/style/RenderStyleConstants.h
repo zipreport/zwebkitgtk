@@ -659,6 +659,13 @@ enum class BreakBetween : uint8_t {
 };
 bool NODELETE alwaysPageBreak(BreakBetween);
     
+// CSS GCPM \`footnote-policy\`: where a note may be broken relative to its call.
+enum class FootnotePolicy : uint8_t {
+    Auto,
+    Line,
+    Block
+};
+
 enum class BreakInside : uint8_t {
     Auto,
     Avoid,

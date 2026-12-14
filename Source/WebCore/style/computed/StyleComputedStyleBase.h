@@ -85,6 +85,7 @@ enum class BoxPack : uint8_t;
 enum class BoxSizing : bool;
 enum class BreakBetween : uint8_t;
 enum class BreakInside : uint8_t;
+enum class FootnotePolicy : uint8_t;
 enum class BufferedRendering : uint8_t;
 enum class CaptionSide : uint8_t;
 enum class Clear : uint8_t;

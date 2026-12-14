@@ -953,6 +953,12 @@ DEFINE_TO_FROM_CSS_VALUE_ID_FUNCTIONS
 #undef TYPE
 #undef FOR_EACH
 
+#define TYPE FootnotePolicy
+#define FOR_EACH(CASE) CASE(Auto) CASE(Line) CASE(Block)
+DEFINE_TO_FROM_CSS_VALUE_ID_FUNCTIONS
+#undef TYPE
+#undef FOR_EACH
+
 constexpr CSSValueID toCSSValueID(PositionType e)
 {
     switch (e) {

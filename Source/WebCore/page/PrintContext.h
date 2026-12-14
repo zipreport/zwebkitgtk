@@ -200,6 +200,10 @@ public:
         // the box (left for LTR, right for RTL), not at its far end.
         float callWidth { 0 };
         bool callRtl { false };
+        // CSS GCPM footnote-policy (plan 013 P1). `Line` asks the solver to keep
+        // the call's line with the note; `Block` is parsed but treated as Auto
+        // until the flow rework lands (documented in plans/013).
+        FootnotePolicy policy { FootnotePolicy::Auto };
         // Set when truncation leaves no line: the note is dropped from both the
         // footnote area and its call marker.
         bool dropped { false };
