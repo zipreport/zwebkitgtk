@@ -243,61 +243,6 @@ void PrintContext::computePageRectsWithPageSizeInternal(const FloatSize& pageSiz
         }
     }
 
-    // WebPrint: reserve space at the bottom of each page for footnotes by
-    // shrinking that page's content height (variable-height pagination). Gated
-    // to horizontal, non-tiled, footnote-bearing documents.
-    if (isHorizontal) {
-        if (!m_footnoteCallsComputed)
-            collectFootnoteCalls();
-        int docTop = blockDirectionStart;
-        int docBottom = blockDirectionEnd;
-        // Single-column only (skip when horizontal tiling produced >1 column).
-        if (!m_footnoteCallYs.isEmpty() && docBottom > docTop && m_pageRects.size() == pageCount) {
-            const int footnoteLineHeight = 16; // layout px per footnote line
-            Vector<int> ys;
-            Vector<int> hs;
-            for (unsigned p = 0; p < pageCount; ++p) {
-                ys.append(docTop + static_cast<int>(p) * pageLogicalHeight);
-                hs.append(pageLogicalHeight);
-            }
-            auto reserved = [&](const Vector<int>& pageYs, const Vector<int>& pageHs) {
-                Vector<int> r(pageYs.size());
-                for (int callY : m_footnoteCallYs) {
-                    for (size_t p = 0; p < pageYs.size(); ++p) {
-                        if (callY >= pageYs[p] && callY < pageYs[p] + pageHs[p]) {
-                            r[p] += footnoteLineHeight;
-                            break;
-                        }
-                    }
-                }
-                return r;
-            };
-            for (int iter = 0; iter < 3; ++iter) {
-                auto r = reserved(ys, hs);
-                Vector<int> nextYs;
-                Vector<int> nextHs;
-                int cursor = docTop;
-                size_t p = 0;
-                int minH = std::max(1, pageLogicalHeight / 4);
-                while (cursor < docBottom) {
-                    int h = pageLogicalHeight - (p < r.size() ? r[p] : 0);
-                    if (h < minH)
-                        h = minH;
-                    nextYs.append(cursor);
-                    nextHs.append(h);
-                    cursor += h;
-                    ++p;
-                }
-                ys = WTF::move(nextYs);
-                hs = WTF::move(nextHs);
-            }
-            m_pageRects.clear();
-            int pageLogicalLeft = inlineDirectionEnd > inlineDirectionStart ? inlineDirectionStart : inlineDirectionStart - pageLogicalWidth;
-            for (size_t p = 0; p < ys.size(); ++p)
-                m_pageRects.append(IntRect(pageLogicalLeft, ys[p], pageLogicalWidth, hs[p]));
-        }
-    }
-
     RELEASE_LOG(Printing, "Computed page rects with page size. Page rects count = %zu pageCount = %u", m_pageRects.size(), pageCount);
 }
 

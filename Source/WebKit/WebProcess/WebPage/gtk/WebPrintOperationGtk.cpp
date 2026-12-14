@@ -1063,8 +1063,13 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                         }
                         return lines;
                     };
+                    // Footnotes live in the bottom margin (above the footer)
+                    // and never change content pagination.
+                    float bandBottom = static_cast<float>(paperHeightPx - marginBottomPx);
+                    float startY = bandBottom;
+                    float footerTop = static_cast<float>(paperHeightPx - marginBottomPx * 0.5f) - 2.0f;
+                    float available = std::max(lineH, footerTop - startY);
                     float shrink = 1.0f;
-                    float available = std::max(lineH, static_cast<float>(marginBottomPx) - 4.0f);
                     for (int attempt = 0; attempt < 4; ++attempt) {
                         float total = 0;
                         for (auto& fn : footnotes) {
@@ -1084,7 +1089,9 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                         footnoteBox.fontSize = (footnoteBox.fontSize > 0 ? footnoteBox.fontSize : 12.0f) * shrink;
                         totalHeight += countLines(footnoteBox) * lineH;
                     }
-                    float fy = std::max(contentTop, static_cast<float>(paperHeightPx - marginBottomPx) - totalHeight);
+                    float fy = totalHeight <= available
+                        ? startY
+                        : std::max(contentTop, bandBottom - totalHeight);
                     graphicsContext.drawLine(FloatPoint(contentLeft, fy - 4.0f), FloatPoint(contentRight, fy - 4.0f));
                     for (auto& fn : footnotes) {
                         PrintContext::MarginBox footnoteBox = fn.marker;
