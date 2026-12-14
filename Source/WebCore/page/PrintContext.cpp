@@ -1524,7 +1524,8 @@ void PrintContext::collectFootnoteData(float contentWidth)
                     }
                     collectRunningTextRuns(*element, renderElement->style(), footnote.runs);
                 }
-                measureFootnoteLines(footnote, contentWidth);
+                measureFootnoteLines(footnote,
+                    std::max(1.0f, contentWidth - footnote.insetLeft - footnote.insetRight));
 
                 auto& style = renderElement->style();
                 auto writingMode = style.writingMode();
@@ -1532,15 +1533,22 @@ void PrintContext::collectFootnoteData(float contentWidth)
                     return borderStyle != BorderStyle::None && borderStyle != BorderStyle::Hidden
                         && !width.isZero();
                 };
+                // Plan 013 P2b: author left/right insets are supported (they
+                // shrink the wrap width and offset the painted lines), so a
+                // margin no longer disqualifies the note. Borders/top-bottom
+                // margins and non-horizontal writing still fall back.
+                const auto& zoomFactor = style.usedZoomForLength();
+                if (auto inset = style.marginLeft().tryFixed())
+                    footnote.insetLeft = inset->resolveZoom(zoomFactor);
+                if (auto inset = style.marginRight().tryFixed())
+                    footnote.insetRight = inset->resolveZoom(zoomFactor);
                 if (!style.originalDisplay().isInlineType()
                     || style.position() != PositionType::Absolute
                     || style.visibility() != Visibility::Hidden
                     || !style.left().isAuto()
                     || !style.right().isAuto()
                     || !style.marginTop().isKnownZero()
-                    || !style.marginRight().isKnownZero()
                     || !style.marginBottom().isKnownZero()
-                    || !style.marginLeft().isKnownZero()
                     || hasBorder(style.borderTopStyle(), style.borderTopWidth())
                     || hasBorder(style.borderRightStyle(), style.borderRightWidth())
                     || hasBorder(style.borderBottomStyle(), style.borderBottomWidth())

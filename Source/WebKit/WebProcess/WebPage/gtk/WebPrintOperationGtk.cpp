@@ -1247,7 +1247,8 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                             // Plan 013 P2: draw the measured styled runs, so the
                             // note keeps inline bold/italic/colour. Widths come
                             // from the same wrap, never re-measured here.
-                            float x = contentLeft;
+                            // P2b: author left inset offsets the line start.
+                            float x = contentLeft + fn.insetLeft * layoutToDevice;
                             for (auto& run : line) {
                                 if (run.image) {
                                     // Inline images in notes are not painted yet

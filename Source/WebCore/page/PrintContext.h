@@ -191,6 +191,10 @@ public:
         float layoutPageWidth { 0 };
         float layoutPageHeight { 0 };
         float height { 0 }; // laid-out note height in layout px
+        // Author left/right insets on the note (layout px). They shrink the
+        // wrap width and offset the painted lines; see plan 013 P2b.
+        float insetLeft { 0 };
+        float insetRight { 0 };
         // Set when truncation leaves no line: the note is dropped from both the
         // footnote area and its call marker.
         bool dropped { false };
