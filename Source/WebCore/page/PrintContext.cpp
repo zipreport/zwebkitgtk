@@ -577,6 +577,7 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
                 box.color = cssColorValue(margin->properties().getPropertyValue(CSSPropertyColor));
                 box.fontFamily = margin->properties().getPropertyValue(CSSPropertyFontFamily);
                 box.verticalAlign = margin->properties().getPropertyValue(CSSPropertyVerticalAlign);
+                box.textAlign = margin->properties().getPropertyValue(CSSPropertyTextAlign);
                 box.fontStyle = margin->properties().getPropertyValue(CSSPropertyFontStyle);
                 auto fontWeightValue = margin->properties().getPropertyValue(CSSPropertyFontWeight);
                 if (fontWeightValue.startsWithIgnoringASCIICase("bold"_s))

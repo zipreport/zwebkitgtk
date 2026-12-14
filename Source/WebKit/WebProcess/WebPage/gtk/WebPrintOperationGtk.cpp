@@ -602,12 +602,26 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
             const float topRightCornerX = paperWidthPx - marginRightPx * 0.5f;
 
             enum class Anchor { Left, Center, Right };
-            auto drawBox = [&](const PrintContext::MarginBox& box, float x, float y, Anchor anchor, float radians) {
+            auto resolveAnchor = [&](const PrintContext::MarginBox& box, Anchor fallback) {
+                if (box.textAlign == "left"_s || box.textAlign == "start"_s)
+                    return Anchor::Left;
+                if (box.textAlign == "right"_s || box.textAlign == "end"_s)
+                    return Anchor::Right;
+                if (box.textAlign == "center"_s)
+                    return Anchor::Center;
+                return fallback;
+            };
+            const float contentLeft = marginLeftPx;
+            const float contentRight = paperWidthPx - marginRightPx;
+            const float third = (contentRight - contentLeft) / 3.0f;
+
+            auto drawBox = [&](const PrintContext::MarginBox& box, float left, float right, float y, Anchor fallback, float radians, bool clipRegion) {
                 if (box.text.isEmpty())
                     return;
+                Anchor anchor = resolveAnchor(box, fallback);
+                float x = anchor == Anchor::Left ? left : (anchor == Anchor::Right ? right : (left + right) / 2.0f);
                 float fpx = box.fontSize > 0 ? box.fontSize : 12.0f; // CSS px (~9pt)
                 double fontSize = fpx * m_yDPI / 96.0;
-                // font-family: take the first family, strip quotes.
                 String family = box.fontFamily;
                 if (auto comma = family.find(','); comma != notFound)
                     family = family.left(comma);
@@ -626,6 +640,8 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                 float tw = font.width(run);
                 float originX = anchor == Anchor::Center ? -tw / 2.0f : (anchor == Anchor::Right ? -tw : 0.0f);
                 GraphicsContextStateSaver saver(graphicsContext);
+                if (clipRegion)
+                    graphicsContext.clip(FloatRect(left - 1.0f, -10000.0f, (right - left) + 2.0f, paperHeightPx + 20000.0f));
                 graphicsContext.translate(x, y);
                 if (radians)
                     graphicsContext.rotate(radians);
@@ -635,38 +651,35 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
 
             for (auto& box : boxes) {
                 const auto& name = box.name;
-                if (name == "top-left"_s)
-                    drawBox(box, marginLeftPx, topBandY(box), Anchor::Left, 0);
-                else if (name == "top-center"_s)
-                    drawBox(box, paperWidthPx / 2.0f, topBandY(box), Anchor::Center, 0);
-                else if (name == "top-right"_s)
-                    drawBox(box, paperWidthPx - marginRightPx, topBandY(box), Anchor::Right, 0);
-                else if (name == "bottom-left"_s)
-                    drawBox(box, marginLeftPx, bottomBandY(box), Anchor::Left, 0);
-                else if (name == "bottom-center"_s)
-                    drawBox(box, paperWidthPx / 2.0f, bottomBandY(box), Anchor::Center, 0);
-                else if (name == "bottom-right"_s)
-                    drawBox(box, paperWidthPx - marginRightPx, bottomBandY(box), Anchor::Right, 0);
-                else if (name == "top-left-corner"_s)
-                    drawBox(box, midLeft, topBandY(box), Anchor::Center, 0);
+                if (name.endsWith("-left"_s)) {
+                    bool bottom = name.startsWith("bottom"_s);
+                    drawBox(box, contentLeft, contentLeft + third, bottom ? bottomBandY(box) : topBandY(box), Anchor::Left, 0, true);
+                } else if (name.endsWith("-center"_s)) {
+                    bool bottom = name.startsWith("bottom"_s);
+                    drawBox(box, contentLeft + third, contentLeft + 2.0f * third, bottom ? bottomBandY(box) : topBandY(box), Anchor::Center, 0, true);
+                } else if (name.endsWith("-right"_s)) {
+                    bool bottom = name.startsWith("bottom"_s);
+                    drawBox(box, contentLeft + 2.0f * third, contentRight, bottom ? bottomBandY(box) : topBandY(box), Anchor::Right, 0, true);
+                } else if (name == "top-left-corner"_s)
+                    drawBox(box, midLeft, midLeft, topBandY(box), Anchor::Center, 0, false);
                 else if (name == "top-right-corner"_s)
-                    drawBox(box, topRightCornerX, topBandY(box), Anchor::Center, 0);
+                    drawBox(box, topRightCornerX, topRightCornerX, topBandY(box), Anchor::Center, 0, false);
                 else if (name == "bottom-left-corner"_s)
-                    drawBox(box, midLeft, bottomBandY(box), Anchor::Center, 0);
+                    drawBox(box, midLeft, midLeft, bottomBandY(box), Anchor::Center, 0, false);
                 else if (name == "bottom-right-corner"_s)
-                    drawBox(box, topRightCornerX, bottomBandY(box), Anchor::Center, 0);
+                    drawBox(box, topRightCornerX, topRightCornerX, bottomBandY(box), Anchor::Center, 0, false);
                 else if (name == "left-top"_s)
-                    drawBox(box, midLeft, contentTop + contentHeight / 6.0f, Anchor::Center, -1.5707963f);
+                    drawBox(box, midLeft, midLeft, contentTop + contentHeight / 6.0f, Anchor::Center, -1.5707963f, false);
                 else if (name == "left-middle"_s)
-                    drawBox(box, midLeft, contentTop + contentHeight / 2.0f, Anchor::Center, -1.5707963f);
+                    drawBox(box, midLeft, midLeft, contentTop + contentHeight / 2.0f, Anchor::Center, -1.5707963f, false);
                 else if (name == "left-bottom"_s)
-                    drawBox(box, midLeft, contentTop + contentHeight * 5.0f / 6.0f, Anchor::Center, -1.5707963f);
+                    drawBox(box, midLeft, midLeft, contentTop + contentHeight * 5.0f / 6.0f, Anchor::Center, -1.5707963f, false);
                 else if (name == "right-top"_s)
-                    drawBox(box, midRight, contentTop + contentHeight / 6.0f, Anchor::Center, 1.5707963f);
+                    drawBox(box, midRight, midRight, contentTop + contentHeight / 6.0f, Anchor::Center, 1.5707963f, false);
                 else if (name == "right-middle"_s)
-                    drawBox(box, midRight, contentTop + contentHeight / 2.0f, Anchor::Center, 1.5707963f);
+                    drawBox(box, midRight, midRight, contentTop + contentHeight / 2.0f, Anchor::Center, 1.5707963f, false);
                 else if (name == "right-bottom"_s)
-                    drawBox(box, midRight, contentTop + contentHeight * 5.0f / 6.0f, Anchor::Center, 1.5707963f);
+                    drawBox(box, midRight, midRight, contentTop + contentHeight * 5.0f / 6.0f, Anchor::Center, 1.5707963f, false);
             }
         }
     }
