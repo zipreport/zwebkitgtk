@@ -106,6 +106,9 @@ public:
     struct Footnote {
         String text;
         unsigned number { 0 };
+        // Resolved ::footnote-call / ::footnote-marker content and style.
+        MarginBox call;
+        MarginBox marker;
         // Call position, page-local layout coordinates + the layout page size,
         // so the caller can place the superscript marker.
         float callX { 0 };

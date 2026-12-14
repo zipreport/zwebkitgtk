@@ -27,6 +27,7 @@
 #include "ContainerNodeInlines.h"
 #include "DocumentView.h"
 #include "ElementTraversal.h"
+#include "ElementInlines.h"
 #include "FrameDestructionObserverInlines.h"
 #include "GraphicsContext.h"
 #include "LocalFrame.h"
@@ -43,6 +44,7 @@
 #include "Node.h"
 #include "NodeDocument.h"
 #include "PageRuleCollector.h"
+#include "PseudoElementIdentifier.h"
 #include "RenderElement.h"
 #include "RenderObject.h"
 #include "StyleProperties.h"
@@ -819,6 +821,42 @@ Vector<PrintContext::Footnote> PrintContext::footnotesForPage(int pageIndex) con
     return result;
 }
 
+static String footnoteContentText(const Style::Content& content, unsigned number, const String& fallback)
+{
+    auto* data = content.tryData();
+    if (!data)
+        return fallback;
+    StringBuilder out;
+    for (auto& item : data->visible) {
+        if (auto* text = std::get_if<Style::Content::Text>(&item))
+            out.append(text->text.value);
+        else if (auto* counter = std::get_if<Style::Content::Counter>(&item)) {
+            if (counter->identifier.value == "footnote"_s)
+                out.append(String::number(number));
+            if (!counter->separator.value.isEmpty())
+                out.append(counter->separator.value);
+        }
+    }
+    return out.isEmpty() ? fallback : out.toString();
+}
+
+static void applyFootnotePseudo(Element& element, PseudoElementType type, PrintContext::MarginBox& box,
+    unsigned number, const String& fallbackText)
+{
+    auto* style = element.computedStyle(Style::PseudoElementIdentifier { type });
+    if (!style) {
+        box.text = fallbackText;
+        return;
+    }
+    box.text = footnoteContentText(style->content(), number, fallbackText);
+    box.fontSize = style->fontCascade().size();
+    box.color = style->color();
+    box.fontFamily = style->fontDescription().firstFamily().name;
+    box.fontWeight = static_cast<float>(style->fontDescription().weight());
+    if (auto slope = style->fontDescription().fontStyleSlope(); slope && *slope)
+        box.fontStyle = "italic"_s;
+}
+
 void PrintContext::computeFootnotes() const
 {
     m_footnotesComputed = true;
@@ -853,6 +891,11 @@ void PrintContext::computeFootnotes() const
                 Footnote footnote;
                 footnote.text = text;
                 footnote.number = number;
+                if (auto* element = renderElement->element()) {
+                    applyFootnotePseudo(*element, PseudoElementType::FootnoteCall, footnote.call, number, String::number(number));
+                    applyFootnotePseudo(*element, PseudoElementType::FootnoteMarker, footnote.marker, number,
+                        makeString(String::number(number), ". "_s));
+                }
                 footnote.callX = rect.x() - pageRect.x();
                 footnote.callY = rect.y() - pageRect.y();
                 footnote.layoutPageWidth = pageRect.width();

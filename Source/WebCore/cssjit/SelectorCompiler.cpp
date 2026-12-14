@@ -1612,6 +1612,8 @@ static FunctionType constructFragmentsInternal(const CSSSelector& rootSelector, 
 #if ENABLE(VIDEO)
             case CSSSelector::PseudoElement::Cue:
 #endif
+            case CSSSelector::PseudoElement::FootnoteCall:
+            case CSSSelector::PseudoElement::FootnoteMarker:
             case CSSSelector::PseudoElement::Highlight:
             case CSSSelector::PseudoElement::Part:
             case CSSSelector::PseudoElement::Slotted:

@@ -94,6 +94,8 @@ enum class PseudoElementType : uint8_t {
 constexpr auto allPublicPseudoElementTypes = EnumSet {
     PseudoElementType::FirstLine,
     PseudoElementType::FirstLetter,
+    PseudoElementType::FootnoteCall,
+    PseudoElementType::FootnoteMarker,
     PseudoElementType::GrammarError,
     PseudoElementType::Highlight,
     PseudoElementType::Marker,

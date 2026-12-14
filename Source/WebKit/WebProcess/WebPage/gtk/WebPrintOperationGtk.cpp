@@ -729,10 +729,8 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                 graphicsContext.setStrokeThickness(0.5f);
                 graphicsContext.drawLine(FloatPoint(contentLeft, fy - 4.0f), FloatPoint(contentRight, fy - 4.0f));
                 for (auto& fn : footnotes) {
-                    PrintContext::MarginBox footnoteBox;
-                    footnoteBox.text = makeString(String::number(fn.number), ". "_s, fn.text);
-                    footnoteBox.fontSize = 0;
-                    footnoteBox.color = Color::black;
+                    PrintContext::MarginBox footnoteBox = fn.marker;
+                    footnoteBox.text = makeString(footnoteBox.text, fn.text);
                     drawBox(footnoteBox, contentLeft, contentRight, fy, Anchor::Left, 0, true);
                     fy += lineH;
                 }
@@ -745,10 +743,11 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                     float sy = (static_cast<float>(paperHeightPx - marginBottomPx) - contentTop) / fn.layoutPageHeight;
                     float mx = contentLeft + fn.callX * sx;
                     float my = contentTop + fn.callY * sy;
-                    PrintContext::MarginBox marker;
-                    marker.text = String::number(fn.number);
-                    marker.fontSize = 9;
-                    marker.color = Color::black;
+                    PrintContext::MarginBox marker = fn.call;
+                    if (marker.text.isEmpty())
+                        marker.text = String::number(fn.number);
+                    if (!marker.fontSize)
+                        marker.fontSize = 9;
                     drawBox(marker, mx, mx, my - 3.0f, Anchor::Left, 0, false);
                 }
             }
