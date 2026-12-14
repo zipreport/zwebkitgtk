@@ -91,6 +91,13 @@ public:
         String fontFamily;
         String fontStyle;    // "", normal, italic, oblique
         float fontWeight { 0 }; // 0 = default
+        // Box sizing (CSS px; 0 = auto/unset). Used width = clamp(width, min, max).
+        float width { 0 };
+        float height { 0 };
+        float minWidth { 0 };
+        float maxWidth { 0 };
+        float minHeight { 0 };
+        float maxHeight { 0 };
     };
     WEBCORE_EXPORT Vector<MarginBox> marginBoxesForPage(int pageIndex, size_t totalPages) const;
 
