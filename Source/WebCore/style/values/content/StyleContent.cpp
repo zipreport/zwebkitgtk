@@ -37,6 +37,23 @@
 namespace WebCore {
 namespace Style {
 
+void Serialize<ContentNamedString>::operator()(StringBuilder& builder, const CSS::SerializationContext&, const ComputedStyle&, const ContentNamedString& value)
+{
+    if (value.isElement) {
+        builder.append("element("_s);
+        builder.append(value.name);
+        builder.append(')');
+        return;
+    }
+    builder.append("string("_s);
+    builder.append(value.name);
+    if (!value.mode.isEmpty()) {
+        builder.append(',');
+        builder.append(value.mode);
+    }
+    builder.append(')');
+}
+
 void Serialize<ContentTargetCounter>::operator()(StringBuilder& builder, const CSS::SerializationContext&, const ComputedStyle&, const ContentTargetCounter& value)
 {
     builder.append("target-counter(attr("_s, value.attribute, "), "_s, value.counterName, ")"_s);
@@ -103,6 +120,14 @@ auto ToCSS<Content::Data>::operator()(const Content::Data& value, const Style::C
                             CSS::CustomIdent { AtomString { counter.counterName } },
                         }
                     };
+                },
+                [&](const Content::NamedString& named) -> CSS::Content::VisibleContentListItem {
+                    CSS::Content::NamedString result;
+                    result.name = CSS::CustomIdent { AtomString { named.name } };
+                    result.isElement = named.isElement;
+                    if (!named.mode.isEmpty())
+                        result.mode = CSS::CustomIdent { AtomString { named.mode } };
+                    return result;
                 }
             );
         });
@@ -185,6 +210,13 @@ auto ToStyle<CSS::Content::Data>::operator()(const CSS::Content::Data& value, co
                     return Content::TargetCounter {
                         WTF::String { toStyle(counter->attribute, state).value },
                         WTF::String { toStyle(counter->counterName, state).value },
+                    };
+                },
+                [&](const CSS::Content::NamedString& named) -> Content::VisibleContentListItem {
+                    return Content::NamedString {
+                        WTF::String { toStyle(named.name, state).value },
+                        named.mode ? WTF::String { toStyle(*named.mode, state).value } : WTF::String { },
+                        named.isElement,
                     };
                 }
             );

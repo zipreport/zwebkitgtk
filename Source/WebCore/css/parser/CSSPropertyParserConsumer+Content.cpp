@@ -281,7 +281,10 @@ static std::optional<CSS::Content> consumeUnresolvedContent(CSSParserTokenRange&
             auto token = args.consumeIncludingWhitespace();
             if (token.type() != IdentToken || !args.atEnd())
                 return std::nullopt;
-            return CSS::Content::Text { makeString("string("_s, token.value(), ")"_s) };
+            CSS::Content::NamedString named;
+            named.name = CSS::CustomIdent { AtomString { token.value().toString() } };
+            named.isElement = true;
+            return named;
         }
 
         if (auto string = consumeUnresolvedString(range))
@@ -341,9 +344,11 @@ static std::optional<CSS::Content> consumeUnresolvedContent(CSSParserTokenRange&
                     return std::nullopt;
             } else if (!args.atEnd())
                 return std::nullopt;
-            if (mode.isEmpty())
-                return CSS::Content::Text { makeString("string("_s, name, ")"_s) };
-            return CSS::Content::Text { makeString("string("_s, name, ","_s, mode, ")"_s) };
+            CSS::Content::NamedString named;
+            named.name = CSS::CustomIdent { AtomString { name } };
+            if (!mode.isEmpty())
+                named.mode = CSS::CustomIdent { AtomString { mode } };
+            return named;
         }
         default:
             break;

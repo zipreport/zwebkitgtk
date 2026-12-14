@@ -429,16 +429,7 @@ static String marginContentText(const StyleRuleMargin& margin, int pageIndex, si
             }
             if (i < length)
                 ++i;
-            auto text = quoted.toString();
-            // 2.54.1 represents string()/element() as a Text value, which
-            // serialises as a quoted string; resolve the exact function form
-            // while leaving arbitrary literal text untouched.
-            if (text.startsWith("string("_s) && text.endsWith(')') && text.find(' ') == notFound)
-                appendResolvedString(out, text.substring(7, text.length() - 8), firstValues, startValues, lastValues);
-            else if (text.startsWith("element("_s) && text.endsWith(')') && text.find(' ') == notFound)
-                appendResolvedString(out, text.substring(8, text.length() - 9), firstValues, startValues, lastValues);
-            else
-                out.append(text);
+            out.append(quoted.toString());
             continue;
         }
         unsigned identStart = i;

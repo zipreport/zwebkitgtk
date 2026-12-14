@@ -109,6 +109,15 @@ struct ContentQuote {
 };
 DEFINE_TYPE_WRAPPER_GET(ContentQuote, quote);
 
+// <named-string> = string( <custom-ident> [ , first | start | last ]? ) | element( <custom-ident> )
+struct ContentNamedString {
+    CustomIdent name;
+    std::optional<CustomIdent> mode;
+    bool isElement { false };
+
+    bool operator==(const ContentNamedString&) const = default;
+};
+
 struct ContentLegacyAttrFunctionParameters {
     CustomIdent name;
     std::optional<String> fallback;
@@ -141,7 +150,8 @@ struct Content {
     using Quote = ContentQuote;
     using LegacyAttrFunction = ContentLegacyAttrFunction;
     using TargetCounter = ContentTargetCounter;
-    using VisibleContentListItem = Variant<Text, LegacyAttrFunction, Image, CounterFunction, CountersFunction, Quote, TargetCounter>;
+    using NamedString = ContentNamedString;
+    using VisibleContentListItem = Variant<Text, LegacyAttrFunction, Image, CounterFunction, CountersFunction, Quote, TargetCounter, NamedString>;
     using VisibleContentList = SpaceSeparatedVector<VisibleContentListItem>;
     using AltContentListItem = Variant<Text, LegacyAttrFunction>;
     using AltContentList = SpaceSeparatedVector<AltContentListItem>;
@@ -210,6 +220,9 @@ template<size_t I> const auto& get(const Content::Data& value)
 template<> struct Serialize<ContentCounterFunctionParameters> { void operator()(StringBuilder&, const SerializationContext&, const ContentCounterFunctionParameters&); };
 template<> struct Serialize<ContentCountersFunctionParameters> { void operator()(StringBuilder&, const SerializationContext&, const ContentCountersFunctionParameters&); };
 template<> struct Serialize<ContentTargetCounterParameters> { void operator()(StringBuilder&, const SerializationContext&, const ContentTargetCounterParameters&); };
+template<> struct Serialize<ContentNamedString> { void operator()(StringBuilder&, const SerializationContext&, const ContentNamedString&); };
+template<> struct CSSValueCreation<ContentNamedString> { Ref<CSSValue> operator()(CSSValuePool&, const ContentNamedString&); };
+template<> struct DeprecatedCSSOMValueCreation<ContentNamedString> { Ref<DeprecatedCSSOMValue> operator()(CSSValuePool&, CSSStyleDeclaration&, const ContentNamedString&); };
 
 // MARK: - DeprecatedCSSOMValue Creation
 

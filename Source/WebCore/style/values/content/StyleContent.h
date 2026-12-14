@@ -100,13 +100,24 @@ struct ContentTargetCounter {
 };
 template<> struct Serialize<ContentTargetCounter> { void operator()(StringBuilder&, const CSS::SerializationContext&, const ComputedStyle&, const ContentTargetCounter&); };
 
+struct ContentNamedString {
+    WTF::String name;
+    WTF::String mode;
+    bool isElement { false };
+
+    bool operator==(const ContentNamedString&) const = default;
+};
+
+template<> struct Serialize<ContentNamedString> { void operator()(StringBuilder&, const CSS::SerializationContext&, const ComputedStyle&, const ContentNamedString&); };
+
 struct Content {
     using Text = ContentText;
     using Image = ContentImage;
     using Counter = ContentCounter;
     using Quote = ContentQuote;
     using TargetCounter = ContentTargetCounter;
-    using VisibleContentListItem = Variant<Text, Image, Counter, Quote, TargetCounter>;
+    using NamedString = ContentNamedString;
+    using VisibleContentListItem = Variant<Text, Image, Counter, Quote, TargetCounter, NamedString>;
     using VisibleContentList = SpaceSeparatedFixedVector<VisibleContentListItem>;
 
     // FIXME: This struct could be optimized down to a pointer when unused by using TrailingArray.

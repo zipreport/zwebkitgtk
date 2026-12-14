@@ -24,6 +24,11 @@
 
 #include "config.h"
 #include "CSSContent.h"
+#include "CSSCustomIdentValue.h"
+#include "CSSFunctionValue.h"
+#include "CSSKeywordValue.h"
+#include "CSSValueKeywords.h"
+#include "CSSValuePool.h"
 
 #include "CSSValueTypes+DeprecatedCSSOMValueCreation.h"
 #include "DeprecatedCSSOMPrimitiveValue.h"
@@ -68,6 +73,48 @@ void Serialize<ContentCountersFunctionParameters>::operator()(StringBuilder& bui
         value.separator,
         counterStyleForSerialization(value.style)
     });
+}
+
+Ref<CSSValue> CSSValueCreation<ContentNamedString>::operator()(CSSValuePool&, const ContentNamedString& value)
+{
+    auto name = CSSCustomIdentValue::create(value.name);
+    if (value.isElement)
+        return CSSFunctionValue::create(CSSValueElement, WTF::move(name));
+    if (!value.mode)
+        return CSSFunctionValue::create(CSSValueString, WTF::move(name));
+    auto modeName = std::get<AtomString>(value.mode->value);
+    CSSValueID mode = CSSValueInvalid;
+    if (equalLettersIgnoringASCIICase(modeName, "first"_s))
+        mode = CSSValueFirst;
+    else if (equalLettersIgnoringASCIICase(modeName, "start"_s))
+        mode = CSSValueStart;
+    else if (equalLettersIgnoringASCIICase(modeName, "last"_s))
+        mode = CSSValueLast;
+    if (mode == CSSValueInvalid)
+        return CSSFunctionValue::create(CSSValueString, WTF::move(name));
+    return CSSFunctionValue::create(CSSValueString, WTF::move(name), CSSKeywordValue::create(mode));
+}
+
+Ref<DeprecatedCSSOMValue> DeprecatedCSSOMValueCreation<ContentNamedString>::operator()(CSSValuePool& pool, CSSStyleDeclaration& owner, const ContentNamedString& value)
+{
+    return CSSValueCreation<ContentNamedString>{}(pool, value)->createDeprecatedCSSOMWrapper(owner);
+}
+
+void Serialize<ContentNamedString>::operator()(StringBuilder& builder, const SerializationContext& context, const ContentNamedString& value)
+{
+    if (value.isElement) {
+        builder.append("element("_s);
+        serializationForCSS(builder, context, value.name);
+        builder.append(')');
+        return;
+    }
+    builder.append("string("_s);
+    serializationForCSS(builder, context, value.name);
+    if (value.mode) {
+        builder.append(',');
+        serializationForCSS(builder, context, *value.mode);
+    }
+    builder.append(')');
 }
 
 // MARK: - DeprecatedCSSOMValue Creation
