@@ -145,7 +145,8 @@ The reference consumer (`zipreport/webprint`) pins the library release in
 
 ## Known limitations
 
-Key limitations are tracked in [SUPPORT.md](SUPPORT.md#known-limitations) and
+The full feature/gap reference is [PAGED_MEDIA.md](PAGED_MEDIA.md). Key
+limitations are also tracked in [SUPPORT.md](SUPPORT.md#known-limitations) and
 `zwebkitgtk/UPSTREAM.md`:
 
 - `footnote-policy: line|block` parse and are accepted but currently behave like
@@ -161,6 +162,7 @@ Key limitations are tracked in [SUPPORT.md](SUPPORT.md#known-limitations) and
 
 ## Documentation
 
+- [PAGED_MEDIA.md](PAGED_MEDIA.md) — detailed CSS Paged Media support matrix and gaps.
 - [SUPPORT.md](SUPPORT.md) — compatibility, runtime requirements, troubleshooting, limitations.
 - [RELEASING.md](RELEASING.md) — release checklist, versioning, artifacts, licensing obligations.
 - [CHANGELOG.md](CHANGELOG.md) — release history.

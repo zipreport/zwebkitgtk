@@ -54,8 +54,8 @@ consumer (`zipreport/webprint`) pins the release in `engine/webkit.lock`.
 
 ## Release/support docs
 
-See the repository root for `README.md`, `SUPPORT.md`, `RELEASING.md`,
-`CHANGELOG.md` and `SECURITY.md`.
+See the repository root for `README.md`, `PAGED_MEDIA.md`, `SUPPORT.md`,
+`RELEASING.md`, `CHANGELOG.md` and `SECURITY.md`.
 
 ## Verifying
 

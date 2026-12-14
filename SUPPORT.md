@@ -109,6 +109,9 @@ public issue.
 
 ## Known limitations
 
+The complete implemented-CSS and gap reference is
+[PAGED_MEDIA.md](PAGED_MEDIA.md). Summary:
+
 - `footnote-policy: line|block` are parsed and accepted but behave like `auto`
   in the current solver (no gateable difference measured).
 - Multi-column and tiled footnote shapes fall back to the bottom-margin path;
