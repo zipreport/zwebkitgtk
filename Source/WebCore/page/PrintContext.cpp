@@ -47,7 +47,12 @@
 #include "PageRuleCollector.h"
 #include "PseudoElementIdentifier.h"
 #include "RenderElement.h"
+#include "RenderBlockFlow.h"
+#include "RenderBlockFlowInlines.h"
 #include "RenderImage.h"
+#include "InlineDisplayContent.h"
+#include "LayoutIntegrationInlineContent.h"
+#include "LayoutIntegrationLineLayout.h"
 #include "RenderObject.h"
 #include "StyleProperties.h"
 #include "StyleRule.h"
@@ -808,10 +813,21 @@ static void collectRunningTextRuns(Node& node, const Style::ComputedStyle& style
     for (auto* child = node.firstChild(); child; child = child->nextSibling()) {
         const Style::ComputedStyle* childStyle = &style;
         bool handledImage = false;
+        bool handledLineBreak = false;
         if (auto* element = dynamicDowncast<Element>(*child)) {
             if (auto* renderStyle = element->renderStyle())
                 childStyle = renderStyle;
-            if (auto* renderImage = dynamicDowncast<RenderImage>(element->renderer())) {
+            if (element->hasTagName(HTMLNames::brTag)) {
+                PrintContext::RunningTextRun lineBreak;
+                lineBreak.lineBreak = true;
+                lineBreak.fontSize = childStyle->fontCascade().size();
+                lineBreak.fontWeight = static_cast<float>(childStyle->fontDescription().weight());
+                lineBreak.family = childStyle->fontDescription().firstFamily().name;
+                lineBreak.color = childStyle->color();
+                runs.append(WTF::move(lineBreak));
+                handledLineBreak = true;
+            }
+            if (!handledLineBreak) if (auto* renderImage = dynamicDowncast<RenderImage>(element->renderer())) {
                 if (auto* cachedImage = renderImage->cachedImage()) {
                     if (auto* image = cachedImage->image()) {
                         auto rect = renderImage->replacedContentRect();
@@ -826,9 +842,9 @@ static void collectRunningTextRuns(Node& node, const Style::ComputedStyle& style
             }
         }
         auto before = runs.size();
-        if (!handledImage)
+        if (!handledImage && !handledLineBreak)
             collectRunningTextRuns(*child, *childStyle, runs);
-        if (runs.size() > before && child->isElementNode()) {
+        if (runs.size() > before && child->isElementNode() && !handledLineBreak) {
             PrintContext::RunningTextRun space;
             space.text = " "_s;
             space.fontSize = childStyle->fontCascade().size();
@@ -1036,6 +1052,63 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
                                 if (auto* element = renderElement->element()) {
                                     if (auto* renderStyle = element->renderStyle())
                                         collectRunningTextRuns(*element, *renderStyle, runs);
+                                    if (auto* rootBox = element->renderBox()) {
+                                        auto rootRect = rootBox->absoluteBoundingBoxRect();
+                                    // Exact print-layout text positions (the
+                                    // inline display boxes carry line rects and
+                                    // styles; read-only, no extra layout).
+                                    Vector<RunningTextRun> positionedRuns;
+                                    std::function<void(RenderObject&)> collectPositioned = [&](RenderObject& object) {
+                                        if (auto* flow = dynamicDowncast<RenderBlockFlow>(object)) {
+                                            if (auto* lineLayout = flow->inlineLayout()) {
+                                                if (auto* content = lineLayout->inlineContent()) {
+                                                    auto contentOrigin = flow->localToAbsolute(FloatPoint(flow->contentBoxRect().x(), flow->contentBoxRect().y()));
+                                                    for (auto& displayBox : content->displayContent().boxes) {
+                                                        if (!displayBox.isText() || !displayBox.text().length())
+                                                            continue;
+                                                        auto text = displayBox.text().renderedContent().toString();
+                                                        if (text.isEmpty())
+                                                            continue;
+                                                        auto rect = displayBox.visualRectIgnoringBlockDirection();
+                                                        auto& displayStyle = displayBox.style();
+                                                        RunningTextRun run;
+                                                        run.text = text;
+                                                        run.positioned = true;
+                                                        run.x = contentOrigin.x() + rect.x() - rootRect.x();
+                                                        run.y = contentOrigin.y() + rect.y() - rootRect.y();
+                                                        run.fontSize = displayStyle.fontCascade().size();
+                                                        run.fontWeight = static_cast<float>(displayStyle.fontDescription().weight());
+                                                        run.family = displayStyle.fontDescription().firstFamily().name;
+                                                        if (auto slope = displayStyle.fontDescription().fontStyleSlope(); slope && *slope)
+                                                            run.fontStyle = "italic"_s;
+                                                        run.color = displayStyle.color();
+                                                        positionedRuns.append(WTF::move(run));
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        if (auto* renderImage = dynamicDowncast<RenderImage>(object)) {
+                                            if (auto* cachedImage = renderImage->cachedImage()) {
+                                                if (auto* image = cachedImage->image()) {
+                                                    auto rect = renderImage->absoluteBoundingBoxRect();
+                                                    RunningTextRun run;
+                                                    run.image = image;
+                                                    run.imageWidth = rect.width();
+                                                    run.imageHeight = rect.height();
+                                                    run.positioned = true;
+                                                    run.x = static_cast<float>(rect.x() - rootRect.x());
+                                                    run.y = static_cast<float>(rect.y() - rootRect.y());
+                                                    positionedRuns.append(WTF::move(run));
+                                                }
+                                            }
+                                        }
+                                        for (auto* child = object.firstChildSlow(); child; child = child->nextSibling())
+                                            collectPositioned(*child);
+                                    };
+                                    collectPositioned(*rootBox);
+                                    if (!positionedRuns.isEmpty())
+                                        runs = WTF::move(positionedRuns);
+                                    }
                                 }
                                 m_runningStringRuns.set(entry.name, WTF::move(runs));
                             }
@@ -1096,6 +1169,7 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
                                             collectBoxes(*child);
                                     };
                                     collectBoxes(*renderBox);
+
                                 }
                                 m_runningStringStyles.set(entry.name, WTF::move(runningStyle));
                             }

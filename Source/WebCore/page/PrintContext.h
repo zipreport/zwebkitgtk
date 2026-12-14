@@ -87,6 +87,10 @@ public:
         RefPtr<Image> image;   // inline image in a running element
         float imageWidth { 0 };
         float imageHeight { 0 };
+        bool positioned { false }; // x/y are relative to the element's border box
+        bool lineBreak { false };
+        float x { 0 };
+        float y { 0 };
         float fontSize { 0 };
         float fontWeight { 0 };
         String family;

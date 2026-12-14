@@ -694,6 +694,74 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                     family = family.substring(1, family.length() - 2);
                 FontCascade font = makeFont(fpx, family, box.fontWeight, box.fontStyle);
 
+                // Background/border boxes always paint (positioned or flowed).
+                if (!box.runs.isEmpty() && !box.nestedBoxes.isEmpty()) {
+                    float scaleX = static_cast<float>(m_xDPI) / 96.0f;
+                    float scaleY = static_cast<float>(m_yDPI) / 96.0f;
+                    float rootWidth = box.backgroundWidth * scaleX;
+                    float rootHeight = box.backgroundHeight * scaleY;
+                    float rootLeft = anchor == Anchor::Center ? -rootWidth / 2.0f
+                        : (anchor == Anchor::Right ? -rootWidth : 0.0f);
+                    float rootTop = -rootHeight / 2.0f;
+                    GraphicsContextStateSaver saver(graphicsContext);
+                    if (clipRegion)
+                        graphicsContext.clip(FloatRect(left - 1.0f, -10000.0f, (right - left) + 2.0f, paperHeightPx + 20000.0f));
+                    graphicsContext.translate(x, y);
+                    if (radians)
+                        graphicsContext.rotate(radians);
+                    for (auto& nested : box.nestedBoxes) {
+                        float boxLeft = rootLeft + nested.x * scaleX;
+                        float boxTop = rootTop + nested.y * scaleY;
+                        float boxWidth = nested.width * scaleX;
+                        float boxHeight = nested.height * scaleY;
+                        if (nested.background.isValid() && nested.background.isVisible())
+                            graphicsContext.fillRect(FloatRect(boxLeft, boxTop, boxWidth, boxHeight), nested.background);
+                        auto fillBorder = [&](float bx, float by, float bw, float bh, const Color& color) {
+                            if (color.isValid() && bw > 0 && bh > 0)
+                                graphicsContext.fillRect(FloatRect(bx, by, bw, bh), color);
+                        };
+                        float top = nested.borderTop * scaleY;
+                        float bottom = nested.borderBottom * scaleY;
+                        float leftBorder = nested.borderLeft * scaleX;
+                        float rightBorder = nested.borderRight * scaleX;
+                        fillBorder(boxLeft, boxTop, boxWidth, top, nested.borderTopColor);
+                        fillBorder(boxLeft, boxTop + boxHeight - bottom, boxWidth, bottom, nested.borderBottomColor);
+                        fillBorder(boxLeft, boxTop, leftBorder, boxHeight, nested.borderLeftColor);
+                        fillBorder(boxLeft + boxWidth - rightBorder, boxTop, rightBorder, boxHeight, nested.borderRightColor);
+                    }
+                }
+                // Positioned text is exact but only when it fits the band; a
+                // wider running element falls back to flow wrapping.
+                if (!box.runs.isEmpty() && box.runs.first().positioned
+                    && box.backgroundWidth * static_cast<float>(m_xDPI) / 96.0f <= maxLength + 1.0f) {
+                    float scaleX = static_cast<float>(m_xDPI) / 96.0f;
+                    float scaleY = static_cast<float>(m_yDPI) / 96.0f;
+                    float rootWidth = box.backgroundWidth * scaleX;
+                    float rootHeight = box.backgroundHeight * scaleY;
+                    float rootLeft = anchor == Anchor::Center ? -rootWidth / 2.0f
+                        : (anchor == Anchor::Right ? -rootWidth : 0.0f);
+                    float rootTop = -rootHeight / 2.0f;
+                    GraphicsContextStateSaver saver(graphicsContext);
+                    if (clipRegion)
+                        graphicsContext.clip(FloatRect(left - 1.0f, -10000.0f, (right - left) + 2.0f, paperHeightPx + 20000.0f));
+                    graphicsContext.translate(x, y);
+                    if (radians)
+                        graphicsContext.rotate(radians);
+                    for (auto& run : box.runs) {
+                        if (run.image) {
+                            graphicsContext.drawImage(*run.image,
+                                FloatRect(rootLeft + run.x * scaleX, rootTop + run.y * scaleY,
+                                    run.imageWidth * scaleX, run.imageHeight * scaleY));
+                            continue;
+                        }
+                        FontCascade runFont = makeFont(run.fontSize, run.family, run.fontWeight, run.fontStyle);
+                        graphicsContext.setFillColor(run.color.isValid() ? run.color : Color::black);
+                        float baseline = rootTop + (run.y + run.fontSize * 0.8f) * scaleY;
+                        runFont.drawText(graphicsContext, TextRun(run.text),
+                            FloatPoint(rootLeft + run.x * scaleX, baseline));
+                    }
+                    return;
+                }
                 if (!box.runs.isEmpty()) {
                     // Styled runs (content: element(name)): wrap across runs,
                     // keeping each segment's font and colour.
@@ -722,6 +790,14 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                     bool lineHasContent = false;
                     for (unsigned fi = 0; fi < box.runs.size(); ++fi) {
                         auto& run = box.runs[fi];
+                        if (run.lineBreak) {
+                            if (lineHasContent) {
+                                lines.append(WTF::move(currentLine));
+                                currentLine = Line { };
+                                lineHasContent = false;
+                            }
+                            continue;
+                        }
                         Vector<String> words;
                         unsigned wordStart = 0;
                         for (unsigned i = 0; i <= run.text.length(); ++i) {

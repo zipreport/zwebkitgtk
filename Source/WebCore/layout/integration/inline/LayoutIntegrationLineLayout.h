@@ -149,6 +149,8 @@ public:
     FloatRect applySVGTextFragments(SVGTextFragmentMap&&);
 
     bool NODELETE hasBlocks() const;
+    // WebPrint: read-only access for print-side content (margin boxes).
+    const InlineContent* inlineContent() const { return m_inlineContent.get(); }
 
 private:
     void preparePlacedFloats();
