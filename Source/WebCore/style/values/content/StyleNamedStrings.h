@@ -23,7 +23,7 @@ struct NamedString {
     AtomString name;
     // For the common `content()` case we evaluate the element's content at
     // page-resolution time, so only a literal (for `<string>`) is stored here.
-    String literal;
+    WTF::String literal;
     bool usesContent { false };
 
     bool operator==(const NamedString&) const = default;
@@ -63,8 +63,8 @@ template<> struct CSSValueConversion<NamedStrings> { auto operator()(BuilderStat
 
 // MARK: - Serialization / creation
 
-template<> struct CSSValueCreation<NamedStrings> { auto operator()(CSSValuePool&, const RenderStyle&, const NamedStrings&) -> Ref<CSSValue>; };
-template<> struct Serialize<NamedStrings> { void operator()(StringBuilder&, const CSS::SerializationContext&, const RenderStyle&, const NamedStrings&); };
+template<> struct CSSValueCreation<NamedStrings> { auto operator()(CSSValuePool&, const ComputedStyle&, const NamedStrings&) -> Ref<CSSValue>; };
+template<> struct Serialize<NamedStrings> { void operator()(StringBuilder&, const CSS::SerializationContext&, const ComputedStyle&, const NamedStrings&); };
 
 } // namespace Style
 } // namespace WebCore

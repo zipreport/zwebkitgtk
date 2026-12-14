@@ -34,6 +34,7 @@
 #include <WebCore/Document.h>
 #include <WebCore/DocumentLoader.h>
 #include <WebCore/FontCascade.h>
+#include <WebCore/FontSelector.h>
 #include <WebCore/FrameDestructionObserverInlines.h>
 #include <WebCore/FrameLoader.h>
 #include <WebCore/GraphicsContextSkia.h>
@@ -631,10 +632,6 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
         }
     }
 
-#if USE(CAIRO)
-    cairo_restore(m_cairoContext.get());
-    endPage(m_cairoContext.get());
-#elif USE(SKIA)
     m_pageCanvas->restore();
     endPage(recorder);
 }
