@@ -415,15 +415,26 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
     Style::PageRuleCollector collector(document->styleScope().resolver().ruleSets(), documentElement->renderStyle()->writingMode());
     collector.matchAllPageRules(pageIndex);
 
+    // Cascade margin boxes per name: matched page rules are ordered UA -> user
+    // -> author and by ascending specificity (PageRuleCollector::matchPageRules),
+    // so the last box seen for a name is the winner. Painting every match would
+    // overprint e.g. `@page` and `@page :first` at the same position.
+    HashMap<AtomString, size_t> boxIndexByName;
     for (auto& pageRule : collector.matchedPageRules()) {
         for (auto& childRule : pageRule->childRules()) {
             if (auto* margin = dynamicDowncast<StyleRuleMargin>(childRule.get())) {
+                auto name = margin->name();
                 MarginBox box;
-                box.name = margin->name();
+                box.name = name;
                 box.text = marginContentText(*margin, pageIndex, totalPages, runningValues);
                 box.fontSize = cssLengthToPx(margin->properties().getPropertyValue(CSSPropertyFontSize));
                 box.color = cssColorValue(margin->properties().getPropertyValue(CSSPropertyColor));
-                boxes.append(WTF::move(box));
+                if (auto it = boxIndexByName.find(name); it != boxIndexByName.end())
+                    boxes[it->value] = WTF::move(box);
+                else {
+                    boxIndexByName.set(name, boxes.size());
+                    boxes.append(WTF::move(box));
+                }
             }
         }
     }
