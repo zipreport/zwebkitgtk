@@ -45,6 +45,7 @@ class LocalFrame;
 class Node;
 
 class RenderBox;
+class RenderView;
 
 class PrintContext : public FrameDestructionObserver, public RefCounted<PrintContext> {
     WTF_MAKE_TZONE_ALLOCATED_EXPORT(PrintContext, WEBCORE_EXPORT);
@@ -165,6 +166,9 @@ public:
         float layoutPageWidth { 0 };
         float layoutPageHeight { 0 };
         float height { 0 }; // laid-out note height in layout px
+        // Set when truncation leaves no line: the note is dropped from both the
+        // footnote area and its call marker.
+        bool dropped { false };
         // One line model shared by the reservation solver and the painter.
         Vector<String> lines;
         float lineSpacing { 0 };   // layout px
@@ -255,6 +259,7 @@ private:
     void collectFootnoteData(float contentWidth);
     void measureFootnoteLines(Footnote&, float contentWidthCssPx) const;
     bool footnoteReflowSupported() const;
+    int measuredContentBlockEnd(RenderView&) const;
     // Captured while computing page rects; reset in begin() before reuse.
     float m_basePageHeight { 0 }; // layout px
     bool m_oneTilePerPage { false };

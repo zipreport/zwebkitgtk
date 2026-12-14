@@ -1061,11 +1061,24 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                     for (auto& fn : footnotes)
                         totalHeight += fn.lines.size() * fn.lineSpacing * layoutToDevice;
                     float startY = usableBottom;
+                    float footnoteScale = 1.0f;
                     if (fallback) {
+                        // Fallback: the available band is contentBottom..footerTop
+                        // (the bottom margin). Shrink the stored line model to fit
+                        // instead of growing upwards past the content box: scale
+                        // the font and the line advance together so the note keeps
+                        // its line breaks. Below 0.5 it cannot fit legibly; clamp
+                        // at 0.5 and accept that the tail may enter the footer
+                        // margin.
                         float footerTop = static_cast<float>(paperHeightPx - marginBottomPx * 0.5f) - 2.0f;
                         float available = std::max(lineH, footerTop - contentBottom);
-                        if (totalHeight > available)
-                            startY = std::max(contentTop, contentBottom - totalHeight);
+                        if (totalHeight > available) {
+                            float needed = available / totalHeight;
+                            footnoteScale = std::max(0.5f, needed);
+                            if (needed < 0.5f)
+                                RELEASE_LOG(Printing, "WebPrint footnote fallback: needs %.0f%% of the margin band, clamped at 50%%", needed * 100.0f);
+                            startY = contentBottom;
+                        }
                     }
                     graphicsContext.drawLine(FloatPoint(contentLeft, startY - 4.0f),
                         FloatPoint(contentRight, startY - 4.0f));
@@ -1076,8 +1089,8 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                     for (auto& fn : footnotes) {
                         if (fn.lines.isEmpty())
                             continue;
-                        float cssSize = fn.paintFontSize > 0 ? fn.paintFontSize
-                            : (fn.marker.fontSize > 0 ? fn.marker.fontSize : 12.0f);
+                        float cssSize = (fn.paintFontSize > 0 ? fn.paintFontSize
+                            : (fn.marker.fontSize > 0 ? fn.marker.fontSize : 12.0f)) * footnoteScale;
                         FontCascade font = makeFont(cssSize * layoutToDevice * 96.0f / m_yDPI,
                             fn.marker.fontFamily, fn.marker.fontWeight, fn.marker.fontStyle);
                         float ascent = font.metricsOfPrimaryFont().ascent();
@@ -1085,9 +1098,9 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                         graphicsContext.setFillColor(fn.marker.color.isValid() ? fn.marker.color : Color::black);
                         for (auto& line : fn.lines) {
                             font.drawText(graphicsContext, TextRun(line), FloatPoint(contentLeft, y));
-                            y += fn.lineSpacing * layoutToDevice;
+                            y += fn.lineSpacing * footnoteScale * layoutToDevice;
                         }
-                        startY += fn.lines.size() * fn.lineSpacing * layoutToDevice;
+                        startY += fn.lines.size() * fn.lineSpacing * footnoteScale * layoutToDevice;
                     }
                 } else {
                     // Vertical writing: the footnote area is the block-end
@@ -1109,6 +1122,10 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
 
                 // Superscript call marker at each footnote's reference point.
                 for (auto& fn : footnotes) {
+                    // A note truncated to zero lines is dropped entirely: it
+                    // must not leave a call marker pointing at nothing.
+                    if (fn.dropped || fn.lines.isEmpty())
+                        continue;
                     if (fn.layoutPageWidth <= 0 || fn.layoutPageHeight <= 0)
                         continue;
                     float sx = (contentRight - contentLeft) / fn.layoutPageWidth;

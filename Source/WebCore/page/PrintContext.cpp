@@ -268,6 +268,14 @@ void PrintContext::computePageRectsWithPageSizeInternal(const FloatSize& pageSiz
     // single-column, supported inline notes. Every other shape uses the
     // painter's bottom-margin fallback.
     if (footnoteReflowSupported()) {
+        // Bound the solver to the real content bottom, not the page-sized
+        // document rect. Keep the document bound when the measurement is not
+        // usable so the solver can never emit zero page slices.
+        int solverContentEnd = blockDirectionEnd;
+        int measuredContentEnd = measuredContentBlockEnd(*view);
+        if (measuredContentEnd > blockDirectionStart)
+            solverContentEnd = std::min(blockDirectionEnd, measuredContentEnd);
+
         Vector<std::pair<int, float>> footnoteEntries; // document top, measured height
         for (auto& entry : m_footnotes)
             footnoteEntries.append({ static_cast<int>(entry.second.callY), entry.second.reservedHeight });
@@ -307,7 +315,7 @@ void PrintContext::computePageRectsWithPageSizeInternal(const FloatSize& pageSiz
                 Vector<Slice> nextSlices;
                 int cursor = blockDirectionStart;
                 size_t p = 0;
-                while (cursor < blockDirectionEnd) {
+                while (cursor < solverContentEnd) {
                     int height = pageLogicalHeight - (p < reserved.size() ? reserved[p] : 0);
                     height = std::max(height, minimumPageHeight);
                     nextSlices.append({ cursor, height });
@@ -850,6 +858,51 @@ static bool isFootnoteStyle(const Style::ComputedStyle& style)
     return false;
 }
 
+int PrintContext::measuredContentBlockEnd(RenderView& view) const
+{
+    // documentRect() is page-sized in print, so it cannot bound the pagination
+    // solver: using it emits an empty slice after the last real page. Walk the
+    // render tree instead. Normal flow, floats and positioned boxes are all
+    // content (a float may legitimately sit on a later page) and their text is
+    // covered by the box/line-box rects; the hidden footnote renderers are not.
+    const int viewportBottom = view.documentRect().maxY();
+    int measured = std::numeric_limits<int>::min();
+    bool found = false;
+
+    std::function<void(RenderObject&)> walk = [&](RenderObject& object) {
+        if (is<RenderView>(object)) {
+            // The root itself spans the page; inspect its descendants only.
+        } else if (auto* renderElement = dynamicDowncast<RenderElement>(object)) {
+            if (isFootnoteStyle(renderElement->style()))
+                return;
+            auto rect = object.absoluteBoundingBoxRect();
+            // Print stretches the html/body containers towards the page height,
+            // so their own rect is not content. Their content is still measured
+            // through the descendant boxes/line boxes walked below.
+            bool pageContainer = false;
+            if (auto* element = renderElement->element())
+                pageContainer = element->hasTagName(HTMLNames::htmlTag) || element->hasTagName(HTMLNames::bodyTag);
+            if (!pageContainer) {
+                measured = std::max(measured, rect.maxY());
+                found = true;
+            }
+        } else {
+            auto rect = object.absoluteBoundingBoxRect();
+            if (!rect.isEmpty()) {
+                measured = std::max(measured, rect.maxY());
+                found = true;
+            }
+        }
+        for (auto* child = object.firstChildSlow(); child; child = child->nextSibling())
+            walk(*child);
+    };
+    walk(view);
+
+    if (!found)
+        return viewportBottom;
+    return measured;
+}
+
 static void collectRunningTextRuns(Node& node, const Style::ComputedStyle& style, Vector<PrintContext::RunningTextRun>& runs)
 {
     if (auto* text = dynamicDowncast<Text>(node)) {
@@ -1180,6 +1233,8 @@ void PrintContext::computeFootnotes() const
                     ? static_cast<size_t>(remaining / footnote.lineSpacing) : 0;
                 if (fits < footnote.lines.size())
                     footnote.lines.shrink(fits);
+                if (footnote.lines.isEmpty())
+                    footnote.dropped = true;
                 height = footnote.lines.size() * footnote.lineSpacing;
             }
             RELEASE_LOG(Printing, "WebPrint footnote %u shrunk to %.0f%% (%zu lines)", footnote.number, scale * 100.0f, footnote.lines.size());
@@ -1194,6 +1249,9 @@ void PrintContext::computeFootnotes() const
 
     // Debug dump for tests/inspection: `page reserved lineSpacing lines text`.
     // Truncate once per print job, then append one record per page with notes.
+    // Operator-controlled debug sink, equivalent to WEBPRINT_TARGET_PAGES_FILE:
+    // test-only, read from the process environment, and must never be exposed
+    // to or influenced by untrusted document input.
     if (const char* dumpPath = getenv("WEBPRINT_FOOTNOTE_DUMP")) {
         if (FILE* file = fopen(dumpPath, "w")) {
             for (size_t pageIndex = 0; pageIndex < pageRects().size(); ++pageIndex) {
