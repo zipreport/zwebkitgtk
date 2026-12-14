@@ -742,20 +742,15 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                     float scaleY = static_cast<float>(m_yDPI) / 96.0f;
                     float rootWidth = box.backgroundWidth * scaleX;
                     float rootHeight = box.backgroundHeight * scaleY;
-                    float fit = 1.0f;
-                    float scaledWidth = rootWidth;
-                    float scaledHeight = rootHeight;
-                    float rootLeft = anchor == Anchor::Center ? -scaledWidth / 2.0f
-                        : (anchor == Anchor::Right ? -scaledWidth : 0.0f);
-                    float rootTop = -scaledHeight / 2.0f;
+                    float rootLeft = anchor == Anchor::Center ? -rootWidth / 2.0f
+                        : (anchor == Anchor::Right ? -rootWidth : 0.0f);
+                    float rootTop = -rootHeight / 2.0f;
                     GraphicsContextStateSaver saver(graphicsContext);
                     if (clipRegion)
                         graphicsContext.clip(FloatRect(left - 1.0f, -10000.0f, (right - left) + 2.0f, paperHeightPx + 20000.0f));
                     graphicsContext.translate(x + rootLeft, y + rootTop);
                     if (radians)
                         graphicsContext.rotate(radians);
-                    if (fit != 1.0f)
-                        graphicsContext.scale(fit);
                     auto absoluteRect = box.renderer->absoluteBoundingBoxRect();
                     auto paintOffset = LayoutPoint(-absoluteRect.x(), -absoluteRect.y());
                     PaintInfo backgroundInfo(graphicsContext, LayoutRect::infiniteRect(), PaintPhase::BlockBackground,
@@ -1039,13 +1034,65 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                 graphicsContext.setStrokeColor(Color::black);
                 graphicsContext.setStrokeThickness(0.5f);
                 if (!pageVertical) {
-                    float fy = static_cast<float>(paperHeightPx - marginBottomPx) - lineH * footnotes.size();
+                    // Count wrapped lines so long footnotes grow upwards instead
+                    // of overlapping; shrink the font if the margin is exhausted.
+                    float maxFootnoteWidth = contentRight - contentLeft;
+                    auto countLines = [&](const PrintContext::MarginBox& box) -> unsigned {
+                        if (maxFootnoteWidth <= 0 || box.text.isEmpty())
+                            return 1;
+                        FontCascade font = makeFont(box.fontSize, box.fontFamily, box.fontWeight, box.fontStyle);
+                        Vector<String> words;
+                        unsigned start = 0;
+                        for (unsigned i = 0; i <= box.text.length(); ++i) {
+                            if (i == box.text.length() || isASCIIWhitespace(box.text[i])) {
+                                if (i > start)
+                                    words.append(box.text.substring(start, i - start));
+                                start = i + 1;
+                            }
+                        }
+                        float space = font.width(TextRun(String { " "_s }));
+                        float lineWidth = 0;
+                        unsigned lines = 1;
+                        for (auto& word : words) {
+                            float w = font.width(TextRun(word));
+                            if (lineWidth > 0 && lineWidth + space + w > maxFootnoteWidth) {
+                                ++lines;
+                                lineWidth = w;
+                            } else
+                                lineWidth += (lineWidth > 0 ? space : 0) + w;
+                        }
+                        return lines;
+                    };
+                    float shrink = 1.0f;
+                    float available = std::max(lineH, static_cast<float>(marginBottomPx) - 4.0f);
+                    for (int attempt = 0; attempt < 4; ++attempt) {
+                        float total = 0;
+                        for (auto& fn : footnotes) {
+                            PrintContext::MarginBox footnoteBox = fn.marker;
+                            footnoteBox.text = makeString(footnoteBox.text, fn.text);
+                            footnoteBox.fontSize = (footnoteBox.fontSize > 0 ? footnoteBox.fontSize : 12.0f) * shrink;
+                            total += countLines(footnoteBox) * lineH;
+                        }
+                        if (total <= available)
+                            break;
+                        shrink = std::max(0.5f, shrink * available / total);
+                    }
+                    float totalHeight = 0;
+                    for (auto& fn : footnotes) {
+                        PrintContext::MarginBox footnoteBox = fn.marker;
+                        footnoteBox.text = makeString(footnoteBox.text, fn.text);
+                        footnoteBox.fontSize = (footnoteBox.fontSize > 0 ? footnoteBox.fontSize : 12.0f) * shrink;
+                        totalHeight += countLines(footnoteBox) * lineH;
+                    }
+                    float fy = std::max(contentTop, static_cast<float>(paperHeightPx - marginBottomPx) - totalHeight);
                     graphicsContext.drawLine(FloatPoint(contentLeft, fy - 4.0f), FloatPoint(contentRight, fy - 4.0f));
                     for (auto& fn : footnotes) {
                         PrintContext::MarginBox footnoteBox = fn.marker;
                         footnoteBox.text = makeString(footnoteBox.text, fn.text);
-                        drawBox(footnoteBox, contentLeft, contentRight, fy, Anchor::Left, 0, true, contentRight - contentLeft);
-                        fy += lineH;
+                        footnoteBox.fontSize = (footnoteBox.fontSize > 0 ? footnoteBox.fontSize : 12.0f) * shrink;
+                        unsigned lines = countLines(footnoteBox);
+                        drawBox(footnoteBox, contentLeft, contentRight, fy, Anchor::Left, 0, true, maxFootnoteWidth);
+                        fy += lines * lineH;
                     }
                 } else {
                     // Vertical writing: the footnote area is the block-end

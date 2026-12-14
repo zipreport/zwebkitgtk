@@ -1076,6 +1076,7 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
                                                         run.positioned = true;
                                                         run.x = contentOrigin.x() + rect.x() - rootRect.x();
                                                         run.y = contentOrigin.y() + rect.y() - rootRect.y();
+                                                        run.width = rect.width();
                                                         run.fontSize = displayStyle.fontCascade().size();
                                                         run.fontWeight = static_cast<float>(displayStyle.fontDescription().weight());
                                                         run.family = displayStyle.fontDescription().firstFamily().name;
@@ -1098,6 +1099,7 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
                                                     run.positioned = true;
                                                     run.x = static_cast<float>(rect.x() - rootRect.x());
                                                     run.y = static_cast<float>(rect.y() - rootRect.y());
+                                                    run.width = static_cast<float>(rect.width());
                                                     positionedRuns.append(WTF::move(run));
                                                 }
                                             }
@@ -1122,6 +1124,13 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
                                 runningStyle.color = style.color();
                                 if (auto* renderBox = dynamicDowncast<RenderBox>(*renderElement)) {
                                     runningStyle.renderer = renderBox;
+                                    if (auto runsIt = m_runningStringRuns.find(entry.name); runsIt != m_runningStringRuns.end()) {
+                                        for (auto& run : runsIt->value) {
+                                            float runWidth = run.image ? run.imageWidth : run.width;
+                                            runningStyle.contentWidth = std::max(runningStyle.contentWidth, run.x + runWidth);
+                                            runningStyle.contentHeight = std::max(runningStyle.contentHeight, run.y + run.fontSize * 1.2f);
+                                        }
+                                    }
                                     Style::ColorResolver colorResolver { style };
                                     auto background = colorResolver.colorResolvingCurrentColor(style.backgroundColor());
                                     runningStyle.backgroundWidth = renderBox->borderBoxWidth().toFloat();
@@ -1372,6 +1381,8 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
                                 box.backgroundHeight = runningStyle.backgroundHeight;
                                 box.nestedBoxes = runningStyle.nestedBoxes;
                                 box.renderer = runningStyle.renderer;
+                                box.contentWidth = std::max(box.backgroundWidth, runningStyle.contentWidth);
+                                box.contentHeight = std::max(box.backgroundHeight, runningStyle.contentHeight);
                             }
                         }
                         if (auto runsIt = m_runningStringRuns.find(AtomString { runningName }); runsIt != m_runningStringRuns.end())
@@ -1390,6 +1401,8 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
                         previous.backgroundHeight = box.backgroundHeight;
                         previous.nestedBoxes = box.nestedBoxes;
                         previous.renderer = box.renderer;
+                        previous.contentWidth = box.contentWidth;
+                        previous.contentHeight = box.contentHeight;
                     }
                     if (isSpecified(CSSPropertyFontSize))
                         previous.fontSize = box.fontSize;

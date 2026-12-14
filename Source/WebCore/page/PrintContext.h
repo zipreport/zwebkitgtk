@@ -93,6 +93,7 @@ public:
         bool lineBreak { false };
         float x { 0 };
         float y { 0 };
+        float width { 0 };
         float fontSize { 0 };
         float fontWeight { 0 };
         String family;
@@ -143,6 +144,8 @@ public:
         float backgroundHeight { 0 };
         Vector<RunningBox> nestedBoxes;
         RenderBox* renderer { nullptr };
+        float contentWidth { 0 };
+        float contentHeight { 0 };
     };
     WEBCORE_EXPORT Vector<MarginBox> marginBoxesForPage(int pageIndex, size_t totalPages) const;
     WEBCORE_EXPORT WritingMode pageWritingMode() const;
@@ -223,6 +226,8 @@ private:
         float backgroundHeight { 0 };
         Vector<RunningBox> nestedBoxes;
         RenderBox* renderer { nullptr };
+        float contentWidth { 0 };
+        float contentHeight { 0 };
     };
     mutable HashMap<AtomString, RunningStyle> m_runningStringStyles;
     mutable HashMap<AtomString, Vector<RunningTextRun>> m_runningStringRuns;
