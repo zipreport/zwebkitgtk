@@ -518,6 +518,8 @@ UsedFloat ComputedStyle::usedFloat(const RenderElement& renderer)
         return writingMode.isLogicalLeftInlineStart() ? UsedFloat::Left : UsedFloat::Right;
     case Float::InlineEnd:
         return writingMode.isLogicalLeftInlineStart() ? UsedFloat::Right : UsedFloat::Left;
+    case Float::Footnote:
+        return UsedFloat::None; // Phase A: not laid out as a footnote yet.
     }
 
     RELEASE_ASSERT_NOT_REACHED();

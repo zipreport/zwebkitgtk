@@ -4983,6 +4983,10 @@
                 {
                     "value": "inline-end",
                     "url": "https://www.w3.org/TR/css-logical/#float-clear"
+                },
+                {
+                    "value": "footnote",
+                    "url": "https://www.w3.org/TR/css-page-3/#valdef-float-footnote"
                 }
             ],
             "codegen-properties": {

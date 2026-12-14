@@ -287,6 +287,10 @@ std::optional<PseudoElementType> CSSSelector::stylePseudoElementTypeFor(PseudoEl
         return PseudoElementType::FirstLine;
     case PseudoElement::FirstLetter:
         return PseudoElementType::FirstLetter;
+    case PseudoElement::FootnoteCall:
+        return PseudoElementType::FootnoteCall;
+    case PseudoElement::FootnoteMarker:
+        return PseudoElementType::FootnoteMarker;
     case PseudoElement::GrammarError:
         return PseudoElementType::GrammarError;
     case PseudoElement::SpellingError:
