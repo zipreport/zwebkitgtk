@@ -714,6 +714,21 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                     drawBox(footnoteBox, contentLeft, contentRight, fy, Anchor::Left, 0, true);
                     fy += lineH;
                 }
+
+                // Superscript call marker at each footnote's reference point.
+                for (auto& fn : footnotes) {
+                    if (fn.layoutPageWidth <= 0 || fn.layoutPageHeight <= 0)
+                        continue;
+                    float sx = (contentRight - contentLeft) / fn.layoutPageWidth;
+                    float sy = (static_cast<float>(paperHeightPx - marginBottomPx) - contentTop) / fn.layoutPageHeight;
+                    float mx = contentLeft + fn.callX * sx;
+                    float my = contentTop + fn.callY * sy;
+                    PrintContext::MarginBox marker;
+                    marker.text = String::number(fn.number);
+                    marker.fontSize = 9;
+                    marker.color = Color::black;
+                    drawBox(marker, mx, mx, my - 3.0f, Anchor::Left, 0, false);
+                }
             }
         }
     }

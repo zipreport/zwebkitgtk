@@ -99,6 +99,12 @@ public:
     struct Footnote {
         String text;
         unsigned number { 0 };
+        // Call position, page-local layout coordinates + the layout page size,
+        // so the caller can place the superscript marker.
+        float callX { 0 };
+        float callY { 0 };
+        float layoutPageWidth { 0 };
+        float layoutPageHeight { 0 };
     };
     WEBCORE_EXPORT Vector<Footnote> footnotesForPage(int pageIndex) const;
 
