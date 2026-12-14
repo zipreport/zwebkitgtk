@@ -432,6 +432,49 @@ static Color cssColorValue(const String& value)
         static_cast<uint8_t>(parts[2].toDouble()) });
 }
 
+const HashMap<String, unsigned>& PrintContext::targetPages() const
+{
+    if (!m_targetPagesComputed)
+        computeTargetPages();
+    return m_targetPages;
+}
+
+void PrintContext::computeTargetPages() const
+{
+    m_targetPagesComputed = true;
+    RefPtr frame = this->frame();
+    if (!frame)
+        return;
+    RefPtr document = frame->document();
+    if (!document)
+        return;
+    auto* renderView = document->renderView();
+    if (!renderView)
+        return;
+
+    std::function<void(RenderObject&)> walk = [&](RenderObject& object) {
+        if (auto* renderElement = dynamicDowncast<RenderElement>(object)) {
+            if (auto* element = renderElement->element()) {
+                auto id = element->getIdAttribute();
+                if (!id.isEmpty() && !m_targetPages.contains(String(id))) {
+                    int top = renderElement->absoluteBoundingBoxRect().y();
+                    unsigned page = 1;
+                    for (size_t p = 0; p < pageRects().size(); ++p) {
+                        if (pageRects()[p].y() <= top)
+                            page = p + 1;
+                        else
+                            break;
+                    }
+                    m_targetPages.set(String(id), page);
+                }
+            }
+        }
+        for (auto* child = object.firstChildSlow(); child; child = child->nextSibling())
+            walk(*child);
+    };
+    walk(*renderView);
+}
+
 Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, size_t totalPages) const
 {
     Vector<MarginBox> boxes;

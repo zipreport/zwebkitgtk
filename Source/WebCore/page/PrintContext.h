@@ -94,6 +94,10 @@ public:
     };
     WEBCORE_EXPORT Vector<MarginBox> marginBoxesForPage(int pageIndex, size_t totalPages) const;
 
+    // WebPrint: element id -> 1-based page, the basis for target-counter
+    // (cross-references). Computed from the laid-out page rects.
+    WEBCORE_EXPORT const HashMap<String, unsigned>& targetPages() const;
+
     // Return to screen mode.
     WEBCORE_EXPORT void end();
 
@@ -141,6 +145,9 @@ private:
     // WebPrint: per-page blankness (for `@page :blank`), computed once.
     mutable bool m_pageBlankComputed { false };
     mutable Vector<bool> m_pageBlank;
+    mutable bool m_targetPagesComputed { false };
+    mutable HashMap<String, unsigned> m_targetPages;
+    void computeTargetPages() const;
     mutable Vector<String> m_pageNames;
 };
 

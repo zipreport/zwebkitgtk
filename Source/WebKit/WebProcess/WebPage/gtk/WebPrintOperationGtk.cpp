@@ -35,6 +35,8 @@
 #include <WebCore/DocumentLoader.h>
 #include <WebCore/FontCascade.h>
 #include <WebCore/FontSelector.h>
+#include <cstdio>
+#include <cstdlib>
 #include <wtf/ASCIICType.h>
 #include <WebCore/FrameDestructionObserverInlines.h>
 #include <WebCore/FrameLoader.h>
@@ -544,6 +546,19 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
     m_pageCanvas->save();
 
     prepareContextToDraw();
+
+    // WebPrint Phase 1: optionally dump the element id -> page map (the basis
+    // for target-counter) for testing/inspection.
+    if (pageNumber == 0) {
+        if (const char* dumpPath = getenv("WEBPRINT_TARGET_PAGES_FILE")) {
+            const auto& pages = m_printContext->targetPages();
+            if (FILE* file = fopen(dumpPath, "w")) {
+                for (const auto& [id, page] : pages)
+                    fprintf(file, "%s %u\n", id.utf8().data(), page);
+                fclose(file);
+            }
+        }
+    }
 
     double pageWidth = gtk_page_setup_get_page_width(m_pageSetup.get(), GTK_UNIT_INCH) * m_xDPI;
     WebCore::GraphicsContextSkia graphicsContext(*m_pageCanvas, WebCore::RenderingMode::Unaccelerated, WebCore::RenderingPurpose::Unspecified);
