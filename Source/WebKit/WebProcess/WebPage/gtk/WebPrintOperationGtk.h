@@ -128,6 +128,8 @@ private:
     size_t m_pagePosition { 0 };
     GMallocSpan<GtkPageRange> m_pageRanges;
     bool m_needsRotation { false };
+    // WebPrint: measure-only print pass for target-counter (skip page painting).
+    bool m_targetPagesOnly { false };
 
     // Manual capabilities.
     unsigned m_numberUp { 1 };

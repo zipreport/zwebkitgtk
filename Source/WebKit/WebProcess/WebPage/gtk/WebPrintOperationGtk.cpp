@@ -34,6 +34,7 @@
 #include <WebCore/PaintInfo.h>
 #include <WebCore/Document.h>
 #include <WebCore/DocumentLoader.h>
+#include <WebCore/Element.h>
 #include <WebCore/FontCascade.h>
 #include <WebCore/FontCascadeInlines.h>
 #include <WebCore/FontSelector.h>
@@ -212,6 +213,24 @@ void WebPrintOperationGtk::startPrint(WebCore::PrintContext* printContext, Compl
 {
     m_printContext = printContext;
     m_completionHandler = WTF::move(completionHandler);
+
+    // WebPrint: a measure-only pass (target-counter pass 1) is requested by
+    // marking the root element in the served HTML. Consume the marker here so
+    // a subsequent print of the same loaded page (pass 2) paints normally.
+    m_targetPagesOnly = false;
+    if (m_printContext) {
+        if (auto* frame = m_printContext->frame()) {
+            if (RefPtr document = frame->document()) {
+                if (RefPtr root = document->documentElement()) {
+                    AtomString marker("data-webprint-target-pages-only"_s);
+                    if (root->hasAttribute(marker)) {
+                        m_targetPagesOnly = true;
+                        root->removeAttribute(marker);
+                    }
+                }
+            }
+        }
+    }
 
     const char* outputFormat = gtk_print_settings_get(m_printSettings.get(), GTK_PRINT_SETTINGS_OUTPUT_FILE_FORMAT);
     RELEASE_ASSERT(!g_strcmp0(outputFormat, "pdf"));
@@ -561,6 +580,15 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                 fclose(file);
             }
         }
+    }
+
+    // WebPrint: measure-only pass (target-counter pass 1). The page map is
+    // already dumped above; skip content/margin/footnote painting and emit a
+    // blank page so the page count stays accurate.
+    if (m_targetPagesOnly) {
+        m_pageCanvas->restore();
+        endPage(recorder);
+        return;
     }
 
     double pageWidth = gtk_page_setup_get_page_width(m_pageSetup.get(), GTK_UNIT_INCH) * m_xDPI;
