@@ -41,7 +41,7 @@ Ref<CSSValue> CSSValueCreation<PageName>::operator()(CSSValuePool& pool, const C
 {
     if (value.isAuto())
         return CSSKeywordValue::create(CSSValueAuto);
-    return createCSSValue(pool, style, Style::String { value.name() });
+    return CSSCustomIdentValue::create(CSS::CustomIdent { AtomString { value.name() } });
 }
 
 void Serialize<PageName>::operator()(StringBuilder& builder, const CSS::SerializationContext&, const ComputedStyle&, const PageName& value)

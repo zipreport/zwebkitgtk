@@ -25,6 +25,7 @@
 
 #include "config.h"
 #include "CSSPropertyParserConsumer+Content.h"
+#include "CSSCustomIdentValue.h"
 #include "CSSString.h"
 #include "CSSStringValue.h"
 
@@ -248,7 +249,7 @@ RefPtr<CSSValue> consumePageName(CSSParserTokenRange& range, CSS::PropertyParser
     }
     if (range.peek().type() != IdentToken)
         return nullptr;
-    return CSSStringValue::create(CSS::String { range.consumeIncludingWhitespace().value().toString() });
+    return CSSCustomIdentValue::create(CSS::CustomIdent { range.consumeIncludingWhitespace().value().toAtomString() });
 }
 
 static std::optional<CSS::Content> consumeUnresolvedContent(CSSParserTokenRange& range, CSS::PropertyParserState& state)

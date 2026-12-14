@@ -29,6 +29,9 @@
 // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include "config.h"
+
+#include <climits>
+#include <cmath>
 #include "CSSProperty.h"
 #include "MutableStyleProperties.h"
 #include <wtf/text/MakeString.h>
@@ -270,56 +273,116 @@ void CSSParser::parseStyleSheet(const String& string, const CSSParserContext& co
 
 static bool consumePageNth(CSSParserTokenRange range, int& a, int& b)
 {
-    // Minimal An+B for `@page :nth(An+B)`: odd, even, <int>, <An>, <An+B>, <An-B>.
-    range.consumeWhitespace();
-    if (range.atEnd())
+    // Fold the function contents into a compact string, then parse An+B.
+    // Folding lets us handle the tokenizer's forms uniformly: `2n+1` is a
+    // dimension plus a number, `-n+3` an ident plus a number, and `n-3` a
+    // single ident.
+    StringBuilder folded;
+    for (auto token : range) {
+        switch (token.type()) {
+        case NonNewlineWhitespaceToken:
+        case NewlineToken:
+        case CommentToken:
+            break;
+        case IdentToken:
+            folded.append(token.value());
+            break;
+        case NumberToken: {
+            double number = token.numericValue();
+            if (!std::isfinite(number) || number != std::floor(number) || number < INT_MIN || number > INT_MAX)
+                return false;
+            if (token.numericSign() == PlusSign)
+                folded.append('+');
+            folded.append(String::number(static_cast<int>(number)));
+            break;
+        }
+        case DimensionToken: {
+            double number = token.numericValue();
+            if (!equalLettersIgnoringASCIICase(token.unitString(), "n"_s))
+                return false;
+            if (!std::isfinite(number) || number != std::floor(number) || number < INT_MIN || number > INT_MAX)
+                return false;
+            if (token.numericSign() == PlusSign)
+                folded.append('+');
+            folded.append(String::number(static_cast<int>(number)));
+            folded.append('n');
+            break;
+        }
+        case DelimiterToken:
+            folded.append(token.delimiter());
+            break;
+        default:
+            return false;
+        }
+    }
+
+    auto text = folded.toString().convertToASCIILowercase();
+    if (text.isEmpty())
         return false;
-    auto first = range.peek();
-    if (first.type() == IdentToken) {
-        if (equalLettersIgnoringASCIICase(first.value(), "odd"_s)) {
-            a = 2;
-            b = 1;
-        } else if (equalLettersIgnoringASCIICase(first.value(), "even"_s)) {
-            a = 2;
-            b = 0;
-        } else
-            return false;
-        range.consumeIncludingWhitespace();
-        return range.atEnd();
+    if (text == "odd"_s) {
+        a = 2;
+        b = 1;
+        return true;
     }
-    if (first.type() == NumberToken) {
-        a = 0;
-        b = static_cast<int>(first.numericValue());
-        range.consumeIncludingWhitespace();
-        return range.atEnd();
-    }
-    if (first.type() == DimensionToken) {
-        a = static_cast<int>(first.numericValue());
+    if (text == "even"_s) {
+        a = 2;
         b = 0;
-        range.consumeIncludingWhitespace();
-        if (range.atEnd())
-            return true;
-        int sign = 1;
-        auto sep = range.peek();
-        if (sep.type() == DelimiterToken && sep.delimiter() == '-') {
-            sign = -1;
-            range.consumeIncludingWhitespace();
-        } else if (sep.type() == DelimiterToken && sep.delimiter() == '+')
-            range.consumeIncludingWhitespace();
-        else if (sep.type() == NumberToken)
-            sign = sep.numericValue() < 0 ? -1 : 1;
-        else
-            return false;
-        if (range.peek().type() != NumberToken)
-            return false;
-        int magnitude = static_cast<int>(range.peek().numericValue());
-        if (magnitude < 0)
-            magnitude = -magnitude;
-        b = sign * magnitude;
-        range.consumeIncludingWhitespace();
-        return range.atEnd();
+        return true;
     }
-    return false;
+
+    auto parseInteger = [](StringView view, int& out) -> bool {
+        if (view.isEmpty())
+            return false;
+        bool negative = false;
+        size_t index = 0;
+        if (view[0] == '+' || view[0] == '-') {
+            negative = view[0] == '-';
+            index = 1;
+        }
+        if (index >= view.length())
+            return false;
+        long long value = 0;
+        for (; index < view.length(); ++index) {
+            if (!isASCIIDigit(view[index]))
+                return false;
+            value = value * 10 + (view[index] - '0');
+            if (value > 2147483648LL)
+                return false;
+        }
+        if (negative)
+            value = -value;
+        if (value < INT_MIN || value > INT_MAX)
+            return false;
+        out = static_cast<int>(value);
+        return true;
+    };
+
+    auto nPosition = text.find('n');
+    if (nPosition == notFound) {
+        a = 0;
+        return parseInteger(text, b);
+    }
+    if (text.find('n', nPosition + 1) != notFound)
+        return false;
+
+    auto prefix = text.left(nPosition);
+    if (prefix.isEmpty() || prefix == "+"_s)
+        a = 1;
+    else if (prefix == "-"_s)
+        a = -1;
+    else if (!parseInteger(prefix, a))
+        return false;
+
+    auto suffix = text.substring(nPosition + 1);
+    if (suffix.isEmpty())
+        b = 0;
+    else {
+        if (suffix[0] != '+' && suffix[0] != '-')
+            return false;
+        if (!parseInteger(suffix, b))
+            return false;
+    }
+    return true;
 }
 
 static String serializePageNth(int a, int b)
