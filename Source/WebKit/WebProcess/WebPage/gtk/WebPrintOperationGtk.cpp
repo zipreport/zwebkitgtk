@@ -38,6 +38,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <wtf/ASCIICType.h>
+#include <wtf/text/MakeString.h>
 #include <WebCore/FrameDestructionObserverInlines.h>
 #include <WebCore/FrameLoader.h>
 #include <WebCore/GraphicsContextSkia.h>
@@ -590,7 +591,8 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
         // `counter(pages)` is the total number of pages in the document, not the
         // size of the selected print range.
         auto boxes = m_printContext->marginBoxesForPage(pageNumber, m_printContext->pageCount());
-        if (!boxes.isEmpty()) {
+        auto footnotes = m_printContext->footnotesForPage(pageNumber);
+        if (!boxes.isEmpty() || !footnotes.isEmpty()) {
             GraphicsContextStateSaver stateSaver(graphicsContext);
             graphicsContext.translate(-static_cast<float>(marginLeftPx), -static_cast<float>(marginTopPx));
 
@@ -695,6 +697,23 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                     drawBox(box, midRight, midRight, contentTop + contentHeight / 2.0f, Anchor::Center, 1.5707963f, false);
                 else if (name == "right-bottom"_s)
                     drawBox(box, midRight, midRight, contentTop + contentHeight * 5.0f / 6.0f, Anchor::Center, 1.5707963f, false);
+            }
+
+            // WebPrint: footnotes (`float: footnote`) at the bottom of the page.
+            if (!footnotes.isEmpty()) {
+                float lineH = 14.0f * m_yDPI / 96.0f;
+                float fy = static_cast<float>(paperHeightPx - marginBottomPx) - lineH * footnotes.size();
+                graphicsContext.setStrokeColor(Color::black);
+                graphicsContext.setStrokeThickness(0.5f);
+                graphicsContext.drawLine(FloatPoint(contentLeft, fy - 4.0f), FloatPoint(contentRight, fy - 4.0f));
+                for (auto& fn : footnotes) {
+                    PrintContext::MarginBox footnoteBox;
+                    footnoteBox.text = makeString(String::number(fn.number), ". "_s, fn.text);
+                    footnoteBox.fontSize = 0;
+                    footnoteBox.color = Color::black;
+                    drawBox(footnoteBox, contentLeft, contentRight, fy, Anchor::Left, 0, true);
+                    fy += lineH;
+                }
             }
         }
     }
