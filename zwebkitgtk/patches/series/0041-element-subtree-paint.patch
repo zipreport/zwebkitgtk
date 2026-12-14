@@ -1,0 +1,132 @@
+diff --git a/Source/WebCore/css/parser/CSSParser.cpp b/Source/WebCore/css/parser/CSSParser.cpp
+index b9aff967..d31c4945 100644
+--- a/Source/WebCore/css/parser/CSSParser.cpp
++++ b/Source/WebCore/css/parser/CSSParser.cpp
+@@ -2047,11 +2047,11 @@ bool CSSParser::consumeDeclaration(CSSParserTokenRange range, StyleRuleType rule
+                 auto temporary = MutableStyleProperties::create();
+                 CSSParser::parseValue(temporary.get(), CSSPropertyStringSet,
+                                       makeString(name, " content()"_s), important, m_context);
+-                // The running element is captured as a string; take it out of
+-                // flow and hide its inline copy so it only appears in the
+-                // margin box (an absolute box keeps a renderer for string-set).
++                // The running element is captured as a string and moved off
++                // the page horizontally (so it is not printed in flow but its
++                // render subtree can be painted into a margin box).
+                 CSSParser::parseValue(temporary.get(), CSSPropertyPosition, "absolute"_s, important, m_context);
+-                CSSParser::parseValue(temporary.get(), CSSPropertyVisibility, "hidden"_s, important, m_context);
++                CSSParser::parseValue(temporary.get(), CSSPropertyLeft, "-100000px"_s, important, m_context);
+                 for (auto reference : temporary.get())
+                     topContext().m_parsedProperties.append(reference.toCSSProperty());
+                 return didParseNewProperties();
+diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
+index 89ab242a..654ac7fb 100644
+--- a/Source/WebCore/page/PrintContext.cpp
++++ b/Source/WebCore/page/PrintContext.cpp
+@@ -1121,6 +1121,7 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex,
+                                     runningStyle.fontStyle = "italic"_s;
+                                 runningStyle.color = style.color();
+                                 if (auto* renderBox = dynamicDowncast<RenderBox>(*renderElement)) {
++                                    runningStyle.renderer = renderBox;
+                                     Style::ColorResolver colorResolver { style };
+                                     auto background = colorResolver.colorResolvingCurrentColor(style.backgroundColor());
+                                     runningStyle.backgroundWidth = renderBox->borderBoxWidth().toFloat();
+@@ -1370,6 +1371,7 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex,
+                                 box.backgroundWidth = runningStyle.backgroundWidth;
+                                 box.backgroundHeight = runningStyle.backgroundHeight;
+                                 box.nestedBoxes = runningStyle.nestedBoxes;
++                                box.renderer = runningStyle.renderer;
+                             }
+                         }
+                         if (auto runsIt = m_runningStringRuns.find(AtomString { runningName }); runsIt != m_runningStringRuns.end())
+@@ -1387,6 +1389,7 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex,
+                         previous.backgroundWidth = box.backgroundWidth;
+                         previous.backgroundHeight = box.backgroundHeight;
+                         previous.nestedBoxes = box.nestedBoxes;
++                        previous.renderer = box.renderer;
+                     }
+                     if (isSpecified(CSSPropertyFontSize))
+                         previous.fontSize = box.fontSize;
+diff --git a/Source/WebCore/page/PrintContext.h b/Source/WebCore/page/PrintContext.h
+index eec872e4..54d896d9 100644
+--- a/Source/WebCore/page/PrintContext.h
++++ b/Source/WebCore/page/PrintContext.h
+@@ -44,6 +44,8 @@ class IntRect;
+ class LocalFrame;
+ class Node;
+ 
++class RenderBox;
++
+ class PrintContext : public FrameDestructionObserver, public RefCounted<PrintContext> {
+     WTF_MAKE_TZONE_ALLOCATED_EXPORT(PrintContext, WEBCORE_EXPORT);
+ public:
+@@ -140,6 +142,7 @@ public:
+         float backgroundWidth { 0 };
+         float backgroundHeight { 0 };
+         Vector<RunningBox> nestedBoxes;
++        RenderBox* renderer { nullptr };
+     };
+     WEBCORE_EXPORT Vector<MarginBox> marginBoxesForPage(int pageIndex, size_t totalPages) const;
+     WEBCORE_EXPORT WritingMode pageWritingMode() const;
+@@ -219,6 +222,7 @@ private:
+         float backgroundWidth { 0 };
+         float backgroundHeight { 0 };
+         Vector<RunningBox> nestedBoxes;
++        RenderBox* renderer { nullptr };
+     };
+     mutable HashMap<AtomString, RunningStyle> m_runningStringStyles;
+     mutable HashMap<AtomString, Vector<RunningTextRun>> m_runningStringRuns;
+diff --git a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+index fc25a439..f52d5086 100644
+--- a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
++++ b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+@@ -31,6 +31,7 @@
+ #include "WebPageProxyMessages.h"
+ #include "WebProcess.h"
+ #include <WebCore/Color.h>
++#include <WebCore/PaintInfo.h>
+ #include <WebCore/Document.h>
+ #include <WebCore/DocumentLoader.h>
+ #include <WebCore/FontCascade.h>
+@@ -732,6 +733,42 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+                 }
+                 // Positioned text is exact but only when it fits the band; a
+                 // wider running element falls back to flow wrapping.
++                // Prefer painting the running element's render subtree: this
++                // carries gradients, background images, transforms and exact
++                // layout in one path.
++                if (box.renderer && (maxLength <= 0
++                    || box.backgroundWidth * static_cast<float>(m_xDPI) / 96.0f <= maxLength + 1.0f)) {
++                    float scaleX = static_cast<float>(m_xDPI) / 96.0f;
++                    float scaleY = static_cast<float>(m_yDPI) / 96.0f;
++                    float rootWidth = box.backgroundWidth * scaleX;
++                    float rootHeight = box.backgroundHeight * scaleY;
++                    float fit = 1.0f;
++                    float scaledWidth = rootWidth;
++                    float scaledHeight = rootHeight;
++                    float rootLeft = anchor == Anchor::Center ? -scaledWidth / 2.0f
++                        : (anchor == Anchor::Right ? -scaledWidth : 0.0f);
++                    float rootTop = -scaledHeight / 2.0f;
++                    GraphicsContextStateSaver saver(graphicsContext);
++                    if (clipRegion)
++                        graphicsContext.clip(FloatRect(left - 1.0f, -10000.0f, (right - left) + 2.0f, paperHeightPx + 20000.0f));
++                    graphicsContext.translate(x + rootLeft, y + rootTop);
++                    if (radians)
++                        graphicsContext.rotate(radians);
++                    if (fit != 1.0f)
++                        graphicsContext.scale(fit);
++                    auto absoluteRect = box.renderer->absoluteBoundingBoxRect();
++                    auto paintOffset = LayoutPoint(-absoluteRect.x(), -absoluteRect.y());
++                    PaintInfo backgroundInfo(graphicsContext, LayoutRect::infiniteRect(), PaintPhase::BlockBackground,
++                        PaintBehavior::SkipSelectionHighlight, nullptr, nullptr, nullptr, box.renderer);
++                    box.renderer->paint(backgroundInfo, paintOffset);
++                    PaintInfo childBackgroundInfo(graphicsContext, LayoutRect::infiniteRect(), PaintPhase::ChildBlockBackgrounds,
++                        PaintBehavior::SkipSelectionHighlight, nullptr, nullptr, nullptr, box.renderer);
++                    box.renderer->paint(childBackgroundInfo, paintOffset);
++                    PaintInfo foregroundInfo(graphicsContext, LayoutRect::infiniteRect(), PaintPhase::Foreground,
++                        PaintBehavior::SkipSelectionHighlight, nullptr, nullptr, nullptr, box.renderer);
++                    box.renderer->paint(foregroundInfo, paintOffset);
++                    return;
++                }
+                 if (!box.runs.isEmpty() && box.runs.first().positioned
+                     && box.backgroundWidth * static_cast<float>(m_xDPI) / 96.0f <= maxLength + 1.0f) {
+                     float scaleX = static_cast<float>(m_xDPI) / 96.0f;

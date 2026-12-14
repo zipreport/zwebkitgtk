@@ -1,0 +1,68 @@
+diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
+index 6102197d..ce99d1b1 100644
+--- a/Source/WebCore/page/PrintContext.cpp
++++ b/Source/WebCore/page/PrintContext.cpp
+@@ -1524,7 +1524,8 @@ void PrintContext::collectFootnoteData(float contentWidth)
+                     }
+                     collectRunningTextRuns(*element, renderElement->style(), footnote.runs);
+                 }
+-                measureFootnoteLines(footnote, contentWidth);
++                measureFootnoteLines(footnote,
++                    std::max(1.0f, contentWidth - footnote.insetLeft - footnote.insetRight));
+ 
+                 auto& style = renderElement->style();
+                 auto writingMode = style.writingMode();
+@@ -1532,15 +1533,22 @@ void PrintContext::collectFootnoteData(float contentWidth)
+                     return borderStyle != BorderStyle::None && borderStyle != BorderStyle::Hidden
+                         && !width.isZero();
+                 };
++                // Plan 013 P2b: author left/right insets are supported (they
++                // shrink the wrap width and offset the painted lines), so a
++                // margin no longer disqualifies the note. Borders/top-bottom
++                // margins and non-horizontal writing still fall back.
++                const auto& zoomFactor = style.usedZoomForLength();
++                if (auto inset = style.marginLeft().tryFixed())
++                    footnote.insetLeft = inset->resolveZoom(zoomFactor);
++                if (auto inset = style.marginRight().tryFixed())
++                    footnote.insetRight = inset->resolveZoom(zoomFactor);
+                 if (!style.originalDisplay().isInlineType()
+                     || style.position() != PositionType::Absolute
+                     || style.visibility() != Visibility::Hidden
+                     || !style.left().isAuto()
+                     || !style.right().isAuto()
+                     || !style.marginTop().isKnownZero()
+-                    || !style.marginRight().isKnownZero()
+                     || !style.marginBottom().isKnownZero()
+-                    || !style.marginLeft().isKnownZero()
+                     || hasBorder(style.borderTopStyle(), style.borderTopWidth())
+                     || hasBorder(style.borderRightStyle(), style.borderRightWidth())
+                     || hasBorder(style.borderBottomStyle(), style.borderBottomWidth())
+diff --git a/Source/WebCore/page/PrintContext.h b/Source/WebCore/page/PrintContext.h
+index 9aa66bf0..e3c1c6ae 100644
+--- a/Source/WebCore/page/PrintContext.h
++++ b/Source/WebCore/page/PrintContext.h
+@@ -191,6 +191,10 @@ public:
+         float layoutPageWidth { 0 };
+         float layoutPageHeight { 0 };
+         float height { 0 }; // laid-out note height in layout px
++        // Author left/right insets on the note (layout px). They shrink the
++        // wrap width and offset the painted lines; see plan 013 P2b.
++        float insetLeft { 0 };
++        float insetRight { 0 };
+         // Set when truncation leaves no line: the note is dropped from both the
+         // footnote area and its call marker.
+         bool dropped { false };
+diff --git a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+index 2b63ac50..a89f369c 100644
+--- a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
++++ b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+@@ -1247,7 +1247,8 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+                             // Plan 013 P2: draw the measured styled runs, so the
+                             // note keeps inline bold/italic/colour. Widths come
+                             // from the same wrap, never re-measured here.
+-                            float x = contentLeft;
++                            // P2b: author left inset offsets the line start.
++                            float x = contentLeft + fn.insetLeft * layoutToDevice;
+                             for (auto& run : line) {
+                                 if (run.image) {
+                                     // Inline images in notes are not painted yet

@@ -1,0 +1,54 @@
+diff --git a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+index 66f9674d..b26d9d58 100644
+--- a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
++++ b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+@@ -730,15 +730,33 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+             // WebPrint: footnotes (`float: footnote`) at the bottom of the page.
+             if (!footnotes.isEmpty()) {
+                 float lineH = 14.0f * m_yDPI / 96.0f;
+-                float fy = static_cast<float>(paperHeightPx - marginBottomPx) - lineH * footnotes.size();
+                 graphicsContext.setStrokeColor(Color::black);
+                 graphicsContext.setStrokeThickness(0.5f);
+-                graphicsContext.drawLine(FloatPoint(contentLeft, fy - 4.0f), FloatPoint(contentRight, fy - 4.0f));
+-                for (auto& fn : footnotes) {
+-                    PrintContext::MarginBox footnoteBox = fn.marker;
+-                    footnoteBox.text = makeString(footnoteBox.text, fn.text);
+-                    drawBox(footnoteBox, contentLeft, contentRight, fy, Anchor::Left, 0, true);
+-                    fy += lineH;
++                if (!pageVertical) {
++                    float fy = static_cast<float>(paperHeightPx - marginBottomPx) - lineH * footnotes.size();
++                    graphicsContext.drawLine(FloatPoint(contentLeft, fy - 4.0f), FloatPoint(contentRight, fy - 4.0f));
++                    for (auto& fn : footnotes) {
++                        PrintContext::MarginBox footnoteBox = fn.marker;
++                        footnoteBox.text = makeString(footnoteBox.text, fn.text);
++                        drawBox(footnoteBox, contentLeft, contentRight, fy, Anchor::Left, 0, true);
++                        fy += lineH;
++                    }
++                } else {
++                    // Vertical writing: the footnote area is the block-end
++                    // margin (left for vertical-rl, right for vertical-lr) and
++                    // its lines run along the inline axis (top to bottom).
++                    bool verticalRl = m_printContext->pageWritingMode().isBlockFlipped();
++                    float separatorX = verticalRl ? contentLeft - 1.0f : contentRight + 1.0f;
++                    graphicsContext.drawLine(FloatPoint(separatorX, contentTop), FloatPoint(separatorX, contentTop + contentHeight));
++                    unsigned index = 0;
++                    for (auto& fn : footnotes) {
++                        PrintContext::MarginBox footnoteBox = fn.marker;
++                        footnoteBox.text = makeString(footnoteBox.text, fn.text);
++                        float lineX = verticalRl ? contentLeft - (index + 1) * lineH
++                                                 : contentRight + (index + 1) * lineH;
++                        drawBox(footnoteBox, lineX, lineX, contentTop, Anchor::Left, 1.5707963f, false);
++                        ++index;
++                    }
+                 }
+ 
+                 // Superscript call marker at each footnote's reference point.
+@@ -754,7 +772,7 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+                         marker.text = String::number(fn.number);
+                     if (!marker.fontSize)
+                         marker.fontSize = 9;
+-                    drawBox(marker, mx, mx, my - 3.0f, Anchor::Left, 0, false);
++                    drawBox(marker, mx, mx, my - 3.0f, Anchor::Left, pageVertical ? 1.5707963f : 0, false);
+                 }
+             }
+         }

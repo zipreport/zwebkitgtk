@@ -1,0 +1,94 @@
+diff --git a/Source/WebCore/css/parser/CSSParser.cpp b/Source/WebCore/css/parser/CSSParser.cpp
+index 1f01a408..ea287163 100644
+--- a/Source/WebCore/css/parser/CSSParser.cpp
++++ b/Source/WebCore/css/parser/CSSParser.cpp
+@@ -29,6 +29,9 @@
+ // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ 
+ #include "config.h"
++#include "CSSProperty.h"
++#include "MutableStyleProperties.h"
++#include <wtf/text/MakeString.h>
+ #include "CSSParser.h"
+ 
+ #include "CSSAtRuleID.h"
+@@ -1961,6 +1964,27 @@ bool CSSParser::consumeDeclaration(CSSParserTokenRange range, StyleRuleType rule
+         consumeCustomPropertyValue(range, variableName, important);
+     }
+ 
++    // `position: running(name)` marks a running element. Capture its content as
++    // a named string so `content: element(name)` can resolve it (GCPM).
++    if (propertyID == CSSPropertyPosition && ruleType == StyleRuleType::Style
++        && range.peek().type() == FunctionToken
++        && equalLettersIgnoringASCIICase(range.peek().value(), "running"_s)) {
++        auto args = CSSPropertyParserHelpers::consumeFunction(range);
++        auto nameToken = args.consumeIncludingWhitespace();
++        if (nameToken.type() == IdentToken) {
++            auto name = nameToken.value().toString();
++            args.consumeWhitespace();
++            if (args.atEnd()) {
++                auto temporary = MutableStyleProperties::create();
++                CSSParser::parseValue(temporary.get(), CSSPropertyStringSet,
++                                      makeString(name, " content()"_s), important, m_context);
++                for (auto reference : temporary.get())
++                    topContext().m_parsedProperties.append(reference.toCSSProperty());
++                return didParseNewProperties();
++            }
++        }
++    }
++
+     if (propertyID != CSSPropertyInvalid)
+         consumeDeclarationValue(range, propertyID, important, ruleType);
+ 
+diff --git a/Source/WebCore/css/parser/CSSPropertyParserConsumer+Content.cpp b/Source/WebCore/css/parser/CSSPropertyParserConsumer+Content.cpp
+index 6dbc5d5c..433503ef 100644
+--- a/Source/WebCore/css/parser/CSSPropertyParserConsumer+Content.cpp
++++ b/Source/WebCore/css/parser/CSSPropertyParserConsumer+Content.cpp
+@@ -274,6 +274,16 @@ static std::optional<CSS::Content> consumeUnresolvedContent(CSSParserTokenRange&
+     }
+ 
+     auto consumeVisibleContentListItem = [&] -> std::optional<CSS::Content::VisibleContentListItem> {
++        if (range.peek().type() == FunctionToken && equalLettersIgnoringASCIICase(range.peek().value(), "element"_s)
++            && (state.currentRule == StyleRuleType::Page || state.currentRule == StyleRuleType::Margin)) {
++            // content: element(NAME) — running element content, resolved like string(NAME).
++            auto args = consumeFunction(range);
++            auto token = args.consumeIncludingWhitespace();
++            if (token.type() != IdentToken || !args.atEnd())
++                return std::nullopt;
++            return CSS::Content::Text { makeString("string("_s, token.value(), ")"_s) };
++        }
++
+         if (auto string = consumeUnresolvedString(range))
+             return CSS::Content::Text { WTF::move(*string) };
+ 
+diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
+index 2a7e6f39..09b76fac 100644
+--- a/Source/WebCore/page/PrintContext.cpp
++++ b/Source/WebCore/page/PrintContext.cpp
+@@ -350,14 +350,25 @@ static String marginContentText(const StyleRuleMargin& margin, int pageIndex, si
+         if (c == '"' || c == '\'') {
+             UChar quote = c;
+             ++i;
++            StringBuilder quoted;
+             while (i < length && value[i] != quote) {
+                 if (value[i] == '\\' && i + 1 < length)
+                     ++i;
+-                out.append(value[i]);
++                quoted.append(value[i]);
+                 ++i;
+             }
+             if (i < length)
+                 ++i;
++            auto text = quoted.toString();
++            // 2.54.1 represents string()/element() as a Text value, which
++            // serialises as a quoted string; resolve the exact function form
++            // while leaving arbitrary literal text untouched.
++            if (text.startsWith("string("_s) && text.endsWith(')') && text.find(' ') == notFound)
++                appendResolvedString(out, text.substring(7, text.length() - 8), firstValues, startValues, lastValues);
++            else if (text.startsWith("element("_s) && text.endsWith(')') && text.find(' ') == notFound)
++                appendResolvedString(out, text.substring(8, text.length() - 9), firstValues, startValues, lastValues);
++            else
++                out.append(text);
+             continue;
+         }
+         unsigned identStart = i;

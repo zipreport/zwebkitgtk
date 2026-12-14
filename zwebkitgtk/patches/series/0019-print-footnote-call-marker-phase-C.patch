@@ -1,0 +1,74 @@
+diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
+index aea6bba2..5e759c0a 100644
+--- a/Source/WebCore/page/PrintContext.cpp
++++ b/Source/WebCore/page/PrintContext.cpp
+@@ -516,7 +516,8 @@ void PrintContext::computeFootnotes() const
+         if (auto* renderElement = dynamicDowncast<RenderElement>(object)) {
+             if (isFootnote(renderElement->style())) {
+                 ++number;
+-                int top = renderElement->absoluteBoundingBoxRect().y();
++                auto rect = renderElement->absoluteBoundingBoxRect();
++                int top = rect.y();
+                 unsigned page = 1;
+                 for (size_t p = 0; p < pageRects().size(); ++p) {
+                     if (pageRects()[p].y() <= top)
+@@ -527,7 +528,15 @@ void PrintContext::computeFootnotes() const
+                 String text;
+                 if (auto* element = renderElement->element())
+                     text = element->textContent();
+-                m_footnotes.append({ page, Footnote { text, number } });
++                const auto& pageRect = pageRects()[page - 1];
++                Footnote footnote;
++                footnote.text = text;
++                footnote.number = number;
++                footnote.callX = rect.x() - pageRect.x();
++                footnote.callY = rect.y() - pageRect.y();
++                footnote.layoutPageWidth = pageRect.width();
++                footnote.layoutPageHeight = pageRect.height();
++                m_footnotes.append({ page, WTF::move(footnote) });
+             }
+         }
+         for (auto* child = object.firstChildSlow(); child; child = child->nextSibling())
+diff --git a/Source/WebCore/page/PrintContext.h b/Source/WebCore/page/PrintContext.h
+index 7176bb5b..f6fc271e 100644
+--- a/Source/WebCore/page/PrintContext.h
++++ b/Source/WebCore/page/PrintContext.h
+@@ -99,6 +99,12 @@ public:
+     struct Footnote {
+         String text;
+         unsigned number { 0 };
++        // Call position, page-local layout coordinates + the layout page size,
++        // so the caller can place the superscript marker.
++        float callX { 0 };
++        float callY { 0 };
++        float layoutPageWidth { 0 };
++        float layoutPageHeight { 0 };
+     };
+     WEBCORE_EXPORT Vector<Footnote> footnotesForPage(int pageIndex) const;
+ 
+diff --git a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+index e7315d53..3bb7d544 100644
+--- a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
++++ b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+@@ -714,6 +714,21 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+                     drawBox(footnoteBox, contentLeft, contentRight, fy, Anchor::Left, 0, true);
+                     fy += lineH;
+                 }
++
++                // Superscript call marker at each footnote's reference point.
++                for (auto& fn : footnotes) {
++                    if (fn.layoutPageWidth <= 0 || fn.layoutPageHeight <= 0)
++                        continue;
++                    float sx = (contentRight - contentLeft) / fn.layoutPageWidth;
++                    float sy = (static_cast<float>(paperHeightPx - marginBottomPx) - contentTop) / fn.layoutPageHeight;
++                    float mx = contentLeft + fn.callX * sx;
++                    float my = contentTop + fn.callY * sy;
++                    PrintContext::MarginBox marker;
++                    marker.text = String::number(fn.number);
++                    marker.fontSize = 9;
++                    marker.color = Color::black;
++                    drawBox(marker, mx, mx, my - 3.0f, Anchor::Left, 0, false);
++                }
+             }
+         }
+     }

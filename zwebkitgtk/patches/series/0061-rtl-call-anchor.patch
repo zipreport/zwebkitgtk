@@ -1,0 +1,72 @@
+diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
+index 133f114d..ac6814b3 100644
+--- a/Source/WebCore/page/PrintContext.cpp
++++ b/Source/WebCore/page/PrintContext.cpp
+@@ -1565,6 +1565,11 @@ void PrintContext::collectFootnoteData(float contentWidth)
+                     return borderStyle != BorderStyle::None && borderStyle != BorderStyle::Hidden
+                         && !width.isZero();
+                 };
++                // Plan 013 P2b: anchor the call marker at the inline-start
++                // edge of the note box; in RTL that is the box's right edge.
++                footnote.callWidth = rect.width();
++                footnote.callRtl = writingMode.isHorizontal() && writingMode.isInlineFlipped();
++
+                 // Plan 013 P2b: author left/right insets are supported (they
+                 // shrink the wrap width and offset the painted lines), so a
+                 // margin no longer disqualifies the note. Borders/top-bottom
+@@ -1818,6 +1823,12 @@ void PrintContext::computeFootnotes() const
+             // skips them when building the per-page records.
+             if (m_nonconverged)
+                 fprintf(file, "meta nonconverged 1\n");
++            for (auto& entry : m_footnotes) {
++                auto& note = entry.second;
++                fprintf(file, "meta call%u_x %.2f\n", note.number, note.callX);
++                fprintf(file, "meta call%u_w %.2f\n", note.number, note.callWidth);
++                fprintf(file, "meta call%u_rtl %d\n", note.number, note.callRtl ? 1 : 0);
++            }
+             fprintf(file, "meta points_per_layout_unit %.4f\n", m_pointsPerLayoutUnit);
+             for (size_t pageIndex = 0; pageIndex < pageRects().size(); ++pageIndex) {
+                 unsigned page = pageIndex + 1;
+diff --git a/Source/WebCore/page/PrintContext.h b/Source/WebCore/page/PrintContext.h
+index e3c1c6ae..0ca977ff 100644
+--- a/Source/WebCore/page/PrintContext.h
++++ b/Source/WebCore/page/PrintContext.h
+@@ -195,6 +195,11 @@ public:
+         // wrap width and offset the painted lines; see plan 013 P2b.
+         float insetLeft { 0 };
+         float insetRight { 0 };
++        // Call anchoring (plan 013 P2b): the note box's width and whether the
++        // call sits in RTL text. The marker is drawn at the inline-start edge of
++        // the box (left for LTR, right for RTL), not at its far end.
++        float callWidth { 0 };
++        bool callRtl { false };
+         // Set when truncation leaves no line: the note is dropped from both the
+         // footnote area and its call marker.
+         bool dropped { false };
+diff --git a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+index 0ab42a82..3e71dae2 100644
+--- a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
++++ b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+@@ -1315,12 +1315,21 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+                         : sx;
+                     float mx = contentLeft + fn.callX * sx;
+                     float my = contentTop + fn.callY * sy;
++                    // Plan 013 P2b: in RTL the call's inline-start edge is the
++                    // box's right edge, so the marker is right-aligned there
++                    // instead of being pushed to the far (left) end.
++                    float anchorX = mx;
++                    Anchor anchor = Anchor::Left;
++                    if (fn.callRtl && fn.callWidth > 0) {
++                        anchorX = contentLeft + (fn.callX + fn.callWidth) * sx;
++                        anchor = Anchor::Right;
++                    }
+                     PrintContext::MarginBox marker = fn.call;
+                     if (marker.text.isEmpty())
+                         marker.text = String::number(fn.number);
+                     if (!marker.fontSize)
+                         marker.fontSize = 9;
+-                    drawBox(marker, mx, mx, my - 3.0f, Anchor::Left, pageVertical ? 1.5707963f : 0, false, 0);
++                    drawBox(marker, anchorX, anchorX, my - 3.0f, anchor, pageVertical ? 1.5707963f : 0, false, 0);
+                 }
+             }
+         }

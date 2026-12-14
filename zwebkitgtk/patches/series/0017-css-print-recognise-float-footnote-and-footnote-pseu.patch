@@ -1,0 +1,101 @@
+diff --git a/Source/WebCore/css/CSSProperties.json b/Source/WebCore/css/CSSProperties.json
+index f7546865..1451a8af 100644
+--- a/Source/WebCore/css/CSSProperties.json
++++ b/Source/WebCore/css/CSSProperties.json
+@@ -4983,6 +4983,10 @@
+                 {
+                     "value": "inline-end",
+                     "url": "https://www.w3.org/TR/css-logical/#float-clear"
++                },
++                {
++                    "value": "footnote",
++                    "url": "https://www.w3.org/TR/css-page-3/#valdef-float-footnote"
+                 }
+             ],
+             "codegen-properties": {
+diff --git a/Source/WebCore/css/CSSPseudoSelectors.json b/Source/WebCore/css/CSSPseudoSelectors.json
+index 83285620..6d74afae 100644
+--- a/Source/WebCore/css/CSSPseudoSelectors.json
++++ b/Source/WebCore/css/CSSPseudoSelectors.json
+@@ -565,6 +565,8 @@
+         "first-line": {
+             "supports-single-colon-for-compatibility": true
+         },
++        "footnote-call": {},
++        "footnote-marker": {},
+         "grammar-error": {},
+         "highlight": {
+             "argument": "required"
+diff --git a/Source/WebCore/css/CSSSelector.cpp b/Source/WebCore/css/CSSSelector.cpp
+index 075b8507..d5bb1346 100644
+--- a/Source/WebCore/css/CSSSelector.cpp
++++ b/Source/WebCore/css/CSSSelector.cpp
+@@ -287,6 +287,10 @@ std::optional<PseudoElementType> CSSSelector::stylePseudoElementTypeFor(PseudoEl
+         return PseudoElementType::FirstLine;
+     case PseudoElement::FirstLetter:
+         return PseudoElementType::FirstLetter;
++    case PseudoElement::FootnoteCall:
++        return PseudoElementType::FootnoteCall;
++    case PseudoElement::FootnoteMarker:
++        return PseudoElementType::FootnoteMarker;
+     case PseudoElement::GrammarError:
+         return PseudoElementType::GrammarError;
+     case PseudoElement::SpellingError:
+diff --git a/Source/WebCore/css/CSSValueKeywords.in b/Source/WebCore/css/CSSValueKeywords.in
+index d6aa8e71..cef39a6d 100644
+--- a/Source/WebCore/css/CSSValueKeywords.in
++++ b/Source/WebCore/css/CSSValueKeywords.in
+@@ -775,6 +775,7 @@ block-end
+ // inline
+ inline-start
+ inline-end
++footnote
+ 
+ // CSS_PROP_MARQUEE_DIRECTION
+ forwards
+diff --git a/Source/WebCore/rendering/style/RenderStyleConstants.cpp b/Source/WebCore/rendering/style/RenderStyleConstants.cpp
+index 07c9e7f5..6d524b5d 100644
+--- a/Source/WebCore/rendering/style/RenderStyleConstants.cpp
++++ b/Source/WebCore/rendering/style/RenderStyleConstants.cpp
+@@ -618,6 +618,7 @@ TextStream& operator<<(TextStream& ts, Float floating)
+     case Float::Right: ts << "right"_s; break;
+     case Float::InlineStart: ts << "inline-start"_s; break;
+     case Float::InlineEnd: ts << "inline-end"_s; break;
++    case Float::Footnote: ts << "footnote"_s; break;
+     }
+     return ts;
+ }
+diff --git a/Source/WebCore/rendering/style/RenderStyleConstants.h b/Source/WebCore/rendering/style/RenderStyleConstants.h
+index bede3e41..848e6946 100644
+--- a/Source/WebCore/rendering/style/RenderStyleConstants.h
++++ b/Source/WebCore/rendering/style/RenderStyleConstants.h
+@@ -54,6 +54,8 @@ enum class PseudoElementType : uint8_t {
+     // Public:
+     FirstLine,
+     FirstLetter,
++    FootnoteCall,
++    FootnoteMarker,
+     GrammarError,
+     Highlight,
+     Marker,
+@@ -217,6 +219,7 @@ enum class Float : uint8_t {
+     Right,
+     InlineStart,
+     InlineEnd,
++    Footnote,
+ };
+ 
+ enum class UsedFloat : uint8_t {
+diff --git a/Source/WebCore/style/computed/StyleComputedStyle.cpp b/Source/WebCore/style/computed/StyleComputedStyle.cpp
+index 4eff5bbd..a564ed2f 100644
+--- a/Source/WebCore/style/computed/StyleComputedStyle.cpp
++++ b/Source/WebCore/style/computed/StyleComputedStyle.cpp
+@@ -518,6 +518,8 @@ UsedFloat ComputedStyle::usedFloat(const RenderElement& renderer)
+         return writingMode.isLogicalLeftInlineStart() ? UsedFloat::Left : UsedFloat::Right;
+     case Float::InlineEnd:
+         return writingMode.isLogicalLeftInlineStart() ? UsedFloat::Right : UsedFloat::Left;
++    case Float::Footnote:
++        return UsedFloat::None; // Phase A: not laid out as a footnote yet.
+     }
+ 
+     RELEASE_ASSERT_NOT_REACHED();

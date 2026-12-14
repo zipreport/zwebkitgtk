@@ -1,0 +1,200 @@
+diff --git a/Source/WebCore/css/CSSValueKeywords.in b/Source/WebCore/css/CSSValueKeywords.in
+index 16dd79ed..d6aa8e71 100644
+--- a/Source/WebCore/css/CSSValueKeywords.in
++++ b/Source/WebCore/css/CSSValueKeywords.in
+@@ -1389,6 +1389,7 @@ radial
+ attr
+ counter
+ counters
++target-counter
+ 
+ // clip
+ rect
+diff --git a/Source/WebCore/css/parser/CSSPropertyParserConsumer+Content.cpp b/Source/WebCore/css/parser/CSSPropertyParserConsumer+Content.cpp
+index 433503ef..05051ef3 100644
+--- a/Source/WebCore/css/parser/CSSPropertyParserConsumer+Content.cpp
++++ b/Source/WebCore/css/parser/CSSPropertyParserConsumer+Content.cpp
+@@ -300,6 +300,27 @@ static std::optional<CSS::Content> consumeUnresolvedContent(CSSParserTokenRange&
+             return consumeUnresolvedContentCounterFunction(consumeFunction(range), state);
+         case CSSValueCounters:
+             return consumeUnresolvedContentCountersFunction(consumeFunction(range), state);
++        case CSSValueTargetCounter: {
++            // target-counter( attr( <ident> ) , <custom-ident> )
++            auto args = consumeFunction(range);
++            if (args.peek().functionId() != CSSValueAttr)
++                return std::nullopt;
++            auto attrArgs = consumeFunction(args);
++            auto attrToken = attrArgs.consumeIncludingWhitespace();
++            if (attrToken.type() != IdentToken || !attrArgs.atEnd())
++                return std::nullopt;
++            if (!consumeCommaIncludingWhitespace(args))
++                return std::nullopt;
++            auto counterToken = args.consumeIncludingWhitespace();
++            if (counterToken.type() != IdentToken || !args.atEnd())
++                return std::nullopt;
++            return CSS::Content::TargetCounter {
++                .parameters = {
++                    CSS::CustomIdent { AtomString { attrToken.value().toString() } },
++                    CSS::CustomIdent { AtomString { counterToken.value().toString() } },
++                }
++            };
++        }
+         case CSSValueString: {
+             // `string()` is only valid in a page margin box (CSS GCPM).
+             if (state.currentRule != StyleRuleType::Page && state.currentRule != StyleRuleType::Margin)
+diff --git a/Source/WebCore/css/values/content/CSSContent.cpp b/Source/WebCore/css/values/content/CSSContent.cpp
+index cdcb842d..10a4047a 100644
+--- a/Source/WebCore/css/values/content/CSSContent.cpp
++++ b/Source/WebCore/css/values/content/CSSContent.cpp
+@@ -53,6 +53,14 @@ void Serialize<ContentCounterFunctionParameters>::operator()(StringBuilder& buil
+     });
+ }
+ 
++void Serialize<ContentTargetCounterParameters>::operator()(StringBuilder& builder, const SerializationContext& context, const ContentTargetCounterParameters& value)
++{
++    builder.append("attr("_s);
++    serializationForCSS(builder, context, value.attribute);
++    builder.append("), "_s);
++    serializationForCSS(builder, context, value.counterName);
++}
++
+ void Serialize<ContentCountersFunctionParameters>::operator()(StringBuilder& builder, const SerializationContext& context, const ContentCountersFunctionParameters& value)
+ {
+     serializationForCSS(builder, context, CommaSeparatedTuple<CustomIdent, String, std::optional<CounterStyle>> {
+diff --git a/Source/WebCore/css/values/content/CSSContent.h b/Source/WebCore/css/values/content/CSSContent.h
+index 1b328b46..db29ad6d 100644
+--- a/Source/WebCore/css/values/content/CSSContent.h
++++ b/Source/WebCore/css/values/content/CSSContent.h
+@@ -124,6 +124,15 @@ struct ContentLegacyAttrFunctionWrapper {
+     bool operator==(const ContentLegacyAttrFunctionWrapper&) const = default;
+ };
+ 
++// <target-counter()> = target-counter( attr( <ident> ) , <custom-ident> )
++struct ContentTargetCounterParameters {
++    CustomIdent attribute;
++    CustomIdent counterName;
++
++    bool operator==(const ContentTargetCounterParameters&) const = default;
++};
++using ContentTargetCounter = FunctionNotation<CSSValueTargetCounter, ContentTargetCounterParameters>;
++
+ struct Content {
+     using Text = ContentText;
+     using Image = ContentImage;
+@@ -131,7 +140,8 @@ struct Content {
+     using CountersFunction = ContentCountersFunction;
+     using Quote = ContentQuote;
+     using LegacyAttrFunction = ContentLegacyAttrFunction;
+-    using VisibleContentListItem = Variant<Text, LegacyAttrFunction, Image, CounterFunction, CountersFunction, Quote>;
++    using TargetCounter = ContentTargetCounter;
++    using VisibleContentListItem = Variant<Text, LegacyAttrFunction, Image, CounterFunction, CountersFunction, Quote, TargetCounter>;
+     using VisibleContentList = SpaceSeparatedVector<VisibleContentListItem>;
+     using AltContentListItem = Variant<Text, LegacyAttrFunction>;
+     using AltContentList = SpaceSeparatedVector<AltContentListItem>;
+@@ -199,6 +209,7 @@ template<size_t I> const auto& get(const Content::Data& value)
+ 
+ template<> struct Serialize<ContentCounterFunctionParameters> { void operator()(StringBuilder&, const SerializationContext&, const ContentCounterFunctionParameters&); };
+ template<> struct Serialize<ContentCountersFunctionParameters> { void operator()(StringBuilder&, const SerializationContext&, const ContentCountersFunctionParameters&); };
++template<> struct Serialize<ContentTargetCounterParameters> { void operator()(StringBuilder&, const SerializationContext&, const ContentTargetCounterParameters&); };
+ 
+ // MARK: - DeprecatedCSSOMValue Creation
+ 
+@@ -216,6 +227,7 @@ template<> struct DeprecatedCSSOMValueCreation<Content::Data> { Ref<DeprecatedCS
+ DEFINE_COMMA_SEPARATED_TUPLE_LIKE_CONFORMANCE(WebCore::CSS::ContentCounterFunctionParameters, 2)
+ DEFINE_COMMA_SEPARATED_TUPLE_LIKE_CONFORMANCE(WebCore::CSS::ContentCountersFunctionParameters, 3)
+ DEFINE_COMMA_SEPARATED_TUPLE_LIKE_CONFORMANCE(WebCore::CSS::ContentLegacyAttrFunctionParameters, 2)
++DEFINE_COMMA_SEPARATED_TUPLE_LIKE_CONFORMANCE(WebCore::CSS::ContentTargetCounterParameters, 2)
+ DEFINE_SLASH_SEPARATED_TUPLE_LIKE_CONFORMANCE(WebCore::CSS::Content::Data, 2)
+ DEFINE_TUPLE_LIKE_CONFORMANCE_FOR_TYPE_WRAPPER(WebCore::CSS::ContentText)
+ DEFINE_TUPLE_LIKE_CONFORMANCE_FOR_TYPE_WRAPPER(WebCore::CSS::ContentImage)
+diff --git a/Source/WebCore/rendering/updating/RenderTreeUpdaterGeneratedContent.cpp b/Source/WebCore/rendering/updating/RenderTreeUpdaterGeneratedContent.cpp
+index 7f533793..9f3eeb3e 100644
+--- a/Source/WebCore/rendering/updating/RenderTreeUpdaterGeneratedContent.cpp
++++ b/Source/WebCore/rendering/updating/RenderTreeUpdaterGeneratedContent.cpp
+@@ -170,6 +170,15 @@ static RenderPtr<RenderObject> createContentRenderer(const Style::Content::Count
+     return createRenderer<RenderCounter>(document, value);
+ }
+ 
++static RenderPtr<RenderObject> createContentRenderer(const Style::Content::TargetCounter&, const String& altText, Document& document, const Style::ComputedStyle&)
++{
++    // Phase 2 placeholder: renders empty until the page number is resolved in a
++    // later layout pass (Phase 3).
++    auto contentRenderer = createRenderer<RenderTextFragment>(document, String { "0"_s });
++    contentRenderer->setAltText(altText);
++    return contentRenderer;
++}
++
+ static RenderPtr<RenderObject> createContentRenderer(const Style::Content::Quote& value, const String&, Document& document, const Style::ComputedStyle& pseudoStyle)
+ {
+     auto contentRenderer = createRenderer<RenderQuote>(document, Style::ComputedStyle::createStyleInheritingFromPseudoStyle(pseudoStyle), value.quote);
+diff --git a/Source/WebCore/style/values/content/StyleContent.cpp b/Source/WebCore/style/values/content/StyleContent.cpp
+index 00372aba..b96dbce1 100644
+--- a/Source/WebCore/style/values/content/StyleContent.cpp
++++ b/Source/WebCore/style/values/content/StyleContent.cpp
+@@ -37,6 +37,11 @@
+ namespace WebCore {
+ namespace Style {
+ 
++void Serialize<ContentTargetCounter>::operator()(StringBuilder& builder, const CSS::SerializationContext&, const ComputedStyle&, const ContentTargetCounter& value)
++{
++    builder.append("target-counter(attr("_s, value.attribute, "), "_s, value.counterName, ")"_s);
++}
++
+ WTF::String Content::altText() const
+ {
+     if (auto* contentData = tryData())
+@@ -90,6 +95,14 @@ auto ToCSS<Content::Data>::operator()(const Content::Data& value, const Style::C
+                         return CSS::Content::Quote { CSS::Keyword::NoCloseQuote { } };
+                     }
+                     RELEASE_ASSERT_NOT_REACHED();
++                },
++                [&](const Content::TargetCounter& counter) -> CSS::Content::VisibleContentListItem {
++                    return CSS::Content::TargetCounter {
++                        .parameters = {
++                            CSS::CustomIdent { AtomString { counter.attribute } },
++                            CSS::CustomIdent { AtomString { counter.counterName } },
++                        }
++                    };
+                 }
+             );
+         });
+@@ -167,6 +180,12 @@ auto ToStyle<CSS::Content::Data>::operator()(const CSS::Content::Data& value, co
+                         [](CSS::Keyword::NoOpenQuote) -> Content::Quote { return { QuoteType::NoOpenQuote }; },
+                         [](CSS::Keyword::NoCloseQuote) -> Content::Quote { return { QuoteType::NoCloseQuote }; }
+                     );
++                },
++                [&](const CSS::Content::TargetCounter& counter) -> Content::VisibleContentListItem {
++                    return Content::TargetCounter {
++                        WTF::String { toStyle(counter->attribute, state).value },
++                        WTF::String { toStyle(counter->counterName, state).value },
++                    };
+                 }
+             );
+         });
+diff --git a/Source/WebCore/style/values/content/StyleContent.h b/Source/WebCore/style/values/content/StyleContent.h
+index 072c7edc..2298952d 100644
+--- a/Source/WebCore/style/values/content/StyleContent.h
++++ b/Source/WebCore/style/values/content/StyleContent.h
+@@ -92,12 +92,21 @@ struct ContentQuote {
+ };
+ DEFINE_TYPE_WRAPPER_GET(ContentQuote, quote);
+ 
++struct ContentTargetCounter {
++    WTF::String attribute;
++    WTF::String counterName;
++
++    bool operator==(const ContentTargetCounter&) const = default;
++};
++template<> struct Serialize<ContentTargetCounter> { void operator()(StringBuilder&, const CSS::SerializationContext&, const ComputedStyle&, const ContentTargetCounter&); };
++
+ struct Content {
+     using Text = ContentText;
+     using Image = ContentImage;
+     using Counter = ContentCounter;
+     using Quote = ContentQuote;
+-    using VisibleContentListItem = Variant<Text, Image, Counter, Quote>;
++    using TargetCounter = ContentTargetCounter;
++    using VisibleContentListItem = Variant<Text, Image, Counter, Quote, TargetCounter>;
+     using VisibleContentList = SpaceSeparatedFixedVector<VisibleContentListItem>;
+ 
+     // FIXME: This struct could be optimized down to a pointer when unused by using TrailingArray.

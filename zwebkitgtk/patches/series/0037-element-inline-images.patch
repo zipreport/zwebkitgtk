@@ -1,0 +1,122 @@
+diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
+index cfb0a5f7..dfc5c0fd 100644
+--- a/Source/WebCore/page/PrintContext.cpp
++++ b/Source/WebCore/page/PrintContext.cpp
+@@ -47,6 +47,7 @@
+ #include "PageRuleCollector.h"
+ #include "PseudoElementIdentifier.h"
+ #include "RenderElement.h"
++#include "RenderImage.h"
+ #include "RenderObject.h"
+ #include "StyleProperties.h"
+ #include "StyleRule.h"
+@@ -805,12 +806,27 @@ static void collectRunningTextRuns(Node& node, const Style::ComputedStyle& style
+     }
+     for (auto* child = node.firstChild(); child; child = child->nextSibling()) {
+         const Style::ComputedStyle* childStyle = &style;
++        bool handledImage = false;
+         if (auto* element = dynamicDowncast<Element>(*child)) {
+             if (auto* renderStyle = element->renderStyle())
+                 childStyle = renderStyle;
++            if (auto* renderImage = dynamicDowncast<RenderImage>(element->renderer())) {
++                if (auto* cachedImage = renderImage->cachedImage()) {
++                    if (auto* image = cachedImage->image()) {
++                        auto rect = renderImage->replacedContentRect();
++                        PrintContext::RunningTextRun run;
++                        run.image = image;
++                        run.imageWidth = rect.width();
++                        run.imageHeight = rect.height();
++                        runs.append(WTF::move(run));
++                        handledImage = true;
++                    }
++                }
++            }
+         }
+         auto before = runs.size();
+-        collectRunningTextRuns(*child, *childStyle, runs);
++        if (!handledImage)
++            collectRunningTextRuns(*child, *childStyle, runs);
+         if (runs.size() > before && child->isElementNode()) {
+             PrintContext::RunningTextRun space;
+             space.text = " "_s;
+diff --git a/Source/WebCore/page/PrintContext.h b/Source/WebCore/page/PrintContext.h
+index f4760a2c..171f59f8 100644
+--- a/Source/WebCore/page/PrintContext.h
++++ b/Source/WebCore/page/PrintContext.h
+@@ -21,6 +21,7 @@
+ #pragma once
+ 
+ #include <WebCore/BoxExtents.h>
++#include <WebCore/Image.h>
+ #include <WebCore/WritingMode.h>
+ #include <WebCore/Color.h>
+ #include <WebCore/FrameDestructionObserver.h>
+@@ -83,6 +84,9 @@ public:
+     // A styled text segment of a running element (`content: element()`).
+     struct RunningTextRun {
+         String text;
++        RefPtr<Image> image;   // inline image in a running element
++        float imageWidth { 0 };
++        float imageHeight { 0 };
+         float fontSize { 0 };
+         float fontWeight { 0 };
+         String family;
+diff --git a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+index ae03e783..b2dbdbf4 100644
+--- a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
++++ b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+@@ -699,6 +699,8 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+                     // keeping each segment's font and colour.
+                     struct Segment {
+                         String text;
++                        RefPtr<Image> image;
++                        float imageHeight { 0 };
+                         unsigned fontIndex { 0 };
+                         Color color;
+                         float x { 0 };
+@@ -729,6 +731,24 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+                                 wordStart = i + 1;
+                             }
+                         }
++                        if (run.image) {
++                            float scale = static_cast<float>(m_xDPI) / 96.0f;
++                            float imageWidth = std::max(1.0f, run.imageWidth * scale);
++                            float imageHeight = std::max(1.0f, run.imageHeight * scale);
++                            float spaceWidth = lineHasContent ? static_cast<float>(runSizes[fi]) * 0.25f : 0;
++                            if (lineHasContent && maxLength > 0 && currentLine.width + spaceWidth + imageWidth > maxLength) {
++                                lines.append(WTF::move(currentLine));
++                                currentLine = Line { };
++                                lineHasContent = false;
++                                spaceWidth = 0;
++                            }
++                            float x = currentLine.width + spaceWidth;
++                            currentLine.segments.append(Segment { String { }, run.image, imageHeight, fi, Color { }, x, imageWidth });
++                            currentLine.width = x + imageWidth;
++                            currentLine.maxFontSize = std::max(currentLine.maxFontSize, std::max(imageHeight, runSizes[fi]));
++                            lineHasContent = true;
++                            continue;
++                        }
+                         for (auto& word : words) {
+                             float wordWidth = runFonts[fi].width(TextRun(word));
+                             float spaceWidth = lineHasContent ? runFonts[fi].width(TextRun(String { " "_s })) : 0;
+@@ -739,7 +759,7 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+                                 spaceWidth = 0;
+                             }
+                             float x = currentLine.width + spaceWidth;
+-                            currentLine.segments.append(Segment { word, fi, run.color, x, wordWidth });
++                            currentLine.segments.append(Segment { word, nullptr, 0, fi, run.color, x, wordWidth });
+                             currentLine.width = x + wordWidth;
+                             currentLine.maxFontSize = std::max(currentLine.maxFontSize, runSizes[fi]);
+                             lineHasContent = true;
+@@ -766,6 +786,11 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+                         float originX = anchor == Anchor::Center ? -line.width / 2.0f
+                             : (anchor == Anchor::Right ? -line.width : 0.0f);
+                         for (auto& segment : line.segments) {
++                            if (segment.image) {
++                                graphicsContext.drawImage(*segment.image,
++                                    FloatRect(originX + segment.x, yCursor - segment.imageHeight, segment.width, segment.imageHeight));
++                                continue;
++                            }
+                             graphicsContext.setFillColor(segment.color.isValid() ? segment.color : Color::black);
+                             runFonts[segment.fontIndex].drawText(graphicsContext, TextRun(segment.text),
+                                 FloatPoint(originX + segment.x, yCursor));

@@ -1,0 +1,99 @@
+diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
+index 96519dc2..1bb297a8 100644
+--- a/Source/WebCore/page/PrintContext.cpp
++++ b/Source/WebCore/page/PrintContext.cpp
+@@ -1194,6 +1194,7 @@ static void collectRunningTextRuns(Node& node, const Style::ComputedStyle& style
+             return;
+         PrintContext::RunningTextRun run;
+         run.text = value;
++        run.rtl = style.writingMode().isInlineFlipped();
+         run.fontSize = style.fontCascade().size();
+         run.fontWeight = static_cast<float>(style.fontDescription().weight());
+         run.family = style.fontDescription().firstFamily().name;
+@@ -1213,6 +1214,7 @@ static void collectRunningTextRuns(Node& node, const Style::ComputedStyle& style
+             if (element->hasTagName(HTMLNames::brTag)) {
+                 PrintContext::RunningTextRun lineBreak;
+                 lineBreak.lineBreak = true;
++                lineBreak.rtl = childStyle->writingMode().isInlineFlipped();
+                 lineBreak.fontSize = childStyle->fontCascade().size();
+                 lineBreak.fontWeight = static_cast<float>(childStyle->fontDescription().weight());
+                 lineBreak.family = childStyle->fontDescription().firstFamily().name;
+@@ -1721,6 +1723,7 @@ void PrintContext::collectFootnoteData(float contentWidth)
+                 // edge of the note box; in RTL that is the box's right edge.
+                 footnote.callWidth = rect.width();
+                 footnote.callRtl = writingMode.isHorizontal() && writingMode.isInlineFlipped();
++                footnote.rtl = writingMode.isHorizontal() && writingMode.isInlineFlipped();
+                 footnote.policy = style.footnotePolicy();
+ 
+                 // Plan 013 P2b: author left/right insets are supported (they
+diff --git a/Source/WebCore/page/PrintContext.h b/Source/WebCore/page/PrintContext.h
+index 742a15f2..466a9d43 100644
+--- a/Source/WebCore/page/PrintContext.h
++++ b/Source/WebCore/page/PrintContext.h
+@@ -92,6 +92,7 @@ public:
+         float imageHeight { 0 };
+         bool positioned { false }; // x/y are relative to the element's border box
+         bool lineBreak { false };
++        bool rtl { false }; // this run's text is right-to-left
+         float x { 0 };
+         float y { 0 };
+         float width { 0 };
+@@ -204,6 +205,9 @@ public:
+         // the call's line with the note; `Block` is parsed but treated as Auto
+         // until the flow rework lands (documented in plans/013).
+         FootnotePolicy policy { FootnotePolicy::Auto };
++        // Plan 013: the note body's inline direction (pure-RTL notes are laid
++        // out right-to-left; mixed direction needs bidi levels).
++        bool rtl { false };
+         // The note element, so a dropped note can hide its generated call.
+         RefPtr<Element> element;
+         // Set when truncation leaves no line: the note is dropped from both the
+diff --git a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+index 34b7bf5a..305669d2 100644
+--- a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
++++ b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+@@ -1248,8 +1248,18 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+                             // note keeps inline bold/italic/colour. Widths come
+                             // from the same wrap, never re-measured here.
+                             // P2b: author left inset offsets the line start.
+-                            float x = contentLeft + fn.insetLeft * layoutToDevice;
++                            // Plan 013 RTL: a right-to-left note starts at the
++                            // note area's inline-end edge and places each run
++                            // leftwards, so the first logical word is rightmost.
++                            // Mixed-direction notes keep logical order (gap).
++                            bool noteRtl = fn.rtl;
++                            float x = noteRtl
++                                ? contentRight - fn.insetRight * layoutToDevice
++                                : contentLeft + fn.insetLeft * layoutToDevice;
+                             for (auto& run : line) {
++                                float advance = run.width * layoutToDevice * footnoteScale;
++                                if (noteRtl)
++                                    x -= advance;
+                                 if (run.image) {
+                                     // Plan 013 P2c: the wrap sized the image to
+                                     // the line box; draw it on the baseline.
+@@ -1257,7 +1267,8 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+                                     float imageH = run.imageHeight * layoutToDevice * footnoteScale;
+                                     graphicsContext.drawImage(*run.image,
+                                         FloatRect(x, lineTop + ascent - imageH, imageW, imageH));
+-                                    x += run.width * layoutToDevice * footnoteScale;
++                                    if (!noteRtl)
++                                        x += advance;
+                                     continue;
+                                 }
+                                 float runSize = (run.fontSize > 0 ? run.fontSize : cssSize / footnoteScale)
+@@ -1266,8 +1277,12 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+                                     run.family.isEmpty() ? fn.marker.fontFamily : run.family,
+                                     run.fontWeight, run.fontStyle);
+                                 graphicsContext.setFillColor(run.color.isValid() ? run.color : Color::black);
+-                                runFont.drawText(graphicsContext, TextRun(run.text), FloatPoint(x, lineTop + ascent));
+-                                x += run.width * layoutToDevice * footnoteScale;
++                                runFont.drawText(graphicsContext,
++                                    TextRun(run.text, 0, 0, ExpansionBehavior::defaultBehavior(),
++                                        run.rtl ? TextDirection::RTL : TextDirection::LTR),
++                                    FloatPoint(x, lineTop + ascent));
++                                if (!noteRtl)
++                                    x += advance;
+                             }
+                             lineTop += lineAdvance;
+                         }

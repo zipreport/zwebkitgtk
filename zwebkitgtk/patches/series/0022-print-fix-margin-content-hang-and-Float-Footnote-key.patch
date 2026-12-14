@@ -1,0 +1,35 @@
+diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
+index 3ce75d9c..8e1938c3 100644
+--- a/Source/WebCore/page/PrintContext.cpp
++++ b/Source/WebCore/page/PrintContext.cpp
+@@ -439,12 +439,15 @@ static String marginContentText(const StyleRuleMargin& margin, int pageIndex, si
+             auto args = value.substring(i + 1, close - (i + 1));
+             if (ident == "counter"_s)
+                 out.append(args == "pages"_s ? String::number(totalPages) : String::number(pageIndex + 1));
+-            else if (ident == "string"_s)
++            else if (ident == "string"_s || ident == "element"_s)
+                 appendResolvedString(out, args, firstValues, startValues, lastValues);
+             i = close + 1;
+             continue;
+         }
+-        // A bare keyword (open-quote, …) contributes no text.
++        // A bare keyword (open-quote, …) contributes no text; an unmatched
++        // character (e.g. the `/` separating alt text) must still advance.
++        if (i == identStart)
++            ++i;
+     }
+     return out.toString();
+ }
+diff --git a/Source/WebCore/style/values/primitives/StyleKeyword+Mappings.h b/Source/WebCore/style/values/primitives/StyleKeyword+Mappings.h
+index c4f56263..9ee12cb7 100644
+--- a/Source/WebCore/style/values/primitives/StyleKeyword+Mappings.h
++++ b/Source/WebCore/style/values/primitives/StyleKeyword+Mappings.h
+@@ -741,7 +741,7 @@ template<> constexpr FlexWrap fromCSSValueID(CSSValueID valueID)
+ }
+ 
+ #define TYPE Float
+-#define FOR_EACH(CASE) CASE(None) CASE(Left) CASE(Right) CASE(InlineStart) CASE(InlineEnd)
++#define FOR_EACH(CASE) CASE(None) CASE(Left) CASE(Right) CASE(InlineStart) CASE(InlineEnd) CASE(Footnote)
+ DEFINE_TO_FROM_CSS_VALUE_ID_FUNCTIONS
+ #undef TYPE
+ #undef FOR_EACH

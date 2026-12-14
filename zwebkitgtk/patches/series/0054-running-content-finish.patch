@@ -1,0 +1,148 @@
+diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
+index c92f1bd8..dc478bf0 100644
+--- a/Source/WebCore/page/PrintContext.cpp
++++ b/Source/WebCore/page/PrintContext.cpp
+@@ -61,8 +61,10 @@
+ #include "RenderObject.h"
+ #include "RenderReplaced.h"
+ #include "RenderText.h"
++#include "RuleSet.h"
+ #include "StyleProperties.h"
+ #include "StyleRule.h"
++#include "StyleScopeRuleSets.h"
+ #include "TextRun.h"
+ #include <cstdio>
+ #include <cstdlib>
+@@ -421,6 +423,8 @@ static bool runningElementNeedsSubtreeLayout(RenderBox& root)
+     return hasNestedBlock(root);
+ }
+ 
++static void addRunningWidthCandidates(Document&, float pageWidth, float pageHeight, Vector<float>& widths);
++
+ void PrintContext::restoreRunningElementStyles()
+ {
+     for (auto& entry : m_runningElementStyles) {
+@@ -480,6 +484,12 @@ void PrintContext::begin(float width, float height)
+     // narrower author content keeps its width. Styles are restored in end().
+     restoreRunningElementStyles();
+     if (m_runningElementWidth > 0) {
++        if (auto* document = frame->document()) {
++            // Plan 012: include per-rule width/min/max candidates so a margin
++            // rule's width override gets its own capture.
++            addRunningWidthCandidates(*document, width * (96.0f / 72.0f),
++                height * (96.0f / 72.0f), m_runningElementWidths);
++        }
+         if (auto* document = frame->document()) {
+             Vector<std::pair<RefPtr<Element>, String>> cloneSources;
+             std::function<void(Element&)> constrain = [&](Element& element) {
+@@ -533,7 +543,8 @@ void PrintContext::begin(float width, float height)
+                     RefPtr<Element> clone = dynamicDowncast<Element>(cloneNode.get());
+                     if (!clone)
+                         continue;
+-                    clone->removeAttribute(HTMLNames::idAttr);
++                    // Keep the id so id-scoped styles apply to the clone; the
++                    // duplicate is print-only and not queried by id.
+                     String original = clone->getAttribute(HTMLNames::styleAttr);
+                     StringBuilder style;
+                     style.append(original);
+@@ -969,6 +980,52 @@ static Vector<std::pair<CSSPropertyID, String>> expandFontShorthand(const String
+ 
+ } // namespace
+ 
++// Plan 012: include width/min/max overrides declared on margin rules that use
++// `content: element(name)` as per-box layout candidates.
++static void addRunningWidthCandidates(Document& document, float pageWidth, float pageHeight, Vector<float>& widths)
++{
++    float rootFontSize = 16.0f;
++    if (auto* documentElement = document.documentElement()) {
++        if (auto* style = documentElement->renderStyle())
++            rootFontSize = style->fontCascade().size();
++    }
++    auto add = [&](float value) {
++        if (value <= 0)
++            return;
++        for (float existing : widths) {
++            if (std::abs(existing - value) < 0.5f)
++                return;
++        }
++        widths.append(value);
++    };
++    auto scan = [&](Style::RuleSet* rules) {
++        if (!rules)
++            return;
++        for (auto& pageRule : rules->pageRules()) {
++            for (auto& child : pageRule->childRules()) {
++                auto* margin = dynamicDowncast<StyleRuleMargin>(child.ptr());
++                if (!margin)
++                    continue;
++                String content = margin->properties().getPropertyValue(CSSPropertyContent);
++                if (!content.contains("element("_s))
++                    continue;
++                auto addLength = [&](CSSPropertyID property, float base) {
++                    if (auto value = marginLengthValue(margin->properties().getPropertyValue(property),
++                            12.0f, rootFontSize, pageWidth, pageHeight, base))
++                        add(*value);
++                };
++                addLength(CSSPropertyWidth, pageWidth);
++                addLength(CSSPropertyMinWidth, pageWidth);
++                addLength(CSSPropertyMaxWidth, pageWidth);
++            }
++        }
++    };
++    const auto& ruleSets = document.styleScope().resolver().ruleSets();
++    scan(&ruleSets.authorStyle());
++    scan(ruleSets.userStyle());
++}
++
++
+ const HashMap<String, unsigned>& PrintContext::targetPages() const
+ {
+     if (!m_targetPagesComputed)
+diff --git a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+index e4cd77e7..c865031d 100644
+--- a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
++++ b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+@@ -684,17 +684,16 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+                         targetWidth = box.maxWidth;
+                     if (box.minWidth > 0 && targetWidth < box.minWidth)
+                         targetWidth = box.minWidth;
+-                    const PrintContext::RunningLayout* below = nullptr;
+-                    const PrintContext::RunningLayout* above = nullptr;
++                    const PrintContext::RunningLayout* chosen = nullptr;
++                    float bestDistance = std::numeric_limits<float>::max();
+                     for (auto& layout : box.layouts) {
+-                        if (layout.width <= targetWidth + 0.5f
+-                            && (!below || layout.width > below->width))
+-                            below = &layout;
+-                        if (layout.width >= targetWidth - 0.5f
+-                            && (!above || layout.width < above->width))
+-                            above = &layout;
++                        float distance = std::abs(layout.width - targetWidth);
++                        if (distance < bestDistance
++                            || (distance == bestDistance && layout.width <= targetWidth)) {
++                            chosen = &layout;
++                            bestDistance = distance;
++                        }
+                     }
+-                    const PrintContext::RunningLayout* chosen = below ? below : above;
+                     if (!chosen)
+                         chosen = &box.layouts.last();
+                     if (chosen) {
+@@ -718,7 +717,7 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+                         usedW = box.minWidth * cssToDeviceX;
+                     // Place the (sized) box using the box type's alignment, then
+                     // let text-align position the text within it.
+-                    if (usedW > 0 && usedW < (right - left)) {
++                    if (usedW > 0) {
+                         if (fallback == Anchor::Right)
+                             left = right - usedW;
+                         else if (fallback == Anchor::Center) {
+@@ -727,6 +726,8 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+                             right = center + usedW / 2.0f;
+                         } else
+                             right = left + usedW;
++                        // The declared width is also the wrap length.
++                        maxLength = usedW;
+                     }
+                 }
+                 float x = anchor == Anchor::Left ? left : (anchor == Anchor::Right ? right : (left + right) / 2.0f);

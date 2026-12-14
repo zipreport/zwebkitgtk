@@ -1,0 +1,377 @@
+diff --git a/Source/WebCore/Headers.cmake b/Source/WebCore/Headers.cmake
+index 3b714c42..26f6bb8b 100644
+--- a/Source/WebCore/Headers.cmake
++++ b/Source/WebCore/Headers.cmake
+@@ -3273,6 +3273,7 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
+ 
+     style/values/content/StyleContent.h
+     style/values/content/StyleNamedStrings.h
++    style/values/content/StylePageName.h
+     style/values/content/StyleQuotes.h
+ 
+     style/values/counter-styles/StyleCounterStyle.h
+diff --git a/Source/WebCore/Sources.txt b/Source/WebCore/Sources.txt
+index 24b56fa7..d141a0fc 100644
+--- a/Source/WebCore/Sources.txt
++++ b/Source/WebCore/Sources.txt
+@@ -5397,3 +5397,4 @@ JSXRWebGLBinding.cpp
+ JSXRWebGLLayerInit.cpp
+ JSXRWebGLSubImage.cpp
+ JSXSLTProcessor.cpp
++style/values/content/StylePageName.cpp
+diff --git a/Source/WebCore/css/CSSProperties.json b/Source/WebCore/css/CSSProperties.json
+index b4a68027..f7546865 100644
+--- a/Source/WebCore/css/CSSProperties.json
++++ b/Source/WebCore/css/CSSProperties.json
+@@ -7826,17 +7826,21 @@
+             }
+         },
+         "page": {
+-            "animation-type": "not animatable (needs triage)",
+-            "animation-type-comment": "Current spec animation type is 'discrete'",
+-            "initial": "0",
++            "animation-type": "discrete",
++            "initial": "auto",
+             "values": [
+                 "auto"
+             ],
+             "codegen-properties": {
+-                "skip-style-builder": true,
+-                "skip-style-extractor": true,
+-                "skip-computed-style": true,
+-                "parser-grammar": "auto | <custom-ident>"
++                "computed-style-storage-path": [
++                    "m_nonInheritedData",
++                    "rareData"
++                ],
++                "computed-style-storage-kind": "reference",
++                "computed-style-type": "Style::PageName",
++                "parser-function": "consumePageName",
++                "parser-grammar-unused": "auto | <custom-ident>",
++                "parser-grammar-unused-reason": "Custom parser mapping a page name to a value."
+             },
+             "specification": {
+                 "category": "css-page",
+diff --git a/Source/WebCore/css/parser/CSSPropertyParserConsumer+Content.cpp b/Source/WebCore/css/parser/CSSPropertyParserConsumer+Content.cpp
+index d5b24cda..6dbc5d5c 100644
+--- a/Source/WebCore/css/parser/CSSPropertyParserConsumer+Content.cpp
++++ b/Source/WebCore/css/parser/CSSPropertyParserConsumer+Content.cpp
+@@ -25,6 +25,8 @@
+ 
+ #include "config.h"
+ #include "CSSPropertyParserConsumer+Content.h"
++#include "CSSString.h"
++#include "CSSStringValue.h"
+ 
+ #include "CSSContentValue.h"
+ #include "CSSParserContext.h"
+@@ -237,6 +239,18 @@ RefPtr<CSSValue> consumeStringSet(CSSParserTokenRange& range, CSS::PropertyParse
+     return CSSValueList::createCommaSeparated(WTF::move(groups));
+ }
+ 
++RefPtr<CSSValue> consumePageName(CSSParserTokenRange& range, CSS::PropertyParserState&)
++{
++    // <'page'> = auto | <custom-ident>; store the name (auto becomes the keyword).
++    if (range.peek().id() == CSSValueAuto) {
++        consumeIdent(range);
++        return CSSKeywordValue::create(CSSValueAuto);
++    }
++    if (range.peek().type() != IdentToken)
++        return nullptr;
++    return CSSStringValue::create(CSS::String { range.consumeIncludingWhitespace().value().toString() });
++}
++
+ static std::optional<CSS::Content> consumeUnresolvedContent(CSSParserTokenRange& range, CSS::PropertyParserState& state)
+ {
+     // Standard says this should be:
+diff --git a/Source/WebCore/css/parser/CSSPropertyParserConsumer+Content.h b/Source/WebCore/css/parser/CSSPropertyParserConsumer+Content.h
+index c4dd6c43..d06ab59e 100644
+--- a/Source/WebCore/css/parser/CSSPropertyParserConsumer+Content.h
++++ b/Source/WebCore/css/parser/CSSPropertyParserConsumer+Content.h
+@@ -47,6 +47,7 @@ RefPtr<CSSValue> consumeQuotes(CSSParserTokenRange&, CSS::PropertyParserState&);
+ RefPtr<CSSValue> consumeContent(CSSParserTokenRange&, CSS::PropertyParserState&);
+ 
+ RefPtr<CSSValue> consumeStringSet(CSSParserTokenRange&, CSS::PropertyParserState&);
++RefPtr<CSSValue> consumePageName(CSSParserTokenRange&, CSS::PropertyParserState&);
+ 
+ } // namespace CSSPropertyParserHelpers
+ } // namespace WebCore
+diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
+index 826a402b..e202d1ce 100644
+--- a/Source/WebCore/page/PrintContext.cpp
++++ b/Source/WebCore/page/PrintContext.cpp
+@@ -513,6 +513,7 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex,
+     if (!m_pageBlankComputed) {
+         m_pageBlankComputed = true;
+         m_pageBlank.resize(pageCount());
++        m_pageNames.resize(pageCount());
+         for (size_t i = 0; i < m_pageBlank.size(); ++i)
+             m_pageBlank[i] = true;
+         if (auto* renderView = document->renderView()) {
+@@ -523,11 +524,17 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex,
+                     if (element && element != documentElement.get() && element->localName() != AtomString("body"_s) && element->localName() != AtomString("html"_s)) {
+                         auto rect = renderElement->absoluteBoundingBoxRect();
+                         if (!rect.isEmpty()) {
++                            auto pageProperty = renderElement->style().page();
++                            bool hasName = !pageProperty.isAuto();
++                            String name = hasName ? String(pageProperty.name()) : String { };
+                             for (size_t p = 0; p < pageCount(); ++p) {
+                                 int top = pageRects()[p].y();
+                                 int bottom = (p + 1 < pageCount()) ? pageRects()[p + 1].y() : std::numeric_limits<int>::max();
+-                                if (rect.y() < bottom && rect.maxY() > top)
++                                if (rect.y() < bottom && rect.maxY() > top) {
+                                     m_pageBlank[p] = false;
++                                    if (hasName && m_pageNames[p].isEmpty())
++                                        m_pageNames[p] = name;
++                                }
+                             }
+                         }
+                     }
+@@ -541,7 +548,7 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex,
+     bool isBlankPage = pageIndex >= 0 && pageIndex < static_cast<int>(m_pageBlank.size()) && m_pageBlank[pageIndex];
+ 
+     Style::PageRuleCollector collector(document->styleScope().resolver().ruleSets(), documentElement->renderStyle()->writingMode());
+-    collector.matchAllPageRules(pageIndex, isBlankPage);
++    collector.matchAllPageRules(pageIndex, isBlankPage, m_pageNames[pageIndex]);
+ 
+     // Cascade margin boxes per name: matched page rules are ordered UA -> user
+     // -> author and by ascending specificity (PageRuleCollector::matchPageRules),
+diff --git a/Source/WebCore/page/PrintContext.h b/Source/WebCore/page/PrintContext.h
+index fa3bc3ad..b1fd2a4a 100644
+--- a/Source/WebCore/page/PrintContext.h
++++ b/Source/WebCore/page/PrintContext.h
+@@ -139,6 +139,7 @@ private:
+     // WebPrint: per-page blankness (for `@page :blank`), computed once.
+     mutable bool m_pageBlankComputed { false };
+     mutable Vector<bool> m_pageBlank;
++    mutable Vector<String> m_pageNames;
+ };
+ 
+ } // namespace WebCore
+diff --git a/Source/WebCore/style/PageRuleCollector.cpp b/Source/WebCore/style/PageRuleCollector.cpp
+index 8601884d..c8a2347e 100644
+--- a/Source/WebCore/style/PageRuleCollector.cpp
++++ b/Source/WebCore/style/PageRuleCollector.cpp
+@@ -61,11 +61,11 @@ WTF::String PageRuleCollector::pageName(int /* pageIndex */) const
+     return emptyString();
+ }
+ 
+-void PageRuleCollector::matchAllPageRules(int pageIndex, bool isBlankPage)
++void PageRuleCollector::matchAllPageRules(int pageIndex, bool isBlankPage, const WTF::String& pageNameOverride)
+ {
+     auto isLeft = isLeftPage(pageIndex);
+     auto isFirst = isFirstPage(pageIndex);
+-    auto page = pageName(pageIndex);
++    auto page = pageNameOverride.isNull() ? pageName(pageIndex) : pageNameOverride;
+ 
+     matchPageRules(protect(UserAgentStyle::defaultPrintStyle), isLeft, isFirst, page, isBlankPage, pageIndex);
+     matchPageRules(protect(m_ruleSets.userStyle()), isLeft, isFirst, page, isBlankPage, pageIndex);
+diff --git a/Source/WebCore/style/PageRuleCollector.h b/Source/WebCore/style/PageRuleCollector.h
+index e0b187e4..230335dd 100644
+--- a/Source/WebCore/style/PageRuleCollector.h
++++ b/Source/WebCore/style/PageRuleCollector.h
+@@ -39,7 +39,7 @@ public:
+         , m_result(MatchResult::create())
+     { }
+ 
+-    void matchAllPageRules(int pageIndex, bool isBlankPage = false);
++    void matchAllPageRules(int pageIndex, bool isBlankPage = false, const WTF::String& pageNameOverride = nullString());
+     const MatchResult& matchResult() const LIFETIME_BOUND { return m_result; }
+ 
+     const Vector<Ref<StyleRulePage>>& matchedPageRules() const { return m_matchedPageRules; }
+diff --git a/Source/WebCore/style/computed/StyleComputedStyleBase.h b/Source/WebCore/style/computed/StyleComputedStyleBase.h
+index ebbb9e23..a640a07f 100644
+--- a/Source/WebCore/style/computed/StyleComputedStyleBase.h
++++ b/Source/WebCore/style/computed/StyleComputedStyleBase.h
+@@ -303,6 +303,7 @@ struct MaximumSize;
+ struct MinimumSize;
+ struct NameScope;
+ struct NamedStrings;
++struct PageName;
+ struct OffsetAnchor;
+ struct OffsetDistance;
+ struct OffsetPath;
+diff --git a/Source/WebCore/style/computed/data/StyleNonInheritedRareData.cpp b/Source/WebCore/style/computed/data/StyleNonInheritedRareData.cpp
+index 82c9ba76..80d00a44 100644
+--- a/Source/WebCore/style/computed/data/StyleNonInheritedRareData.cpp
++++ b/Source/WebCore/style/computed/data/StyleNonInheritedRareData.cpp
+@@ -100,6 +100,7 @@ NonInheritedRareData::NonInheritedRareData()
+     , overflowClipMargin(ComputedStyle::initialOverflowClipMargin())
+     , blockStepSize(ComputedStyle::initialBlockStepSize())
+     , stringSet(ComputedStyle::initialStringSet())
++    , page(ComputedStyle::initialPage())
+     , blockStepAlign(static_cast<unsigned>(ComputedStyle::initialBlockStepAlign()))
+     , blockStepInsert(static_cast<unsigned>(ComputedStyle::initialBlockStepInsert()))
+     , blockStepRound(static_cast<unsigned>(ComputedStyle::initialBlockStepRound()))
+@@ -213,6 +214,7 @@ inline NonInheritedRareData::NonInheritedRareData(const NonInheritedRareData& o)
+     , overflowClipMargin(o.overflowClipMargin)
+     , blockStepSize(o.blockStepSize)
+     , stringSet(o.stringSet)
++    , page(o.page)
+     , blockStepAlign(o.blockStepAlign)
+     , blockStepInsert(o.blockStepInsert)
+     , blockStepRound(o.blockStepRound)
+@@ -331,6 +333,7 @@ bool NonInheritedRareData::operator==(const NonInheritedRareData& o) const
+         && overflowClipMargin == o.overflowClipMargin
+         && blockStepSize == o.blockStepSize
+         && stringSet == o.stringSet
++        && page == o.page
+         && blockStepAlign == o.blockStepAlign
+         && blockStepInsert == o.blockStepInsert
+         && blockStepRound == o.blockStepRound
+@@ -409,6 +412,7 @@ void NonInheritedRareData::dumpDifferences(TextStream& ts, const NonInheritedRar
+     LOG_IF_DIFFERENT(maxLines);
+ 
+     LOG_IF_DIFFERENT(stringSet);
++    LOG_IF_DIFFERENT(page);
+ 
+     LOG_IF_DIFFERENT(touchAction);
+ 
+diff --git a/Source/WebCore/style/computed/data/StyleNonInheritedRareData.h b/Source/WebCore/style/computed/data/StyleNonInheritedRareData.h
+index 829531d3..9f556664 100644
+--- a/Source/WebCore/style/computed/data/StyleNonInheritedRareData.h
++++ b/Source/WebCore/style/computed/data/StyleNonInheritedRareData.h
+@@ -45,6 +45,7 @@
+ #include <WebCore/StyleMaximumLines.h>
+ #include <WebCore/StyleNameScope.h>
+ #include <WebCore/StyleNamedStrings.h>
++#include <WebCore/StylePageName.h>
+ #include <WebCore/StyleOffsetAnchor.h>
+ #include <WebCore/StyleOffsetDistance.h>
+ #include <WebCore/StyleOffsetPath.h>
+@@ -215,6 +216,7 @@ public:
+ 
+     BlockStepSize blockStepSize;
+     NamedStrings stringSet;
++    PageName page;
+     PREFERRED_TYPE(BlockStepAlign) unsigned blockStepAlign : 2;
+     PREFERRED_TYPE(BlockStepInsert) unsigned blockStepInsert : 2;
+     PREFERRED_TYPE(BlockStepRound) unsigned blockStepRound : 2;
+diff --git a/Source/WebCore/style/values/content/StylePageName.cpp b/Source/WebCore/style/values/content/StylePageName.cpp
+new file mode 100644
+index 00000000..eede8dbd
+--- /dev/null
++++ b/Source/WebCore/style/values/content/StylePageName.cpp
+@@ -0,0 +1,57 @@
++/*
++ * Copyright (C) 2026 WebPrint contributors.
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Library General Public
++ * License as published by the Free Software Foundation; either
++ * version 2 of the License, or (at your option) any later version.
++ */
++
++#include "config.h"
++#include "StylePageName.h"
++
++#include "CSSCustomIdentValue.h"
++#include "CSSKeywordValue.h"
++#include "CSSStringValue.h"
++#include "CSSValueKeywords.h"
++#include "CSSValuePool.h"
++#include "StyleBuilderChecking.h"
++#include "StyleCustomIdent.h"
++#include "StyleString.h"
++#include "StyleValueTypes.h"
++
++namespace WebCore {
++namespace Style {
++
++auto CSSValueConversion<PageName>::operator()(BuilderState& state, const CSSValue& value) -> PageName
++{
++    if (RefPtr keywordValue = dynamicDowncast<CSSKeywordValue>(value)) {
++        if (keywordValue->valueID() == CSSValueAuto)
++            return CSS::Keyword::Auto { };
++        return PageName(AtomString { });
++    }
++    if (RefPtr stringValue = dynamicDowncast<CSSStringValue>(value))
++        return PageName(AtomString { toStyle(stringValue->string(), state).value });
++    if (RefPtr customIdentValue = dynamicDowncast<CSSCustomIdentValue>(value))
++        return PageName(AtomString { toStyle(customIdentValue->customIdent(), state).value });
++    return PageName(AtomString { });
++}
++
++Ref<CSSValue> CSSValueCreation<PageName>::operator()(CSSValuePool& pool, const ComputedStyle& style, const PageName& value)
++{
++    if (value.isAuto())
++        return CSSKeywordValue::create(CSSValueAuto);
++    return createCSSValue(pool, style, Style::String { value.name() });
++}
++
++void Serialize<PageName>::operator()(StringBuilder& builder, const CSS::SerializationContext&, const ComputedStyle&, const PageName& value)
++{
++    if (value.isAuto()) {
++        builder.append("auto"_s);
++        return;
++    }
++    builder.append(value.name());
++}
++
++} // namespace Style
++} // namespace WebCore
+diff --git a/Source/WebCore/style/values/content/StylePageName.h b/Source/WebCore/style/values/content/StylePageName.h
+new file mode 100644
+index 00000000..efa3d0eb
+--- /dev/null
++++ b/Source/WebCore/style/values/content/StylePageName.h
+@@ -0,0 +1,59 @@
++/*
++ * Copyright (C) 2026 WebPrint contributors.
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Library General Public
++ * License as published by the Free Software Foundation; either
++ * version 2 of the License, or (at your option) any later version.
++ */
++
++#pragma once
++
++#include <WebCore/StyleValueTypes.h>
++#include <variant>
++#include <wtf/text/AtomString.h>
++
++namespace WebCore {
++namespace Style {
++
++// <'page'> = auto | <custom-ident>
++// https://www.w3.org/TR/css-page-3/#propdef-page
++struct PageName {
++    PageName(CSS::Keyword::Auto)
++        : m_value { CSS::Keyword::Auto { } }
++    {
++    }
++
++    PageName(AtomString name)
++        : m_value { WTF::move(name) }
++    {
++    }
++
++    bool isAuto() const { return WTF::holdsAlternative<CSS::Keyword::Auto>(m_value); }
++
++    const AtomString& name() const { return std::get<AtomString>(m_value); }
++
++    template<typename... F> decltype(auto) switchOn(F&&... f) const
++    {
++        return WTF::switchOn(m_value, std::forward<F>(f)...);
++    }
++
++    bool operator==(const PageName&) const = default;
++
++private:
++    Variant<CSS::Keyword::Auto, AtomString> m_value;
++};
++
++// MARK: - Conversion
++
++template<> struct CSSValueConversion<PageName> { auto operator()(BuilderState&, const CSSValue&) -> PageName; };
++
++// MARK: - Serialization / creation
++
++template<> struct CSSValueCreation<PageName> { auto operator()(CSSValuePool&, const ComputedStyle&, const PageName&) -> Ref<CSSValue>; };
++template<> struct Serialize<PageName> { void operator()(StringBuilder&, const CSS::SerializationContext&, const ComputedStyle&, const PageName&); };
++
++} // namespace Style
++} // namespace WebCore
++
++DEFINE_VARIANT_LIKE_CONFORMANCE(WebCore::Style::PageName)

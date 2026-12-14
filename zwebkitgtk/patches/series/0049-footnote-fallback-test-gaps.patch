@@ -1,0 +1,220 @@
+diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
+index 0fccecd2..1f9d2f42 100644
+--- a/Source/WebCore/page/PrintContext.cpp
++++ b/Source/WebCore/page/PrintContext.cpp
+@@ -362,6 +362,7 @@ void PrintContext::computePageRectsWithPageSizeInternal(const FloatSize& pageSiz
+                 else
+                     m_pageRects = basePageRects;
+                 m_footnoteReflowFallback = true;
++                m_nonconverged = true;
+                 RELEASE_LOG(Printing, "WebPrint footnotes: pagination did not converge; using %zu bounded slices", m_pageRects.size());
+             } else {
+                 m_pageRects.clear();
+@@ -398,6 +399,8 @@ void PrintContext::begin(float width, float height)
+     m_pageInlineFlipped = false;
+     m_allFootnotesSupported = false;
+     m_footnoteReflowFallback = true;
++    m_nonconverged = false;
++    m_pointsPerLayoutUnit = 0;
+     if (!frame())
+         return;
+ 
+@@ -897,9 +900,43 @@ int PrintContext::measuredContentInkEnd(RenderView& view) const
+         if (is<RenderView>(object)) {
+             // The root itself spans the page; inspect its descendants only.
+         } else if (auto* renderElement = dynamicDowncast<RenderElement>(object)) {
+-            if (isFootnoteStyle(renderElement->style()))
++            if (isFootnoteStyle(renderElement->style())) {
++                // The note body is hidden/excluded from the document flow, but
++                // its call sits on a reference line. If the call is the only
++                // content on the final line, that line is still ink: include
++                // the reference line-height (not the note body, which is out of
++                // flow) so the call stays on its page.
++                auto rect = renderElement->absoluteBoundingBoxRect();
++                if (!rect.isEmpty())
++                    consider(static_cast<int>(ceilf(rect.y() + renderElement->style().computedLineHeight())));
++                else {
++                    // An out-of-flow note with no inline anchor (the call is
++                    // the only content on its line) has an empty box. Use the
++                    // containing block's last line so a call-only final line is
++                    // still ink and stays on its page.
++                    for (auto* ancestor = renderElement->parent(); ancestor; ancestor = ancestor->parent()) {
++                        auto* flow = dynamicDowncast<RenderBlockFlow>(ancestor);
++                        if (!flow)
++                            continue;
++                        if (auto* lineLayout = flow->inlineLayout()) {
++                            if (auto* content = lineLayout->inlineContent()) {
++                                const auto& lines = content->displayContent().lines;
++                                if (!lines.isEmpty()) {
++                                    auto origin = flow->localToAbsolute(FloatPoint(flow->contentBoxRect().x(), flow->contentBoxRect().y()));
++                                    consider(static_cast<int>(ceilf(origin.y() + lines.last().lineBoxBottom())));
++                                }
++                            }
++                        }
++                        break;
++                    }
++                }
+                 return;
++            }
+         }
++        // Hidden content (visibility:hidden) occupies a box but paints nothing;
++        // it must not extend the measured ink bound.
++        if (object.style().visibility() != Visibility::Visible)
++            return;
+ 
+         // Exact print-layout text positions: the inline display boxes carry
+         // line rects. Reuse the conversion used by the positioned-run walk in
+@@ -1290,6 +1327,11 @@ void PrintContext::computeFootnotes() const
+     // to or influenced by untrusted document input.
+     if (const char* dumpPath = getenv("WEBPRINT_FOOTNOTE_DUMP")) {
+         if (FILE* file = fopen(dumpPath, "w")) {
++            // Metadata records start with `meta <key> <value>`; read_dump()
++            // skips them when building the per-page records.
++            if (m_nonconverged)
++                fprintf(file, "meta nonconverged 1\n");
++            fprintf(file, "meta points_per_layout_unit %.4f\n", m_pointsPerLayoutUnit);
+             for (size_t pageIndex = 0; pageIndex < pageRects().size(); ++pageIndex) {
+                 unsigned page = pageIndex + 1;
+                 size_t lineCount = 0;
+diff --git a/Source/WebCore/page/PrintContext.h b/Source/WebCore/page/PrintContext.h
+index 2bea8fdf..5464bfb5 100644
+--- a/Source/WebCore/page/PrintContext.h
++++ b/Source/WebCore/page/PrintContext.h
+@@ -182,6 +182,15 @@ public:
+     // bottom-margin fallback. Captured while computing page rects.
+     bool footnoteReflowFallback() const { return m_footnoteReflowFallback; }
+ 
++    // WebPrint: true only when the call -> page solver exhausted its passes
++    // without a stable slice set. Distinct from footnoteReflowFallback(), which
++    // is also set for unsupported document shapes.
++    bool footnoteNonConverged() const { return m_nonconverged; }
++
++    // WebPrint: PDF points per layout unit, supplied by the painter from the
++    // selected paper/margins. Test-only dump metadata; 0 until set.
++    void setPointsPerLayoutUnit(float value) { m_pointsPerLayoutUnit = value; }
++
+     // WebPrint: element id -> 1-based page, the basis for target-counter
+     // (cross-references). Computed from the laid-out page rects.
+     WEBCORE_EXPORT const HashMap<String, unsigned>& targetPages() const;
+@@ -268,6 +277,8 @@ private:
+     bool m_pageInlineFlipped { false };
+     bool m_allFootnotesSupported { false };
+     bool m_footnoteReflowFallback { true };
++    bool m_nonconverged { false };
++    float m_pointsPerLayoutUnit { 0 };
+ };
+ 
+ } // namespace WebCore
+diff --git a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+index 2f66aa3a..421dca1e 100644
+--- a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
++++ b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+@@ -586,6 +586,16 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+         double marginBottomPx = gtk_page_setup_get_bottom_margin(m_pageSetup.get(), GTK_UNIT_INCH) * m_yDPI;
+         double paperWidthPx = gtk_page_setup_get_paper_width(m_pageSetup.get(), GTK_UNIT_INCH) * m_xDPI;
+         double paperHeightPx = gtk_page_setup_get_paper_height(m_pageSetup.get(), GTK_UNIT_INCH) * m_yDPI;
++        // Supply the painter's exact points-per-layout-unit so the test dump can
++        // check pitch in the same units the note was drawn in. Do it before
++        // footnotesForPage(), which emits the dump on its first call.
++        if (m_printContext->pageCount() > 0) {
++            const auto& layoutPageRect = m_printContext->pageRect(pageNumber);
++            if (layoutPageRect.width() > 0 && m_yDPI > 0) {
++                float layoutToDevice = static_cast<float>((paperWidthPx - marginLeftPx - marginRightPx) / layoutPageRect.width());
++                m_printContext->setPointsPerLayoutUnit(layoutToDevice * static_cast<float>(72.0 / m_yDPI));
++            }
++        }
+         // `counter(pages)` is the total number of pages in the document, not the
+         // size of the selected print range.
+         auto boxes = m_printContext->marginBoxesForPage(pageNumber, m_printContext->pageCount());
+@@ -1074,14 +1084,46 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+                         // the font and the line advance together so the note keeps
+                         // its line breaks. There is no minimum scale: a very long
+                         // unsupported-shape note may be tiny, but it stays on the
+-                        // page and all its words remain. A tiny scale would be
+-                        // unreadable; log it so the limitation is visible.
+-                        float available = std::max(lineH, footerTop - contentBottom);
+-                        if (totalHeight > available) {
++                        // page and its words remain for supported bottom margins
++                        // (>= 8.5 mm). Below that the first line is scaled into
++                        // the real band and the tail is truncated at footerTop.
++                        // A tiny scale would be unreadable; log it so the
++                        // limitation is visible.
++                        float marginBottomPt = static_cast<float>(marginBottomPx * 72.0 / m_yDPI);
++                        // Tolerate float rounding in the CSS mm -> device -> pt
++                        // round trip so an exact 8.5 mm margin counts as supported.
++                        bool supportedMargin = marginBottomPt + 0.01f >= 8.5f * 72.0f / 25.4f;
++                        float band = footerTop - contentBottom;
++                        if (!supportedMargin)
++                            RELEASE_LOG(Printing, "WebPrint footnote fallback: bottom margin %.1fpt is below the supported 8.5mm; the note tail will be truncated", marginBottomPt);
++                        // For a supported margin the note is scaled to the real
++                        // band. Flooring `available` at lineH here would leave a
++                        // single-line note unscaled, so the footerTop check below
++                        // would drop its only line at exactly 8.5 mm. The floor is
++                        // only needed below the supported margin, where the tail is
++                        // truncated; it must not drop the first line as well.
++                        float available = supportedMargin ? band : std::max(lineH, band);
++                        if (available > 0 && totalHeight > available) {
+                             footnoteScale = std::min(1.0f, available / totalHeight);
+                             RELEASE_LOG(Printing, "WebPrint footnote fallback: scaling note to %.2f (%.0f%% of the margin band)", footnoteScale, footnoteScale * 100.0f);
+                             startY = contentBottom;
+                         }
++                        if (!supportedMargin && band > 0) {
++                            // The floor above bounds the truncation point, but a
++                            // short note scaled only to lineH can still fail the
++                            // footerTop check and disappear entirely. Scale the
++                            // first line down to the real band so the note keeps
++                            // at least one line; later lines still truncate.
++                            float firstLine = 0;
++                            for (auto& fn : footnotes) {
++                                if (!fn.lines.isEmpty()) {
++                                    firstLine = fn.lineSpacing * layoutToDevice;
++                                    break;
++                                }
++                            }
++                            if (firstLine > 0)
++                                footnoteScale = std::min(footnoteScale, band / firstLine);
++                        }
+                     }
+                     graphicsContext.drawLine(FloatPoint(contentLeft, startY - 4.0f),
+                         FloatPoint(contentRight, startY - 4.0f));
+@@ -1092,6 +1134,7 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+                     else
+                         graphicsContext.clip(FloatRect(contentLeft, 0,
+                             contentRight - contentLeft, footerTop + 1.0f));
++                    bool loggedTruncation = false;
+                     for (auto& fn : footnotes) {
+                         if (fn.lines.isEmpty())
+                             continue;
+@@ -1100,13 +1143,28 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+                         FontCascade font = makeFont(cssSize * layoutToDevice * 96.0f / m_yDPI,
+                             fn.marker.fontFamily, fn.marker.fontWeight, fn.marker.fontStyle);
+                         float ascent = font.metricsOfPrimaryFont().ascent();
+-                        float y = startY + ascent;
++                        float lineAdvance = fn.lineSpacing * footnoteScale * layoutToDevice;
+                         graphicsContext.setFillColor(fn.marker.color.isValid() ? fn.marker.color : Color::black);
++                        float lineTop = startY;
++                        bool truncated = false;
+                         for (auto& line : fn.lines) {
+-                            font.drawText(graphicsContext, TextRun(line), FloatPoint(contentLeft, y));
+-                            y += fn.lineSpacing * footnoteScale * layoutToDevice;
++                            // pdftotext ignores clip paths, so a graphics clip
++                            // cannot hide a tail below footerTop. Drop the
++                            // trailing lines from the painted model instead.
++                            if (fallback && lineTop + lineAdvance > footerTop + 0.01f) {
++                                truncated = true;
++                                break;
++                            }
++                            font.drawText(graphicsContext, TextRun(line), FloatPoint(contentLeft, lineTop + ascent));
++                            lineTop += lineAdvance;
++                        }
++                        startY = lineTop;
++                        if (truncated && !loggedTruncation) {
++                            // Keep going: a later note with a smaller line
++                            // advance may still fit above footerTop.
++                            RELEASE_LOG(Printing, "WebPrint footnote fallback: truncated note tail at the footer (bottom margin below 8.5 mm)");
++                            loggedTruncation = true;
+                         }
+-                        startY += fn.lines.size() * fn.lineSpacing * footnoteScale * layoutToDevice;
+                     }
+                 } else {
+                     // Vertical writing: the footnote area is the block-end

@@ -1,0 +1,320 @@
+diff --git a/Source/WebCore/css/parser/CSSPropertyParserConsumer+Content.cpp b/Source/WebCore/css/parser/CSSPropertyParserConsumer+Content.cpp
+index 3fba4ceb..f9166974 100644
+--- a/Source/WebCore/css/parser/CSSPropertyParserConsumer+Content.cpp
++++ b/Source/WebCore/css/parser/CSSPropertyParserConsumer+Content.cpp
+@@ -277,11 +277,25 @@ static std::optional<CSS::Content> consumeUnresolvedContent(CSSParserTokenRange&
+         case CSSValueCounters:
+             return consumeUnresolvedContentCountersFunction(consumeFunction(range), state);
+         case CSSValueString: {
++            // string( <custom-ident> [ , first | start | last ]? )
+             auto args = consumeFunction(range);
+             auto token = args.consumeIncludingWhitespace();
+-            if (token.type() != IdentToken || !args.atEnd())
++            if (token.type() != IdentToken)
+                 return std::nullopt;
+-            return CSS::Content::Text { makeString("string("_s, token.value(), ")"_s) };
++            String name = token.value().toString();
++            String mode;
++            if (consumeCommaIncludingWhitespace(args)) {
++                auto modeToken = args.consumeIncludingWhitespace();
++                if (modeToken.type() != IdentToken || !args.atEnd())
++                    return std::nullopt;
++                mode = modeToken.value().toString().convertToASCIILowercase();
++                if (mode != "first"_s && mode != "start"_s && mode != "last"_s)
++                    return std::nullopt;
++            } else if (!args.atEnd())
++                return std::nullopt;
++            if (mode.isEmpty())
++                return CSS::Content::Text { makeString("string("_s, name, ")"_s) };
++            return CSS::Content::Text { makeString("string("_s, name, ","_s, mode, ")"_s) };
+         }
+         default:
+             break;
+diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
+index 905d15e4..f33bfcc3 100644
+--- a/Source/WebCore/page/PrintContext.cpp
++++ b/Source/WebCore/page/PrintContext.cpp
+@@ -291,7 +291,44 @@ void PrintContext::spoolPage(GraphicsContext& ctx, int pageNumber, float width)
+     ctx.restore();
+ }
+ 
+-static String marginContentText(const StyleRuleMargin& margin, int pageIndex, size_t totalPages, const HashMap<AtomString, String>& runningValues)
++static void appendResolvedString(StringBuilder& out, const String& rawArgs,
++    const HashMap<AtomString, String>& firstValues,
++    const HashMap<AtomString, String>& startValues,
++    const HashMap<AtomString, String>& lastValues)
++{
++    // args = `name` | `name, mode` | `name mode` | `name "mode"`
++    String args = rawArgs.trim(isASCIIWhitespace<UChar>);
++    unsigned i = 0;
++    unsigned n = args.length();
++    auto readToken = [&]() -> String {
++        while (i < n && (isASCIIWhitespace(args[i]) || args[i] == ','))
++            ++i;
++        bool quoted = i < n && (args[i] == '"' || args[i] == '\'');
++        UChar quote = quoted ? args[i] : 0;
++        if (quoted)
++            ++i;
++        unsigned start = i;
++        while (i < n && (quoted ? args[i] != quote : (args[i] != ',' && !isASCIIWhitespace(args[i]))))
++            ++i;
++        String token = args.substring(start, i - start);
++        if (quoted && i < n)
++            ++i;
++        return token;
++    };
++    String name = readToken();
++    String mode = readToken().convertToASCIILowercase();
++    if (mode == "start"_s)
++        out.append(startValues.get(AtomString { name }));
++    else if (mode == "last"_s)
++        out.append(lastValues.get(AtomString { name }));
++    else // default (and `first`)
++        out.append(firstValues.get(AtomString { name }));
++}
++
++static String marginContentText(const StyleRuleMargin& margin, int pageIndex, size_t totalPages,
++    const HashMap<AtomString, String>& firstValues,
++    const HashMap<AtomString, String>& startValues,
++    const HashMap<AtomString, String>& lastValues)
+ {
+     auto value = margin.properties().getPropertyValue(CSSPropertyContent);
+     if (value.isEmpty() || value == "none"_s || value == "normal"_s)
+@@ -323,18 +360,23 @@ static String marginContentText(const StyleRuleMargin& margin, int pageIndex, si
+                 ++i;
+             continue;
+         }
+-        unsigned start = i;
+-        while (i < length && !isASCIIWhitespace(value[i]) && value[i] != '"' && value[i] != '\'')
++        unsigned identStart = i;
++        while (i < length && (isASCIIAlphanumeric(value[i]) || value[i] == '-' || value[i] == '_'))
+             ++i;
+-        auto token = value.substring(start, i - start);
+-        if (token.startsWith("counter("_s) && token.endsWith(')')) {
+-            auto arg = token.substring(8, token.length() - 9);
+-            out.append(arg == "pages"_s ? String::number(totalPages) : String::number(pageIndex + 1));
+-        } else if (token.startsWith("string("_s) && token.endsWith(')')) {
+-            auto arg = token.substring(7, token.length() - 8);
+-            out.append(runningValues.get(AtomString { arg }));
++        auto ident = value.substring(identStart, i - identStart);
++        if (i < length && value[i] == '(') {
++            auto close = value.find(')', i);
++            if (close == notFound)
++                break;
++            auto args = value.substring(i + 1, close - (i + 1));
++            if (ident == "counter"_s)
++                out.append(args == "pages"_s ? String::number(totalPages) : String::number(pageIndex + 1));
++            else if (ident == "string"_s)
++                appendResolvedString(out, args, firstValues, startValues, lastValues);
++            i = close + 1;
++            continue;
+         }
+-        // Other functions/keywords (url(), attr(), normal) contribute no text.
++        // A bare keyword (open-quote, …) contributes no text.
+     }
+     return out.toString();
+ }
+@@ -425,16 +467,44 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex,
+         }
+     }
+ 
+-    // Resolve running named strings (`string-set` / `string(NAME)`) that apply
+-    // to this page: the last assignment before the page's end takes effect.
+-    HashMap<AtomString, String> runningValues;
++    // Resolve running named strings (`string()`/`string-set`) for this page.
++    // `first`/`last` are the first/last assignment on the page (falling back to
++    // the value carried in from earlier pages), and `start` is that carried
++    // value. `first` is the default per CSS GCPM.
++    HashMap<AtomString, String> firstValues;
++    HashMap<AtomString, String> startValues;
++    HashMap<AtomString, String> lastValues;
+     if (!m_runningStringEntries.isEmpty()) {
+-        int threshold = std::numeric_limits<int>::max();
+-        if (static_cast<size_t>(pageIndex + 1) < pageCount())
+-            threshold = pageRects()[pageIndex + 1].y();
+-        for (auto& [name, top, value] : m_runningStringEntries) {
+-            if (top < threshold)
+-                runningValues.set(name, value);
++        int pageStart = pageRects()[pageIndex].y();
++        int pageEnd = static_cast<size_t>(pageIndex + 1) < pageCount()
++            ? pageRects()[pageIndex + 1].y() : std::numeric_limits<int>::max();
++
++        HashMap<AtomString, Vector<std::pair<int, String>>> byName;
++        for (auto& [name, top, value] : m_runningStringEntries)
++            byName.ensure(name, [] { return Vector<std::pair<int, String>> { }; }).iterator->value.append({ top, value });
++
++        for (auto& [name, entries] : byName) {
++            String carried;
++            for (auto& [top, value] : entries) {
++                if (top >= pageStart)
++                    break;
++                carried = value;
++            }
++            String firstOnPage, lastOnPage;
++            bool anyOnPage = false;
++            for (auto& [top, value] : entries) {
++                if (top < pageStart)
++                    continue;
++                if (top >= pageEnd)
++                    break;
++                if (!anyOnPage)
++                    firstOnPage = value;
++                lastOnPage = value;
++                anyOnPage = true;
++            }
++            startValues.set(name, carried);
++            firstValues.set(name, anyOnPage ? firstOnPage : carried);
++            lastValues.set(name, anyOnPage ? lastOnPage : carried);
+         }
+     }
+ 
+@@ -452,9 +522,16 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex,
+                 auto name = margin->name();
+                 MarginBox box;
+                 box.name = name;
+-                box.text = marginContentText(*margin, pageIndex, totalPages, runningValues);
++                box.text = marginContentText(*margin, pageIndex, totalPages, firstValues, startValues, lastValues);
+                 box.fontSize = cssLengthToPx(margin->properties().getPropertyValue(CSSPropertyFontSize));
+                 box.color = cssColorValue(margin->properties().getPropertyValue(CSSPropertyColor));
++                box.fontFamily = margin->properties().getPropertyValue(CSSPropertyFontFamily);
++                box.fontStyle = margin->properties().getPropertyValue(CSSPropertyFontStyle);
++                auto fontWeightValue = margin->properties().getPropertyValue(CSSPropertyFontWeight);
++                if (fontWeightValue.startsWithIgnoringASCIICase("bold"_s))
++                    box.fontWeight = 700;
++                else if (!fontWeightValue.isEmpty())
++                    box.fontWeight = fontWeightValue.toFloat();
+                 if (auto it = boxIndexByName.find(name); it != boxIndexByName.end())
+                     boxes[it->value] = WTF::move(box);
+                 else {
+diff --git a/Source/WebCore/page/PrintContext.h b/Source/WebCore/page/PrintContext.h
+index e53bcd69..733e6532 100644
+--- a/Source/WebCore/page/PrintContext.h
++++ b/Source/WebCore/page/PrintContext.h
+@@ -86,6 +86,9 @@ public:
+         String text;
+         float fontSize; // CSS px; 0 = default
+         Color color;    // invalid = default
++        String fontFamily;
++        String fontStyle;    // "", normal, italic, oblique
++        float fontWeight { 0 }; // 0 = default
+     };
+     WEBCORE_EXPORT Vector<MarginBox> marginBoxesForPage(int pageIndex, size_t totalPages) const;
+ 
+diff --git a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+index e6ce328a..03152fc1 100644
+--- a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
++++ b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+@@ -35,6 +35,7 @@
+ #include <WebCore/DocumentLoader.h>
+ #include <WebCore/FontCascade.h>
+ #include <WebCore/FontSelector.h>
++#include <wtf/ASCIICType.h>
+ #include <WebCore/FrameDestructionObserverInlines.h>
+ #include <WebCore/FrameLoader.h>
+ #include <WebCore/GraphicsContextSkia.h>
+@@ -570,7 +571,9 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+             paperHeightPx *= inv;
+         }
+ 
+-        auto boxes = m_printContext->marginBoxesForPage(pageNumber, m_numberOfPagesToPrint);
++        // `counter(pages)` is the total number of pages in the document, not the
++        // size of the selected print range.
++        auto boxes = m_printContext->marginBoxesForPage(pageNumber, m_printContext->pageCount());
+         if (!boxes.isEmpty()) {
+             GraphicsContextStateSaver stateSaver(graphicsContext);
+             graphicsContext.translate(-static_cast<float>(marginLeftPx), -static_cast<float>(marginTopPx));
+@@ -584,62 +587,71 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+             const float topRightCornerX = paperWidthPx - marginRightPx * 0.5f;
+ 
+             enum class Anchor { Left, Center, Right };
+-            auto drawBox = [&](const String& text, float fontPx, const Color& color, float x, float y, Anchor anchor, float radians) {
+-                if (text.isEmpty())
++            auto drawBox = [&](const PrintContext::MarginBox& box, float x, float y, Anchor anchor, float radians) {
++                if (box.text.isEmpty())
+                     return;
+-                double fontSize = fontPx * m_yDPI / 96.0;
++                float fpx = box.fontSize > 0 ? box.fontSize : 12.0f; // CSS px (~9pt)
++                double fontSize = fpx * m_yDPI / 96.0;
++                // font-family: take the first family, strip quotes.
++                String family = box.fontFamily;
++                if (auto comma = family.find(','); comma != notFound)
++                    family = family.left(comma);
++                family = family.trim(isASCIIWhitespace<UChar>);
++                if (family.length() >= 2 && (family[0] == '"' || family[0] == '\'') && family[family.length() - 1] == family[0])
++                    family = family.substring(1, family.length() - 2);
+                 FontCascadeDescription description;
+-                description.setOneFamily("Helvetica"_s);
++                description.setOneFamily(family.isEmpty() ? AtomString("Helvetica"_s) : AtomString(family));
++                if (box.fontWeight > 0)
++                    description.setWeight(FontSelectionValue(box.fontWeight));
+                 description.setSpecifiedSize(fontSize);
+                 description.setComputedSize(fontSize);
+                 FontCascade font(WTF::move(description));
+                 font.update(nullptr);
+-                TextRun run(text);
++                TextRun run(box.text);
+                 float tw = font.width(run);
+                 float originX = anchor == Anchor::Center ? -tw / 2.0f : (anchor == Anchor::Right ? -tw : 0.0f);
+                 GraphicsContextStateSaver saver(graphicsContext);
+                 graphicsContext.translate(x, y);
+                 if (radians)
+                     graphicsContext.rotate(radians);
+-                graphicsContext.setFillColor(color.isValid() ? color : Color::black);
++                graphicsContext.setFillColor(box.color.isValid() ? box.color : Color::black);
+                 font.drawText(graphicsContext, run, FloatPoint(originX, static_cast<float>(fontSize) * 0.35f));
+             };
+ 
+             for (auto& box : boxes) {
+-                float fpx = box.fontSize > 0 ? box.fontSize : 12.0f; // CSS px (12px ~= 9pt)
+                 const auto& name = box.name;
+                 if (name == "top-left"_s)
+-                    drawBox(box.text, fpx, box.color, marginLeftPx, midTop, Anchor::Left, 0);
++                    drawBox(box, marginLeftPx, midTop, Anchor::Left, 0);
+                 else if (name == "top-center"_s)
+-                    drawBox(box.text, fpx, box.color, paperWidthPx / 2.0f, midTop, Anchor::Center, 0);
++                    drawBox(box, paperWidthPx / 2.0f, midTop, Anchor::Center, 0);
+                 else if (name == "top-right"_s)
+-                    drawBox(box.text, fpx, box.color, paperWidthPx - marginRightPx, midTop, Anchor::Right, 0);
++                    drawBox(box, paperWidthPx - marginRightPx, midTop, Anchor::Right, 0);
+                 else if (name == "bottom-left"_s)
+-                    drawBox(box.text, fpx, box.color, marginLeftPx, midBottom, Anchor::Left, 0);
++                    drawBox(box, marginLeftPx, midBottom, Anchor::Left, 0);
+                 else if (name == "bottom-center"_s)
+-                    drawBox(box.text, fpx, box.color, paperWidthPx / 2.0f, midBottom, Anchor::Center, 0);
++                    drawBox(box, paperWidthPx / 2.0f, midBottom, Anchor::Center, 0);
+                 else if (name == "bottom-right"_s)
+-                    drawBox(box.text, fpx, box.color, paperWidthPx - marginRightPx, midBottom, Anchor::Right, 0);
++                    drawBox(box, paperWidthPx - marginRightPx, midBottom, Anchor::Right, 0);
+                 else if (name == "top-left-corner"_s)
+-                    drawBox(box.text, fpx, box.color, midLeft, midTop, Anchor::Center, 0);
++                    drawBox(box, midLeft, midTop, Anchor::Center, 0);
+                 else if (name == "top-right-corner"_s)
+-                    drawBox(box.text, fpx, box.color, topRightCornerX, midTop, Anchor::Center, 0);
++                    drawBox(box, topRightCornerX, midTop, Anchor::Center, 0);
+                 else if (name == "bottom-left-corner"_s)
+-                    drawBox(box.text, fpx, box.color, midLeft, midBottom, Anchor::Center, 0);
++                    drawBox(box, midLeft, midBottom, Anchor::Center, 0);
+                 else if (name == "bottom-right-corner"_s)
+-                    drawBox(box.text, fpx, box.color, topRightCornerX, midBottom, Anchor::Center, 0);
++                    drawBox(box, topRightCornerX, midBottom, Anchor::Center, 0);
+                 else if (name == "left-top"_s)
+-                    drawBox(box.text, fpx, box.color, midLeft, contentTop + contentHeight / 6.0f, Anchor::Center, -1.5707963f);
++                    drawBox(box, midLeft, contentTop + contentHeight / 6.0f, Anchor::Center, -1.5707963f);
+                 else if (name == "left-middle"_s)
+-                    drawBox(box.text, fpx, box.color, midLeft, contentTop + contentHeight / 2.0f, Anchor::Center, -1.5707963f);
++                    drawBox(box, midLeft, contentTop + contentHeight / 2.0f, Anchor::Center, -1.5707963f);
+                 else if (name == "left-bottom"_s)
+-                    drawBox(box.text, fpx, box.color, midLeft, contentTop + contentHeight * 5.0f / 6.0f, Anchor::Center, -1.5707963f);
++                    drawBox(box, midLeft, contentTop + contentHeight * 5.0f / 6.0f, Anchor::Center, -1.5707963f);
+                 else if (name == "right-top"_s)
+-                    drawBox(box.text, fpx, box.color, midRight, contentTop + contentHeight / 6.0f, Anchor::Center, 1.5707963f);
++                    drawBox(box, midRight, contentTop + contentHeight / 6.0f, Anchor::Center, 1.5707963f);
+                 else if (name == "right-middle"_s)
+-                    drawBox(box.text, fpx, box.color, midRight, contentTop + contentHeight / 2.0f, Anchor::Center, 1.5707963f);
++                    drawBox(box, midRight, contentTop + contentHeight / 2.0f, Anchor::Center, 1.5707963f);
+                 else if (name == "right-bottom"_s)
+-                    drawBox(box.text, fpx, box.color, midRight, contentTop + contentHeight * 5.0f / 6.0f, Anchor::Center, 1.5707963f);
++                    drawBox(box, midRight, contentTop + contentHeight * 5.0f / 6.0f, Anchor::Center, 1.5707963f);
+             }
+         }
+     }

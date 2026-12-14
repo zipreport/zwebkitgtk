@@ -1,0 +1,339 @@
+diff --git a/Source/WebCore/css/CSSSelector.cpp b/Source/WebCore/css/CSSSelector.cpp
+index 767d6ab4..075b8507 100644
+--- a/Source/WebCore/css/CSSSelector.cpp
++++ b/Source/WebCore/css/CSSSelector.cpp
+@@ -267,6 +267,8 @@ unsigned CSSSelector::specificityForPage() const
+                 break;
+             case PagePseudoClass::Left:
+             case PagePseudoClass::Right:
++            case PagePseudoClass::Blank:
++            case PagePseudoClass::Nth:
+                 s += 1;
+                 break;
+             }
+@@ -690,6 +692,12 @@ String CSSSelector::selectorText(StringView separator, StringView rightSide) con
+             case PagePseudoClass::Right:
+                 builder.append(":right"_s);
+                 break;
++            case PagePseudoClass::Blank:
++                builder.append(":blank"_s);
++                break;
++            case PagePseudoClass::Nth:
++                builder.append(":nth("_s, selector->argument(), ")"_s);
++                break;
+             }
+         }
+ 
+diff --git a/Source/WebCore/css/CSSSelector.h b/Source/WebCore/css/CSSSelector.h
+index c66cf7d7..82b0f1e0 100644
+--- a/Source/WebCore/css/CSSSelector.h
++++ b/Source/WebCore/css/CSSSelector.h
+@@ -120,6 +120,8 @@ public:
+         First,
+         Left,
+         Right,
++        Blank,
++        Nth,
+     };
+ 
+     enum class AttributeMatchType : uint8_t { Default, CaseInsensitive, CaseSensitive };
+diff --git a/Source/WebCore/css/parser/CSSParser.cpp b/Source/WebCore/css/parser/CSSParser.cpp
+index 3feb0b82..1f01a408 100644
+--- a/Source/WebCore/css/parser/CSSParser.cpp
++++ b/Source/WebCore/css/parser/CSSParser.cpp
+@@ -265,6 +265,78 @@ void CSSParser::parseStyleSheet(const String& string, const CSSParserContext& co
+     styleSheet.shrinkToFit();
+ }
+ 
++static bool consumePageNth(CSSParserTokenRange range, int& a, int& b)
++{
++    // Minimal An+B for `@page :nth(An+B)`: odd, even, <int>, <An>, <An+B>, <An-B>.
++    range.consumeWhitespace();
++    if (range.atEnd())
++        return false;
++    auto first = range.peek();
++    if (first.type() == IdentToken) {
++        if (equalLettersIgnoringASCIICase(first.value(), "odd"_s)) {
++            a = 2;
++            b = 1;
++        } else if (equalLettersIgnoringASCIICase(first.value(), "even"_s)) {
++            a = 2;
++            b = 0;
++        } else
++            return false;
++        range.consumeIncludingWhitespace();
++        return range.atEnd();
++    }
++    if (first.type() == NumberToken) {
++        a = 0;
++        b = static_cast<int>(first.numericValue());
++        range.consumeIncludingWhitespace();
++        return range.atEnd();
++    }
++    if (first.type() == DimensionToken) {
++        a = static_cast<int>(first.numericValue());
++        b = 0;
++        range.consumeIncludingWhitespace();
++        if (range.atEnd())
++            return true;
++        int sign = 1;
++        auto sep = range.peek();
++        if (sep.type() == DelimiterToken && sep.delimiter() == '-') {
++            sign = -1;
++            range.consumeIncludingWhitespace();
++        } else if (sep.type() == DelimiterToken && sep.delimiter() == '+')
++            range.consumeIncludingWhitespace();
++        else if (sep.type() == NumberToken)
++            sign = sep.numericValue() < 0 ? -1 : 1;
++        else
++            return false;
++        if (range.peek().type() != NumberToken)
++            return false;
++        int magnitude = static_cast<int>(range.peek().numericValue());
++        if (magnitude < 0)
++            magnitude = -magnitude;
++        b = sign * magnitude;
++        range.consumeIncludingWhitespace();
++        return range.atEnd();
++    }
++    return false;
++}
++
++static String serializePageNth(int a, int b)
++{
++    if (!a)
++        return String::number(b);
++    StringBuilder out;
++    if (a == 1)
++        out.append('n');
++    else if (a == -1)
++        out.append("-n"_s);
++    else
++        out.append(String::number(a), 'n');
++    if (b > 0)
++        out.append('+', String::number(b));
++    else if (b < 0)
++        out.append(String::number(b));
++    return out.toString();
++}
++
+ CSSSelectorList CSSParser::parsePageSelector(CSSParserTokenRange range, StyleSheetContents* styleSheet)
+ {
+     // We only support a small subset of the css-page spec.
+@@ -274,11 +346,24 @@ CSSSelectorList CSSParser::parsePageSelector(CSSParserTokenRange range, StyleShe
+         typeSelector = range.consume().value().toAtomString();
+ 
+     StringView pseudo;
++    std::unique_ptr<MutableCSSSelector> pseudoSelector;
+     if (range.peek().type() == ColonToken) {
+         range.consume();
+-        if (range.peek().type() != IdentToken)
++        if (range.peek().type() == IdentToken)
++            pseudo = range.consume().value();
++        else if (range.peek().type() == FunctionToken && equalLettersIgnoringASCIICase(range.peek().value(), "nth"_s)) {
++            pseudo = range.peek().value();
++            auto args = CSSPropertyParserHelpers::consumeFunction(range);
++            int a = 0, b = 0;
++            if (!consumePageNth(args, a, b))
++                return { };
++            pseudoSelector = makeUnique<MutableCSSSelector>();
++            pseudoSelector->setMatch(CSSSelector::Match::PagePseudoClass);
++            pseudoSelector->setPagePseudoClass(CSSSelector::PagePseudoClass::Nth);
++            pseudoSelector->setArgument(AtomString(serializePageNth(a, b)));
++            pseudoSelector->setNth(a, b);
++        } else
+             return { };
+-        pseudo = range.consume().value();
+     }
+ 
+     range.consumeWhitespace();
+@@ -290,7 +375,9 @@ CSSSelectorList CSSParser::parsePageSelector(CSSParserTokenRange range, StyleShe
+         selector = makeUnique<MutableCSSSelector>(QualifiedName(nullAtom(), typeSelector, styleSheet->defaultNamespace()));
+     else {
+         selector = makeUnique<MutableCSSSelector>();
+-        if (!pseudo.isNull()) {
++        if (pseudoSelector)
++            selector = WTF::move(pseudoSelector);
++        else if (!pseudo.isNull()) {
+             selector = std::unique_ptr<MutableCSSSelector>(MutableCSSSelector::parsePagePseudoSelector(pseudo));
+             if (!selector || selector->match() != CSSSelector::Match::PagePseudoClass)
+                 return { };
+diff --git a/Source/WebCore/css/parser/MutableCSSSelector.cpp b/Source/WebCore/css/parser/MutableCSSSelector.cpp
+index c631175d..e7bade63 100644
+--- a/Source/WebCore/css/parser/MutableCSSSelector.cpp
++++ b/Source/WebCore/css/parser/MutableCSSSelector.cpp
+@@ -40,6 +40,8 @@ std::unique_ptr<MutableCSSSelector> MutableCSSSelector::parsePagePseudoSelector(
+         pseudoType = CSSSelector::PagePseudoClass::Left;
+     else if (equalLettersIgnoringASCIICase(pseudoTypeString, "right"_s))
+         pseudoType = CSSSelector::PagePseudoClass::Right;
++    else if (equalLettersIgnoringASCIICase(pseudoTypeString, "blank"_s))
++        pseudoType = CSSSelector::PagePseudoClass::Blank;
+     else
+         return nullptr;
+ 
+diff --git a/Source/WebCore/css/parser/MutableCSSSelector.h b/Source/WebCore/css/parser/MutableCSSSelector.h
+index aa8b53a9..cc089a24 100644
+--- a/Source/WebCore/css/parser/MutableCSSSelector.h
++++ b/Source/WebCore/css/parser/MutableCSSSelector.h
+@@ -72,6 +72,7 @@ public:
+ 
+     void setPseudoElement(CSSSelector::PseudoElement type) { m_selector.setPseudoElement(type); }
+     void setPseudoClass(CSSSelector::PseudoClass type) { m_selector.setPseudoClass(type); }
++    void setPagePseudoClass(CSSSelector::PagePseudoClass type) { m_selector.setPagePseudoClass(type); }
+ 
+     void adoptSelectorVector(MutableCSSSelectorList&&);
+     void setIntegerList(FixedVector<int>);
+diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
+index f33bfcc3..826a402b 100644
+--- a/Source/WebCore/page/PrintContext.cpp
++++ b/Source/WebCore/page/PrintContext.cpp
+@@ -508,8 +508,40 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex,
+         }
+     }
+ 
++    // Blankness for `@page :blank`: a page is blank when no rendered box
++    // intersects its band. Computed once per print.
++    if (!m_pageBlankComputed) {
++        m_pageBlankComputed = true;
++        m_pageBlank.resize(pageCount());
++        for (size_t i = 0; i < m_pageBlank.size(); ++i)
++            m_pageBlank[i] = true;
++        if (auto* renderView = document->renderView()) {
++            std::function<void(RenderObject&)> markPages = [&](RenderObject& object) {
++                if (auto* renderElement = dynamicDowncast<RenderElement>(object)) {
++                    auto* element = renderElement->element();
++                    // Ignore the html/body containers, whose boxes span every page.
++                    if (element && element != documentElement.get() && element->localName() != AtomString("body"_s) && element->localName() != AtomString("html"_s)) {
++                        auto rect = renderElement->absoluteBoundingBoxRect();
++                        if (!rect.isEmpty()) {
++                            for (size_t p = 0; p < pageCount(); ++p) {
++                                int top = pageRects()[p].y();
++                                int bottom = (p + 1 < pageCount()) ? pageRects()[p + 1].y() : std::numeric_limits<int>::max();
++                                if (rect.y() < bottom && rect.maxY() > top)
++                                    m_pageBlank[p] = false;
++                            }
++                        }
++                    }
++                }
++                for (auto* child = object.firstChildSlow(); child; child = child->nextSibling())
++                    markPages(*child);
++            };
++            markPages(*renderView);
++        }
++    }
++    bool isBlankPage = pageIndex >= 0 && pageIndex < static_cast<int>(m_pageBlank.size()) && m_pageBlank[pageIndex];
++
+     Style::PageRuleCollector collector(document->styleScope().resolver().ruleSets(), documentElement->renderStyle()->writingMode());
+-    collector.matchAllPageRules(pageIndex);
++    collector.matchAllPageRules(pageIndex, isBlankPage);
+ 
+     // Cascade margin boxes per name: matched page rules are ordered UA -> user
+     // -> author and by ascending specificity (PageRuleCollector::matchPageRules),
+diff --git a/Source/WebCore/page/PrintContext.h b/Source/WebCore/page/PrintContext.h
+index 733e6532..fa3bc3ad 100644
+--- a/Source/WebCore/page/PrintContext.h
++++ b/Source/WebCore/page/PrintContext.h
+@@ -136,6 +136,9 @@ private:
+     // instead of re-walking the render tree for every page.
+     mutable bool m_runningStringsComputed { false };
+     mutable Vector<std::tuple<AtomString, int, String>> m_runningStringEntries;
++    // WebPrint: per-page blankness (for `@page :blank`), computed once.
++    mutable bool m_pageBlankComputed { false };
++    mutable Vector<bool> m_pageBlank;
+ };
+ 
+ } // namespace WebCore
+diff --git a/Source/WebCore/style/PageRuleCollector.cpp b/Source/WebCore/style/PageRuleCollector.cpp
+index 5b0f21a1..8601884d 100644
+--- a/Source/WebCore/style/PageRuleCollector.cpp
++++ b/Source/WebCore/style/PageRuleCollector.cpp
+@@ -61,26 +61,26 @@ WTF::String PageRuleCollector::pageName(int /* pageIndex */) const
+     return emptyString();
+ }
+ 
+-void PageRuleCollector::matchAllPageRules(int pageIndex)
++void PageRuleCollector::matchAllPageRules(int pageIndex, bool isBlankPage)
+ {
+     auto isLeft = isLeftPage(pageIndex);
+     auto isFirst = isFirstPage(pageIndex);
+     auto page = pageName(pageIndex);
+ 
+-    matchPageRules(protect(UserAgentStyle::defaultPrintStyle), isLeft, isFirst, page);
+-    matchPageRules(protect(m_ruleSets.userStyle()), isLeft, isFirst, page);
++    matchPageRules(protect(UserAgentStyle::defaultPrintStyle), isLeft, isFirst, page, isBlankPage, pageIndex);
++    matchPageRules(protect(m_ruleSets.userStyle()), isLeft, isFirst, page, isBlankPage, pageIndex);
+     // Only consider the global author RuleSet for @page rules, as per the HTML5 spec.
+     if (m_ruleSets.isAuthorStyleDefined())
+-        matchPageRules(protect(&m_ruleSets.authorStyle()), isLeft, isFirst, page);
++        matchPageRules(protect(&m_ruleSets.authorStyle()), isLeft, isFirst, page, isBlankPage, pageIndex);
+ }
+ 
+-void PageRuleCollector::matchPageRules(RuleSet* rules, bool isLeftPage, bool isFirstPage, const WTF::String& pageName)
++void PageRuleCollector::matchPageRules(RuleSet* rules, bool isLeftPage, bool isFirstPage, const WTF::String& pageName, bool isBlankPage, int pageIndex)
+ {
+     if (!rules)
+         return;
+ 
+     Vector<Ref<StyleRulePage>> matchedPageRules;
+-    matchPageRulesForList(matchedPageRules, rules->pageRules(), isLeftPage, isFirstPage, pageName);
++    matchPageRulesForList(matchedPageRules, rules->pageRules(), isLeftPage, isFirstPage, pageName, isBlankPage, pageIndex);
+     if (matchedPageRules.isEmpty())
+         return;
+ 
+@@ -93,7 +93,7 @@ void PageRuleCollector::matchPageRules(RuleSet* rules, bool isLeftPage, bool isF
+     });
+ }
+ 
+-static bool NODELETE checkPageSelectorComponents(const CSSSelector& selector, bool isLeftPage, bool isFirstPage, const WTF::String& pageName)
++static bool NODELETE checkPageSelectorComponents(const CSSSelector& selector, bool isLeftPage, bool isFirstPage, const WTF::String& pageName, bool isBlankPage, int pageIndex)
+ {
+     for (const CSSSelector* component = &selector; component; component = component->precedingInComplexSelector()) {
+         if (component->match() == CSSSelector::Match::Tag) {
+@@ -104,7 +104,9 @@ static bool NODELETE checkPageSelectorComponents(const CSSSelector& selector, bo
+             auto pseudoType = component->pagePseudoClass();
+             if ((pseudoType == CSSSelector::PagePseudoClass::Left && !isLeftPage)
+                 || (pseudoType == CSSSelector::PagePseudoClass::Right && isLeftPage)
+-                || (pseudoType == CSSSelector::PagePseudoClass::First && !isFirstPage))
++                || (pseudoType == CSSSelector::PagePseudoClass::First && !isFirstPage)
++                || (pseudoType == CSSSelector::PagePseudoClass::Blank && !isBlankPage)
++                || (pseudoType == CSSSelector::PagePseudoClass::Nth && !component->matchNth(pageIndex + 1)))
+             {
+                 return false;
+             }
+@@ -113,10 +115,10 @@ static bool NODELETE checkPageSelectorComponents(const CSSSelector& selector, bo
+     return true;
+ }
+ 
+-void PageRuleCollector::matchPageRulesForList(Vector<Ref<StyleRulePage>>& matchedRules, const Vector<Ref<StyleRulePage>>& rules, bool isLeftPage, bool isFirstPage, const WTF::String& pageName)
++void PageRuleCollector::matchPageRulesForList(Vector<Ref<StyleRulePage>>& matchedRules, const Vector<Ref<StyleRulePage>>& rules, bool isLeftPage, bool isFirstPage, const WTF::String& pageName, bool isBlankPage, int pageIndex)
+ {
+     for (auto& rule : rules) {
+-        if (!checkPageSelectorComponents(rule->selector(), isLeftPage, isFirstPage, pageName))
++        if (!checkPageSelectorComponents(rule->selector(), isLeftPage, isFirstPage, pageName, isBlankPage, pageIndex))
+             continue;
+ 
+         // A page rule with neither declarations nor margin boxes applies
+diff --git a/Source/WebCore/style/PageRuleCollector.h b/Source/WebCore/style/PageRuleCollector.h
+index 943c52fd..e0b187e4 100644
+--- a/Source/WebCore/style/PageRuleCollector.h
++++ b/Source/WebCore/style/PageRuleCollector.h
+@@ -39,7 +39,7 @@ public:
+         , m_result(MatchResult::create())
+     { }
+ 
+-    void matchAllPageRules(int pageIndex);
++    void matchAllPageRules(int pageIndex, bool isBlankPage = false);
+     const MatchResult& matchResult() const LIFETIME_BOUND { return m_result; }
+ 
+     const Vector<Ref<StyleRulePage>>& matchedPageRules() const { return m_matchedPageRules; }
+@@ -50,8 +50,8 @@ private:
+     bool NODELETE isFirstPage(int pageIndex) const;
+     WTF::String NODELETE pageName(int pageIndex) const;
+ 
+-    void matchPageRules(RuleSet* rules, bool isLeftPage, bool isFirstPage, const WTF::String& pageName);
+-    void matchPageRulesForList(Vector<Ref<StyleRulePage>>& matchedRules, const Vector<Ref<StyleRulePage>>& rules, bool isLeftPage, bool isFirstPage, const WTF::String& pageName);
++    void matchPageRules(RuleSet* rules, bool isLeftPage, bool isFirstPage, const WTF::String& pageName, bool isBlankPage, int pageIndex);
++    void matchPageRulesForList(Vector<Ref<StyleRulePage>>& matchedRules, const Vector<Ref<StyleRulePage>>& rules, bool isLeftPage, bool isFirstPage, const WTF::String& pageName, bool isBlankPage, int pageIndex);
+ 
+     ScopeRuleSets& m_ruleSets;
+     WritingMode m_rootWritingMode;

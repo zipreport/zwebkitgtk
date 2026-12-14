@@ -1,0 +1,66 @@
+diff --git a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+index 9b9afe6..512da6c 100644
+--- a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
++++ b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+@@ -34,6 +34,7 @@
+ #include <WebCore/PaintInfo.h>
+ #include <WebCore/Document.h>
+ #include <WebCore/DocumentLoader.h>
++#include <WebCore/Element.h>
+ #include <WebCore/FontCascade.h>
+ #include <WebCore/FontCascadeInlines.h>
+ #include <WebCore/FontSelector.h>
+@@ -213,6 +214,24 @@ void WebPrintOperationGtk::startPrint(WebCore::PrintContext* printContext, Compl
+     m_printContext = printContext;
+     m_completionHandler = WTF::move(completionHandler);
+ 
++    // WebPrint: a measure-only pass (target-counter pass 1) is requested by
++    // marking the root element in the served HTML. Consume the marker here so
++    // a subsequent print of the same loaded page (pass 2) paints normally.
++    m_targetPagesOnly = false;
++    if (m_printContext) {
++        if (auto* frame = m_printContext->frame()) {
++            if (RefPtr document = frame->document()) {
++                if (RefPtr root = document->documentElement()) {
++                    AtomString marker("data-webprint-target-pages-only"_s);
++                    if (root->hasAttribute(marker)) {
++                        m_targetPagesOnly = true;
++                        root->removeAttribute(marker);
++                    }
++                }
++            }
++        }
++    }
++
+     const char* outputFormat = gtk_print_settings_get(m_printSettings.get(), GTK_PRINT_SETTINGS_OUTPUT_FILE_FORMAT);
+     RELEASE_ASSERT(!g_strcmp0(outputFormat, "pdf"));
+ 
+@@ -563,6 +582,15 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+         }
+     }
+ 
++    // WebPrint: measure-only pass (target-counter pass 1). The page map is
++    // already dumped above; skip content/margin/footnote painting and emit a
++    // blank page so the page count stays accurate.
++    if (m_targetPagesOnly) {
++        m_pageCanvas->restore();
++        endPage(recorder);
++        return;
++    }
++
+     double pageWidth = gtk_page_setup_get_page_width(m_pageSetup.get(), GTK_UNIT_INCH) * m_xDPI;
+     WebCore::GraphicsContextSkia graphicsContext(*m_pageCanvas, WebCore::RenderingMode::Unaccelerated, WebCore::RenderingPurpose::Unspecified);
+     m_printContext->spoolPage(graphicsContext, pageNumber, pageWidth / m_scale);
+diff --git a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.h b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.h
+index b4ab076..f7517fe 100644
+--- a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.h
++++ b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.h
+@@ -128,6 +128,8 @@ private:
+     size_t m_pagePosition { 0 };
+     GMallocSpan<GtkPageRange> m_pageRanges;
+     bool m_needsRotation { false };
++    // WebPrint: measure-only print pass for target-counter (skip page painting).
++    bool m_targetPagesOnly { false };
+ 
+     // Manual capabilities.
+     unsigned m_numberUp { 1 };

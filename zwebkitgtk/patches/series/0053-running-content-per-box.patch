@@ -1,0 +1,305 @@
+diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
+index 663ce7d5..c92f1bd8 100644
+--- a/Source/WebCore/page/PrintContext.cpp
++++ b/Source/WebCore/page/PrintContext.cpp
+@@ -432,6 +432,11 @@ void PrintContext::restoreRunningElementStyles()
+             entry.element->removeAttribute(HTMLNames::styleAttr);
+     }
+     m_runningElementStyles.clear();
++    for (auto& clone : m_runningElementClones) {
++        if (clone)
++            clone->remove();
++    }
++    m_runningElementClones.clear();
+ }
+ 
+ void PrintContext::begin(float width, float height)
+@@ -476,12 +481,24 @@ void PrintContext::begin(float width, float height)
+     restoreRunningElementStyles();
+     if (m_runningElementWidth > 0) {
+         if (auto* document = frame->document()) {
++            Vector<std::pair<RefPtr<Element>, String>> cloneSources;
+             std::function<void(Element&)> constrain = [&](Element& element) {
+                 if (auto* renderStyle = element.renderStyle()) {
+                     auto left = renderStyle->left().tryFixed();
+                     if (renderStyle->position() == PositionType::Absolute
+                         && left && left->unresolvedValue() < -99999) {
+                         if (auto* renderBox = dynamicDowncast<RenderBox>(element.renderer())) {
++                            if (runningElementNeedsSubtreeLayout(*renderBox)) {
++                                String runningName;
++                                for (auto& entry : renderStyle->stringSet().values()) {
++                                    if (entry.usesContent) {
++                                        runningName = entry.name;
++                                        break;
++                                    }
++                                }
++                                if (!runningName.isEmpty() && !m_runningElementWidths.isEmpty())
++                                    cloneSources.append({ &element, runningName });
++                            }
+                             if (renderBox->borderBoxWidth().toFloat() > m_runningElementWidth
+                                 && runningElementNeedsSubtreeLayout(*renderBox)) {
+                                 bool hadStyle = element.hasAttribute(HTMLNames::styleAttr);
+@@ -504,6 +521,38 @@ void PrintContext::begin(float width, float height)
+             };
+             if (auto* root = document->documentElement())
+                 constrain(*root);
++
++            // Plan 011: one clone per distinct margin-box width. The clone's
++            // inline position:running(name__wprintWIDTH) gives the existing
++            // name-keyed capture a unique layout; the painter selects by width.
++            for (auto& [source, runningName] : cloneSources) {
++                for (float width : m_runningElementWidths) {
++                    if (width <= 0 || std::abs(width - m_runningElementWidth) < 0.5f)
++                        continue;
++                    RefPtr<Node> cloneNode = source->cloneNode(true);
++                    RefPtr<Element> clone = dynamicDowncast<Element>(cloneNode.get());
++                    if (!clone)
++                        continue;
++                    clone->removeAttribute(HTMLNames::idAttr);
++                    String original = clone->getAttribute(HTMLNames::styleAttr);
++                    StringBuilder style;
++                    style.append(original);
++                    if (!original.isEmpty())
++                        style.append(';');
++                    style.append("top:0;position:running("_s);
++                    style.append(runningName);
++                    style.append("__wprint"_s);
++                    // The width suffix must be a valid CSS ident (no dot).
++                    style.append(String::number(static_cast<int>(width + 0.5f)));
++                    style.append(");width:"_s);
++                    style.append(String::number(width));
++                    style.append("px"_s);
++                    clone->setAttribute(HTMLNames::styleAttr, AtomString(style.toString()));
++                    if (auto* root = document->documentElement())
++                        root->appendChild(*clone);
++                    m_runningElementClones.append(WTF::move(clone));
++                }
++            }
+         }
+     }
+ 
+@@ -2017,6 +2066,46 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex,
+                             }
+                             box.reflowable = runningStyle.reflowable;
+                         }
++                        // Plan 011: collect the original and every __wprint
++                        // clone keyed by its laid-out width.
++                        box.layouts.clear();
++                        String clonePrefix = makeString(runningName, "__wprint"_s);
++                        for (auto& [styleName, styleValue] : m_runningStringStyles) {
++                            String keyString = styleName;
++                            float layoutWidth = 0;
++                            if (keyString == runningName) {
++                                layoutWidth = styleValue.backgroundWidth > 0
++                                    ? styleValue.backgroundWidth : m_runningElementWidth;
++                            } else if (keyString.startsWith(clonePrefix)) {
++                                bool ok = false;
++                                double parsed = keyString.substring(clonePrefix.length()).toDouble(&ok);
++                                if (!ok || parsed <= 0)
++                                    continue;
++                                // Use the actual laid-out width; the suffix is
++                                // rounded only to stay a valid CSS ident.
++                                layoutWidth = styleValue.backgroundWidth > 0
++                                    ? styleValue.backgroundWidth : static_cast<float>(parsed);
++                            } else {
++                                continue;
++                            }
++                            RunningLayout layout;
++                            layout.width = layoutWidth;
++                            if (auto runsIt = m_runningStringRuns.find(styleName); runsIt != m_runningStringRuns.end())
++                                layout.runs = runsIt->value;
++                            if (auto flowIt = m_runningStringFlowRuns.find(styleName); flowIt != m_runningStringFlowRuns.end())
++                                layout.flowRuns = flowIt->value;
++                            layout.background = styleValue.background;
++                            layout.backgroundWidth = styleValue.backgroundWidth;
++                            layout.backgroundHeight = styleValue.backgroundHeight;
++                            layout.nestedBoxes = styleValue.nestedBoxes;
++                            layout.renderer = styleValue.renderer;
++                            layout.contentWidth = std::max(styleValue.backgroundWidth, styleValue.contentWidth);
++                            layout.contentHeight = std::max(styleValue.backgroundHeight, styleValue.contentHeight);
++                            layout.reflowable = styleValue.reflowable;
++                            box.layouts.append(WTF::move(layout));
++                        }
++                        std::sort(box.layouts.begin(), box.layouts.end(),
++                            [](auto& a, auto& b) { return a.width < b.width; });
+                         if (auto runsIt = m_runningStringRuns.find(AtomString { runningName }); runsIt != m_runningStringRuns.end())
+                             box.runs = runsIt->value;
+                         if (auto flowIt = m_runningStringFlowRuns.find(AtomString { runningName }); flowIt != m_runningStringFlowRuns.end())
+@@ -2030,6 +2119,7 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex,
+                     if (isSpecified(CSSPropertyContent)) {
+                         previous.text = box.text;
+                         previous.runs = box.runs;
++                        previous.flowRuns = box.flowRuns;
+                         previous.background = box.background;
+                         previous.backgroundWidth = box.backgroundWidth;
+                         previous.backgroundHeight = box.backgroundHeight;
+@@ -2037,6 +2127,8 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex,
+                         previous.renderer = box.renderer;
+                         previous.contentWidth = box.contentWidth;
+                         previous.contentHeight = box.contentHeight;
++                        previous.reflowable = box.reflowable;
++                        previous.layouts = box.layouts;
+                     }
+                     if (isSpecified(CSSPropertyFontSize))
+                         previous.fontSize = box.fontSize;
+diff --git a/Source/WebCore/page/PrintContext.h b/Source/WebCore/page/PrintContext.h
+index e7d1882c..9103c405 100644
+--- a/Source/WebCore/page/PrintContext.h
++++ b/Source/WebCore/page/PrintContext.h
+@@ -118,6 +118,22 @@ public:
+         Color borderLeftColor;
+     };
+ 
++    // WebPrint: one resolved `content: element(name)` layout for a specific
++    // margin-box width. Plan 011 keeps one per distinct width.
++    struct RunningLayout {
++        float width { 0 }; // CSS px
++        Vector<RunningTextRun> runs;
++        Vector<RunningTextRun> flowRuns;
++        Color background;
++        float backgroundWidth { 0 };
++        float backgroundHeight { 0 };
++        Vector<RunningBox> nestedBoxes;
++        RenderBox* renderer { nullptr };
++        float contentWidth { 0 };
++        float contentHeight { 0 };
++        bool reflowable { false };
++    };
++
+     // WebPrint: CSS Paged Media margin boxes (@page { @top-left { .. } }) that
+     // match the given page, with `content` resolved (strings + counters).
+     struct MarginBox {
+@@ -154,6 +170,8 @@ public:
+         // solid background and can be reflowed at the margin-box width instead
+         // of uniformly scaled. Gradients, transforms and nested boxes stay false.
+         bool reflowable { false };
++        // Per-width layouts for this running element, keyed by `width`.
++        Vector<RunningLayout> layouts;
+     };
+     WEBCORE_EXPORT Vector<MarginBox> marginBoxesForPage(int pageIndex, size_t totalPages) const;
+     WEBCORE_EXPORT WritingMode pageWritingMode() const;
+@@ -206,6 +224,8 @@ public:
+     // print layout so their subtrees reflow instead of being scaled. CSS px;
+     // 0 disables the pass. Originals are restored in end().
+     void setRunningElementWidth(float cssPx) { m_runningElementWidth = cssPx; }
++    // WebPrint: additional margin-box widths to clone/layout per box (plan 011).
++    void setRunningElementWidths(const Vector<float>& widths) { m_runningElementWidths = widths; }
+ 
+     // WebPrint: element id -> 1-based page, the basis for target-counter
+     // (cross-references). Computed from the laid-out page rects.
+@@ -279,6 +299,8 @@ private:
+         bool hadStyle { false };
+     };
+     Vector<RunningElementStyle> m_runningElementStyles;
++    Vector<RefPtr<Element>> m_runningElementClones;
++    Vector<float> m_runningElementWidths; // CSS px candidates (plan 011)
+     float m_runningElementWidth { 0 }; // CSS px; 0 = disabled
+     void restoreRunningElementStyles();
+     // WebPrint: per-page blankness (for `@page :blank`), computed once.
+diff --git a/Source/WebKit/WebProcess/WebPage/WebPage.cpp b/Source/WebKit/WebProcess/WebPage/WebPage.cpp
+index a41b21d6..199b7786 100644
+--- a/Source/WebKit/WebProcess/WebPage/WebPage.cpp
++++ b/Source/WebKit/WebProcess/WebPage/WebPage.cpp
+@@ -7003,9 +7003,29 @@ void WebPage::beginPrinting(FrameIdentifier frameID, const PrintInfo& printInfo)
+ 
+     auto computedPageSize = printContext->computedPageSize(FloatSize(printInfo.availablePaperWidth, printInfo.availablePaperHeight), printInfo.margin);
+ 
+-    // Plan 010: the usable width is in points; the margin-box third (top-left/
+-    // center/right) in CSS px is (availablePaperWidth * 96/72) / 3.
+-    printContext->setRunningElementWidth(printInfo.availablePaperWidth * (96.0f / 72.0f) / 3.0f);
++    // Plan 010/011: usable widths are in points. The top/bottom margin-box
++    // third, corners, side boxes and the full width all need their own layout.
++    {
++        float css = 96.0f / 72.0f;
++        float full = printInfo.availablePaperWidth * css;
++        Vector<float> candidates { full / 3.0f,
++            printInfo.margin.left() * css, printInfo.margin.right() * css,
++            printInfo.availablePaperHeight * css, full };
++        Vector<float> widths;
++        for (float candidate : candidates) {
++            bool duplicate = false;
++            for (float existing : widths) {
++                if (std::abs(existing - candidate) < 0.5f) {
++                    duplicate = true;
++                    break;
++                }
++            }
++            if (!duplicate && candidate > 0)
++                widths.append(candidate);
++        }
++        printContext->setRunningElementWidths(widths);
++        printContext->setRunningElementWidth(widths.isEmpty() ? 0 : widths.first());
++    }
+     printContext->begin(computedPageSize.width(), computedPageSize.height());
+ 
+     // PrintContext::begin() performed a synchronous layout which might have executed a
+diff --git a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+index 554a8858..e4cd77e7 100644
+--- a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
++++ b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+@@ -669,13 +669,47 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+                 return font;
+             };
+ 
+-            auto drawBox = [&](const PrintContext::MarginBox& box, float left, float right, float y, Anchor fallback, float radians, bool clipRegion, float maxLength) {
++            auto drawBox = [&](PrintContext::MarginBox box, float left, float right, float y, Anchor fallback, float radians, bool clipRegion, float maxLength) {
+                 if (box.text.isEmpty())
+                     return;
+                 Anchor anchor = resolveAnchor(box, fallback);
+                 // Resolve the used box width (CSS px -> device px; min-width wins
+                 // over max-width per CSS 2.1 10.4).
+                 float cssToDeviceX = static_cast<float>(m_xDPI) / 96.0f;
++                // Plan 011: pick the layout for this box's used width.
++                if (!box.layouts.isEmpty()) {
++                    float targetWidth = box.width > 0 ? box.width
++                        : ((maxLength > 0 ? maxLength : (right - left)) / cssToDeviceX);
++                    if (box.maxWidth > 0 && targetWidth > box.maxWidth)
++                        targetWidth = box.maxWidth;
++                    if (box.minWidth > 0 && targetWidth < box.minWidth)
++                        targetWidth = box.minWidth;
++                    const PrintContext::RunningLayout* below = nullptr;
++                    const PrintContext::RunningLayout* above = nullptr;
++                    for (auto& layout : box.layouts) {
++                        if (layout.width <= targetWidth + 0.5f
++                            && (!below || layout.width > below->width))
++                            below = &layout;
++                        if (layout.width >= targetWidth - 0.5f
++                            && (!above || layout.width < above->width))
++                            above = &layout;
++                    }
++                    const PrintContext::RunningLayout* chosen = below ? below : above;
++                    if (!chosen)
++                        chosen = &box.layouts.last();
++                    if (chosen) {
++                        box.runs = chosen->runs;
++                        box.flowRuns = chosen->flowRuns;
++                        box.background = chosen->background;
++                        box.backgroundWidth = chosen->backgroundWidth;
++                        box.backgroundHeight = chosen->backgroundHeight;
++                        box.nestedBoxes = chosen->nestedBoxes;
++                        box.renderer = chosen->renderer;
++                        box.contentWidth = chosen->contentWidth;
++                        box.contentHeight = chosen->contentHeight;
++                        box.reflowable = chosen->reflowable;
++                    }
++                }
+                 if ((box.width > 0 || box.minWidth > 0 || box.maxWidth > 0) && (right - left) > 0) {
+                     float usedW = box.width > 0 ? box.width * cssToDeviceX : (right - left);
+                     if (box.maxWidth > 0 && usedW > box.maxWidth * cssToDeviceX)
+@@ -722,12 +756,10 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+                 // band; scale it down to fit rather than spilling into the page
+                 // content. Corners are excluded (their band is a side margin).
+                 float bandHeight = 0;
+-                if (!box.name.contains("-corner"_s)) {
+-                    if (box.name.startsWith("top"_s))
+-                        bandHeight = marginTopPx;
+-                    else if (box.name.startsWith("bottom"_s))
+-                        bandHeight = marginBottomPx;
+-                }
++                if (box.name.startsWith("top"_s))
++                    bandHeight = marginTopPx;
++                else if (box.name.startsWith("bottom"_s))
++                    bandHeight = marginBottomPx;
+                 if (bandHeight > 0) {
+                     float fullHeight = std::max(box.backgroundHeight, box.contentHeight) * scaleY;
+                     if (fullHeight > bandHeight)

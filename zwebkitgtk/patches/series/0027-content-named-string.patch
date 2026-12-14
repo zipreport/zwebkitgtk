@@ -1,0 +1,264 @@
+diff --git a/Source/WebCore/css/parser/CSSPropertyParserConsumer+Content.cpp b/Source/WebCore/css/parser/CSSPropertyParserConsumer+Content.cpp
+index 05051ef3..b728af45 100644
+--- a/Source/WebCore/css/parser/CSSPropertyParserConsumer+Content.cpp
++++ b/Source/WebCore/css/parser/CSSPropertyParserConsumer+Content.cpp
+@@ -281,7 +281,10 @@ static std::optional<CSS::Content> consumeUnresolvedContent(CSSParserTokenRange&
+             auto token = args.consumeIncludingWhitespace();
+             if (token.type() != IdentToken || !args.atEnd())
+                 return std::nullopt;
+-            return CSS::Content::Text { makeString("string("_s, token.value(), ")"_s) };
++            CSS::Content::NamedString named;
++            named.name = CSS::CustomIdent { AtomString { token.value().toString() } };
++            named.isElement = true;
++            return named;
+         }
+ 
+         if (auto string = consumeUnresolvedString(range))
+@@ -341,9 +344,11 @@ static std::optional<CSS::Content> consumeUnresolvedContent(CSSParserTokenRange&
+                     return std::nullopt;
+             } else if (!args.atEnd())
+                 return std::nullopt;
+-            if (mode.isEmpty())
+-                return CSS::Content::Text { makeString("string("_s, name, ")"_s) };
+-            return CSS::Content::Text { makeString("string("_s, name, ","_s, mode, ")"_s) };
++            CSS::Content::NamedString named;
++            named.name = CSS::CustomIdent { AtomString { name } };
++            if (!mode.isEmpty())
++                named.mode = CSS::CustomIdent { AtomString { mode } };
++            return named;
+         }
+         default:
+             break;
+diff --git a/Source/WebCore/css/values/content/CSSContent.cpp b/Source/WebCore/css/values/content/CSSContent.cpp
+index 10a4047a..572d0957 100644
+--- a/Source/WebCore/css/values/content/CSSContent.cpp
++++ b/Source/WebCore/css/values/content/CSSContent.cpp
+@@ -24,6 +24,11 @@
+ 
+ #include "config.h"
+ #include "CSSContent.h"
++#include "CSSCustomIdentValue.h"
++#include "CSSFunctionValue.h"
++#include "CSSKeywordValue.h"
++#include "CSSValueKeywords.h"
++#include "CSSValuePool.h"
+ 
+ #include "CSSValueTypes+DeprecatedCSSOMValueCreation.h"
+ #include "DeprecatedCSSOMPrimitiveValue.h"
+@@ -70,6 +75,48 @@ void Serialize<ContentCountersFunctionParameters>::operator()(StringBuilder& bui
+     });
+ }
+ 
++Ref<CSSValue> CSSValueCreation<ContentNamedString>::operator()(CSSValuePool&, const ContentNamedString& value)
++{
++    auto name = CSSCustomIdentValue::create(value.name);
++    if (value.isElement)
++        return CSSFunctionValue::create(CSSValueElement, WTF::move(name));
++    if (!value.mode)
++        return CSSFunctionValue::create(CSSValueString, WTF::move(name));
++    auto modeName = std::get<AtomString>(value.mode->value);
++    CSSValueID mode = CSSValueInvalid;
++    if (equalLettersIgnoringASCIICase(modeName, "first"_s))
++        mode = CSSValueFirst;
++    else if (equalLettersIgnoringASCIICase(modeName, "start"_s))
++        mode = CSSValueStart;
++    else if (equalLettersIgnoringASCIICase(modeName, "last"_s))
++        mode = CSSValueLast;
++    if (mode == CSSValueInvalid)
++        return CSSFunctionValue::create(CSSValueString, WTF::move(name));
++    return CSSFunctionValue::create(CSSValueString, WTF::move(name), CSSKeywordValue::create(mode));
++}
++
++Ref<DeprecatedCSSOMValue> DeprecatedCSSOMValueCreation<ContentNamedString>::operator()(CSSValuePool& pool, CSSStyleDeclaration& owner, const ContentNamedString& value)
++{
++    return CSSValueCreation<ContentNamedString>{}(pool, value)->createDeprecatedCSSOMWrapper(owner);
++}
++
++void Serialize<ContentNamedString>::operator()(StringBuilder& builder, const SerializationContext& context, const ContentNamedString& value)
++{
++    if (value.isElement) {
++        builder.append("element("_s);
++        serializationForCSS(builder, context, value.name);
++        builder.append(')');
++        return;
++    }
++    builder.append("string("_s);
++    serializationForCSS(builder, context, value.name);
++    if (value.mode) {
++        builder.append(',');
++        serializationForCSS(builder, context, *value.mode);
++    }
++    builder.append(')');
++}
++
+ // MARK: - DeprecatedCSSOMValue Creation
+ 
+ Ref<DeprecatedCSSOMValue> DeprecatedCSSOMValueCreation<ContentCounterFunction>::operator()(CSSValuePool&, CSSStyleDeclaration& owner, const ContentCounterFunction& value)
+diff --git a/Source/WebCore/css/values/content/CSSContent.h b/Source/WebCore/css/values/content/CSSContent.h
+index db29ad6d..70d0883e 100644
+--- a/Source/WebCore/css/values/content/CSSContent.h
++++ b/Source/WebCore/css/values/content/CSSContent.h
+@@ -109,6 +109,15 @@ struct ContentQuote {
+ };
+ DEFINE_TYPE_WRAPPER_GET(ContentQuote, quote);
+ 
++// <named-string> = string( <custom-ident> [ , first | start | last ]? ) | element( <custom-ident> )
++struct ContentNamedString {
++    CustomIdent name;
++    std::optional<CustomIdent> mode;
++    bool isElement { false };
++
++    bool operator==(const ContentNamedString&) const = default;
++};
++
+ struct ContentLegacyAttrFunctionParameters {
+     CustomIdent name;
+     std::optional<String> fallback;
+@@ -141,7 +150,8 @@ struct Content {
+     using Quote = ContentQuote;
+     using LegacyAttrFunction = ContentLegacyAttrFunction;
+     using TargetCounter = ContentTargetCounter;
+-    using VisibleContentListItem = Variant<Text, LegacyAttrFunction, Image, CounterFunction, CountersFunction, Quote, TargetCounter>;
++    using NamedString = ContentNamedString;
++    using VisibleContentListItem = Variant<Text, LegacyAttrFunction, Image, CounterFunction, CountersFunction, Quote, TargetCounter, NamedString>;
+     using VisibleContentList = SpaceSeparatedVector<VisibleContentListItem>;
+     using AltContentListItem = Variant<Text, LegacyAttrFunction>;
+     using AltContentList = SpaceSeparatedVector<AltContentListItem>;
+@@ -210,6 +220,9 @@ template<size_t I> const auto& get(const Content::Data& value)
+ template<> struct Serialize<ContentCounterFunctionParameters> { void operator()(StringBuilder&, const SerializationContext&, const ContentCounterFunctionParameters&); };
+ template<> struct Serialize<ContentCountersFunctionParameters> { void operator()(StringBuilder&, const SerializationContext&, const ContentCountersFunctionParameters&); };
+ template<> struct Serialize<ContentTargetCounterParameters> { void operator()(StringBuilder&, const SerializationContext&, const ContentTargetCounterParameters&); };
++template<> struct Serialize<ContentNamedString> { void operator()(StringBuilder&, const SerializationContext&, const ContentNamedString&); };
++template<> struct CSSValueCreation<ContentNamedString> { Ref<CSSValue> operator()(CSSValuePool&, const ContentNamedString&); };
++template<> struct DeprecatedCSSOMValueCreation<ContentNamedString> { Ref<DeprecatedCSSOMValue> operator()(CSSValuePool&, CSSStyleDeclaration&, const ContentNamedString&); };
+ 
+ // MARK: - DeprecatedCSSOMValue Creation
+ 
+diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
+index 745a8943..de4e2a24 100644
+--- a/Source/WebCore/page/PrintContext.cpp
++++ b/Source/WebCore/page/PrintContext.cpp
+@@ -429,16 +429,7 @@ static String marginContentText(const StyleRuleMargin& margin, int pageIndex, si
+             }
+             if (i < length)
+                 ++i;
+-            auto text = quoted.toString();
+-            // 2.54.1 represents string()/element() as a Text value, which
+-            // serialises as a quoted string; resolve the exact function form
+-            // while leaving arbitrary literal text untouched.
+-            if (text.startsWith("string("_s) && text.endsWith(')') && text.find(' ') == notFound)
+-                appendResolvedString(out, text.substring(7, text.length() - 8), firstValues, startValues, lastValues);
+-            else if (text.startsWith("element("_s) && text.endsWith(')') && text.find(' ') == notFound)
+-                appendResolvedString(out, text.substring(8, text.length() - 9), firstValues, startValues, lastValues);
+-            else
+-                out.append(text);
++            out.append(quoted.toString());
+             continue;
+         }
+         unsigned identStart = i;
+diff --git a/Source/WebCore/rendering/updating/RenderTreeUpdaterGeneratedContent.cpp b/Source/WebCore/rendering/updating/RenderTreeUpdaterGeneratedContent.cpp
+index dbe59d3f..7f9434d4 100644
+--- a/Source/WebCore/rendering/updating/RenderTreeUpdaterGeneratedContent.cpp
++++ b/Source/WebCore/rendering/updating/RenderTreeUpdaterGeneratedContent.cpp
+@@ -170,6 +170,14 @@ static RenderPtr<RenderObject> createContentRenderer(const Style::Content::Count
+     return createRenderer<RenderCounter>(document, value);
+ }
+ 
++static RenderPtr<RenderObject> createContentRenderer(const Style::Content::NamedString&, const String& altText, Document& document, const Style::ComputedStyle&)
++{
++    // Only meaningful in a page margin box; elsewhere render nothing visible.
++    auto contentRenderer = createRenderer<RenderTextFragment>(document, String { " "_s });
++    contentRenderer->setAltText(altText);
++    return contentRenderer;
++}
++
+ static RenderPtr<RenderObject> createContentRenderer(const Style::Content::TargetCounter&, const String& altText, Document& document, const Style::ComputedStyle&)
+ {
+     // Phase 2 placeholder: renders empty until the page number is resolved in a
+diff --git a/Source/WebCore/style/values/content/StyleContent.cpp b/Source/WebCore/style/values/content/StyleContent.cpp
+index b96dbce1..05984b94 100644
+--- a/Source/WebCore/style/values/content/StyleContent.cpp
++++ b/Source/WebCore/style/values/content/StyleContent.cpp
+@@ -37,6 +37,23 @@
+ namespace WebCore {
+ namespace Style {
+ 
++void Serialize<ContentNamedString>::operator()(StringBuilder& builder, const CSS::SerializationContext&, const ComputedStyle&, const ContentNamedString& value)
++{
++    if (value.isElement) {
++        builder.append("element("_s);
++        builder.append(value.name);
++        builder.append(')');
++        return;
++    }
++    builder.append("string("_s);
++    builder.append(value.name);
++    if (!value.mode.isEmpty()) {
++        builder.append(',');
++        builder.append(value.mode);
++    }
++    builder.append(')');
++}
++
+ void Serialize<ContentTargetCounter>::operator()(StringBuilder& builder, const CSS::SerializationContext&, const ComputedStyle&, const ContentTargetCounter& value)
+ {
+     builder.append("target-counter(attr("_s, value.attribute, "), "_s, value.counterName, ")"_s);
+@@ -103,6 +120,14 @@ auto ToCSS<Content::Data>::operator()(const Content::Data& value, const Style::C
+                             CSS::CustomIdent { AtomString { counter.counterName } },
+                         }
+                     };
++                },
++                [&](const Content::NamedString& named) -> CSS::Content::VisibleContentListItem {
++                    CSS::Content::NamedString result;
++                    result.name = CSS::CustomIdent { AtomString { named.name } };
++                    result.isElement = named.isElement;
++                    if (!named.mode.isEmpty())
++                        result.mode = CSS::CustomIdent { AtomString { named.mode } };
++                    return result;
+                 }
+             );
+         });
+@@ -186,6 +211,13 @@ auto ToStyle<CSS::Content::Data>::operator()(const CSS::Content::Data& value, co
+                         WTF::String { toStyle(counter->attribute, state).value },
+                         WTF::String { toStyle(counter->counterName, state).value },
+                     };
++                },
++                [&](const CSS::Content::NamedString& named) -> Content::VisibleContentListItem {
++                    return Content::NamedString {
++                        WTF::String { toStyle(named.name, state).value },
++                        named.mode ? WTF::String { toStyle(*named.mode, state).value } : WTF::String { },
++                        named.isElement,
++                    };
+                 }
+             );
+         });
+diff --git a/Source/WebCore/style/values/content/StyleContent.h b/Source/WebCore/style/values/content/StyleContent.h
+index 2298952d..4e9adc4c 100644
+--- a/Source/WebCore/style/values/content/StyleContent.h
++++ b/Source/WebCore/style/values/content/StyleContent.h
+@@ -100,13 +100,24 @@ struct ContentTargetCounter {
+ };
+ template<> struct Serialize<ContentTargetCounter> { void operator()(StringBuilder&, const CSS::SerializationContext&, const ComputedStyle&, const ContentTargetCounter&); };
+ 
++struct ContentNamedString {
++    WTF::String name;
++    WTF::String mode;
++    bool isElement { false };
++
++    bool operator==(const ContentNamedString&) const = default;
++};
++
++template<> struct Serialize<ContentNamedString> { void operator()(StringBuilder&, const CSS::SerializationContext&, const ComputedStyle&, const ContentNamedString&); };
++
+ struct Content {
+     using Text = ContentText;
+     using Image = ContentImage;
+     using Counter = ContentCounter;
+     using Quote = ContentQuote;
+     using TargetCounter = ContentTargetCounter;
+-    using VisibleContentListItem = Variant<Text, Image, Counter, Quote, TargetCounter>;
++    using NamedString = ContentNamedString;
++    using VisibleContentListItem = Variant<Text, Image, Counter, Quote, TargetCounter, NamedString>;
+     using VisibleContentList = SpaceSeparatedFixedVector<VisibleContentListItem>;
+ 
+     // FIXME: This struct could be optimized down to a pointer when unused by using TrailingArray.

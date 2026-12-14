@@ -1,0 +1,17 @@
+diff --git a/Source/WebCore/style/PageRuleCollector.cpp b/Source/WebCore/style/PageRuleCollector.cpp
+index 2c913515..5b0f21a1 100644
+--- a/Source/WebCore/style/PageRuleCollector.cpp
++++ b/Source/WebCore/style/PageRuleCollector.cpp
+@@ -119,9 +119,10 @@ void PageRuleCollector::matchPageRulesForList(Vector<Ref<StyleRulePage>>& matche
+         if (!checkPageSelectorComponents(rule->selector(), isLeftPage, isFirstPage, pageName))
+             continue;
+ 
+-        // If the rule has no properties to apply, then ignore it.
++        // A page rule with neither declarations nor margin boxes applies
++        // nothing, but a margin-box-only @page must still be collected.
+         Ref properties = rule->properties();
+-        if (properties->isEmpty())
++        if (properties->isEmpty() && rule->childRules().isEmpty())
+             continue;
+ 
+         // Add this rule to our list of matched rules.

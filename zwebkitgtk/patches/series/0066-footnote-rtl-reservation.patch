@@ -1,0 +1,96 @@
+diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
+index 1bb297a8..bec87ff4 100644
+--- a/Source/WebCore/page/PrintContext.cpp
++++ b/Source/WebCore/page/PrintContext.cpp
+@@ -1186,22 +1186,62 @@ int PrintContext::measuredContentInkEnd(RenderView& view) const
+     return measured;
+ }
+ 
++// Plan 013: a run's shaping direction follows its *text*, not the inherited
++// `direction`. Latin inside an RTL note must stay left-to-right, or its glyphs
++// are drawn reversed.
++static bool textIsRtl(const String& text)
++{
++    for (unsigned i = 0; i < text.length(); ++i) {
++        UChar c = text[i];
++        if ((c >= 0x0590 && c <= 0x08FF)      // Hebrew, Arabic, Syriac, Thaana, NKo, Samaritan
++            || (c >= 0xFB1D && c <= 0xFDFF)   // Hebrew/Arabic presentation forms A
++            || (c >= 0xFE70 && c <= 0xFEFF))  // Arabic presentation forms B
++            return true;
++    }
++    return false;
++}
++
+ static void collectRunningTextRuns(Node& node, const Style::ComputedStyle& style, Vector<PrintContext::RunningTextRun>& runs)
+ {
+     if (auto* text = dynamicDowncast<Text>(node)) {
+         auto value = text->data().simplifyWhiteSpace(deprecatedIsSpaceOrNewline);
+         if (value.isEmpty())
+             return;
+-        PrintContext::RunningTextRun run;
+-        run.text = value;
+-        run.rtl = style.writingMode().isInlineFlipped();
+-        run.fontSize = style.fontCascade().size();
+-        run.fontWeight = static_cast<float>(style.fontDescription().weight());
+-        run.family = style.fontDescription().firstFamily().name;
+-        if (auto slope = style.fontDescription().fontStyleSlope(); slope && *slope)
+-            run.fontStyle = "italic"_s;
+-        run.color = style.color();
+-        runs.append(WTF::move(run));
++        // Plan 013: segment a mixed text node by script so each run carries the
++        // direction of its own characters. A single flag for the whole node
++        // reverses Latin words inside an Arabic note.
++        auto makeRun = [&](const String& segment) {
++            PrintContext::RunningTextRun run;
++            run.text = segment;
++            run.rtl = textIsRtl(segment);
++            run.fontSize = style.fontCascade().size();
++            run.fontWeight = static_cast<float>(style.fontDescription().weight());
++            run.family = style.fontDescription().firstFamily().name;
++            if (auto slope = style.fontDescription().fontStyleSlope(); slope && *slope)
++                run.fontStyle = "italic"_s;
++            run.color = style.color();
++            return run;
++        };
++        unsigned start = 0;
++        bool currentRtl = textIsRtl(value.substring(0, 1));
++        for (unsigned i = 1; i <= value.length(); ++i) {
++            bool boundary = i == value.length();
++            if (!boundary) {
++                UChar c = value[i];
++                bool isSpace = c == ' ' || c == '\t' || c == '\n';
++                if (isSpace)
++                    continue; // spaces stay with the preceding segment
++                bool rtl = textIsRtl(value.substring(i, 1));
++                if (rtl != currentRtl) {
++                    boundary = true;
++                    currentRtl = rtl;
++                }
++            }
++            if (boundary) {
++                runs.append(makeRun(value.substring(start, i - start)));
++                start = i;
++            }
++        }
+         return;
+     }
+     for (auto* child = node.firstChild(); child; child = child->nextSibling()) {
+@@ -1214,7 +1254,7 @@ static void collectRunningTextRuns(Node& node, const Style::ComputedStyle& style
+             if (element->hasTagName(HTMLNames::brTag)) {
+                 PrintContext::RunningTextRun lineBreak;
+                 lineBreak.lineBreak = true;
+-                lineBreak.rtl = childStyle->writingMode().isInlineFlipped();
++                lineBreak.rtl = false;
+                 lineBreak.fontSize = childStyle->fontCascade().size();
+                 lineBreak.fontWeight = static_cast<float>(childStyle->fontDescription().weight());
+                 lineBreak.family = childStyle->fontDescription().firstFamily().name;
+@@ -1750,8 +1790,7 @@ void PrintContext::collectFootnoteData(float contentWidth)
+                     || hasBorder(style.borderRightStyle(), style.borderRightWidth())
+                     || hasBorder(style.borderBottomStyle(), style.borderBottomWidth())
+                     || hasBorder(style.borderLeftStyle(), style.borderLeftWidth())
+-                    || !writingMode.isHorizontal()
+-                    || writingMode.isInlineFlipped())
++                    || !writingMode.isHorizontal())
+                     m_allFootnotesSupported = false;
+ 
+                 // Page 0 is a placeholder; computeFootnotes() assigns the page.

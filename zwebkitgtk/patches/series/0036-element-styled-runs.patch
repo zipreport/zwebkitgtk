@@ -1,0 +1,270 @@
+diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
+index baeaec81..cfb0a5f7 100644
+--- a/Source/WebCore/page/PrintContext.cpp
++++ b/Source/WebCore/page/PrintContext.cpp
+@@ -786,6 +786,43 @@ static bool isFootnoteStyle(const Style::ComputedStyle& style)
+     return false;
+ }
+ 
++static void collectRunningTextRuns(Node& node, const Style::ComputedStyle& style, Vector<PrintContext::RunningTextRun>& runs)
++{
++    if (auto* text = dynamicDowncast<Text>(node)) {
++        auto value = text->data().simplifyWhiteSpace(deprecatedIsSpaceOrNewline);
++        if (value.isEmpty())
++            return;
++        PrintContext::RunningTextRun run;
++        run.text = value;
++        run.fontSize = style.fontCascade().size();
++        run.fontWeight = static_cast<float>(style.fontDescription().weight());
++        run.family = style.fontDescription().firstFamily().name;
++        if (auto slope = style.fontDescription().fontStyleSlope(); slope && *slope)
++            run.fontStyle = "italic"_s;
++        run.color = style.color();
++        runs.append(WTF::move(run));
++        return;
++    }
++    for (auto* child = node.firstChild(); child; child = child->nextSibling()) {
++        const Style::ComputedStyle* childStyle = &style;
++        if (auto* element = dynamicDowncast<Element>(*child)) {
++            if (auto* renderStyle = element->renderStyle())
++                childStyle = renderStyle;
++        }
++        auto before = runs.size();
++        collectRunningTextRuns(*child, *childStyle, runs);
++        if (runs.size() > before && child->isElementNode()) {
++            PrintContext::RunningTextRun space;
++            space.text = " "_s;
++            space.fontSize = childStyle->fontCascade().size();
++            space.fontWeight = static_cast<float>(childStyle->fontDescription().weight());
++            space.family = childStyle->fontDescription().firstFamily().name;
++            space.color = childStyle->color();
++            runs.append(WTF::move(space));
++        }
++    }
++}
++
+ static String elementTextForStringSet(Element& element)
+ {
+     // textContent() joins block children without separators and innerText()
+@@ -977,6 +1014,14 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex,
+                                 }
+                                 value = content;
+                             }
++                            if (entry.usesContent && !m_runningStringRuns.contains(entry.name)) {
++                                Vector<RunningTextRun> runs;
++                                if (auto* element = renderElement->element()) {
++                                    if (auto* renderStyle = element->renderStyle())
++                                        collectRunningTextRuns(*element, *renderStyle, runs);
++                                }
++                                m_runningStringRuns.set(entry.name, WTF::move(runs));
++                            }
+                             if (!m_runningStringStyles.contains(entry.name)) {
+                                 RunningStyle runningStyle;
+                                 runningStyle.fontSize = style.fontCascade().size();
+@@ -1162,11 +1207,10 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex,
+ 
+                 // `content: element(name)` adopts the running element's text
+                 // style unless the margin rule overrides it.
+-                if (rawContent.contains("element("_s)) {
+-                    auto open = rawContent.find("element("_s);
+-                    auto close = rawContent.find(')', open);
+-                    if (open != notFound && close != notFound) {
+-                        auto runningName = rawContent.substring(open + 8, close - open - 8).simplifyWhiteSpace(deprecatedIsSpaceOrNewline);
++                auto trimmedContent = rawContent.simplifyWhiteSpace(deprecatedIsSpaceOrNewline);
++                if (trimmedContent.startsWith("element("_s) && trimmedContent.endsWith(')')) {
++                    {
++                        auto runningName = trimmedContent.substring(8, trimmedContent.length() - 9);
+                         if (auto it = m_runningStringStyles.find(AtomString { runningName }); it != m_runningStringStyles.end()) {
+                             auto& runningStyle = it->value;
+                             if (!isSpecified(CSSPropertyFontSize) && runningStyle.fontSize > 0)
+@@ -1180,14 +1224,18 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex,
+                             if (!isSpecified(CSSPropertyColor) && runningStyle.color.isValid())
+                                 box.color = runningStyle.color;
+                         }
++                        if (auto runsIt = m_runningStringRuns.find(AtomString { runningName }); runsIt != m_runningStringRuns.end())
++                            box.runs = runsIt->value;
+                     }
+                 }
+                 if (auto it = boxIndexByName.find(name); it != boxIndexByName.end()) {
+                     // Cascade per property: a higher-priority rule only
+                     // overrides the properties it actually declares.
+                     auto& previous = boxes[it->value];
+-                    if (isSpecified(CSSPropertyContent))
++                    if (isSpecified(CSSPropertyContent)) {
+                         previous.text = box.text;
++                        previous.runs = box.runs;
++                    }
+                     if (isSpecified(CSSPropertyFontSize))
+                         previous.fontSize = box.fontSize;
+                     if (isSpecified(CSSPropertyColor))
+diff --git a/Source/WebCore/page/PrintContext.h b/Source/WebCore/page/PrintContext.h
+index 0cdff3e2..f4760a2c 100644
+--- a/Source/WebCore/page/PrintContext.h
++++ b/Source/WebCore/page/PrintContext.h
+@@ -80,6 +80,16 @@ public:
+ 
+     WEBCORE_EXPORT void spoolRect(GraphicsContext& ctx, const IntRect&);
+ 
++    // A styled text segment of a running element (`content: element()`).
++    struct RunningTextRun {
++        String text;
++        float fontSize { 0 };
++        float fontWeight { 0 };
++        String family;
++        String fontStyle;
++        Color color;
++    };
++
+     // WebPrint: CSS Paged Media margin boxes (@page { @top-left { .. } }) that
+     // match the given page, with `content` resolved (strings + counters).
+     struct MarginBox {
+@@ -99,6 +109,8 @@ public:
+         float maxWidth { 0 };
+         float minHeight { 0 };
+         float maxHeight { 0 };
++        // Styled runs for `content: element(name)` (empty = paint `text`).
++        Vector<RunningTextRun> runs;
+     };
+     WEBCORE_EXPORT Vector<MarginBox> marginBoxesForPage(int pageIndex, size_t totalPages) const;
+     WEBCORE_EXPORT WritingMode pageWritingMode() const;
+@@ -176,6 +188,7 @@ private:
+         Color color;
+     };
+     mutable HashMap<AtomString, RunningStyle> m_runningStringStyles;
++    mutable HashMap<AtomString, Vector<RunningTextRun>> m_runningStringRuns;
+     // WebPrint: per-page blankness (for `@page :blank`), computed once.
+     mutable bool m_pageBlankComputed { false };
+     mutable Vector<bool> m_pageBlank;
+diff --git a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+index 6dc4d459..ae03e783 100644
+--- a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
++++ b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+@@ -635,6 +635,28 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+             const float contentRight = paperWidthPx - marginRightPx;
+             const float third = (contentRight - contentLeft) / 3.0f;
+ 
++            auto makeFont = [&](float cssSize, const String& familyValue, float weightValue, const String& styleValue) {
++                float size = (cssSize > 0 ? cssSize : 12.0f) * m_yDPI / 96.0f;
++                String family = familyValue;
++                if (auto comma = family.find(','); comma != notFound)
++                    family = family.left(comma);
++                family = family.trim(isASCIIWhitespace<UChar>);
++                if (family.length() >= 2 && (family[0] == '"' || family[0] == '\'') && family[family.length() - 1] == family[0])
++                    family = family.substring(1, family.length() - 2);
++                FontCascadeDescription description;
++                description.setOneFamily(family.isEmpty() ? AtomString("Helvetica"_s) : AtomString(family));
++                if (weightValue > 0)
++                    description.setWeight(FontSelectionValue(weightValue));
++                if (styleValue.startsWithIgnoringASCIICase("italic"_s)
++                    || styleValue.startsWithIgnoringASCIICase("oblique"_s))
++                    description.setIsItalic(true);
++                description.setSpecifiedSize(size);
++                description.setComputedSize(size);
++                FontCascade font(WTF::move(description));
++                font.update(nullptr);
++                return font;
++            };
++
+             auto drawBox = [&](const PrintContext::MarginBox& box, float left, float right, float y, Anchor fallback, float radians, bool clipRegion, float maxLength) {
+                 if (box.text.isEmpty())
+                     return;
+@@ -670,17 +692,88 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+                 family = family.trim(isASCIIWhitespace<UChar>);
+                 if (family.length() >= 2 && (family[0] == '"' || family[0] == '\'') && family[family.length() - 1] == family[0])
+                     family = family.substring(1, family.length() - 2);
+-                FontCascadeDescription description;
+-                description.setOneFamily(family.isEmpty() ? AtomString("Helvetica"_s) : AtomString(family));
+-                if (box.fontWeight > 0)
+-                    description.setWeight(FontSelectionValue(box.fontWeight));
+-                if (box.fontStyle.startsWithIgnoringASCIICase("italic"_s)
+-                    || box.fontStyle.startsWithIgnoringASCIICase("oblique"_s))
+-                    description.setIsItalic(true);
+-                description.setSpecifiedSize(fontSize);
+-                description.setComputedSize(fontSize);
+-                FontCascade font(WTF::move(description));
+-                font.update(nullptr);
++                FontCascade font = makeFont(fpx, family, box.fontWeight, box.fontStyle);
++
++                if (!box.runs.isEmpty()) {
++                    // Styled runs (content: element(name)): wrap across runs,
++                    // keeping each segment's font and colour.
++                    struct Segment {
++                        String text;
++                        unsigned fontIndex { 0 };
++                        Color color;
++                        float x { 0 };
++                        float width { 0 };
++                    };
++                    struct Line {
++                        Vector<Segment> segments;
++                        float width { 0 };
++                        float maxFontSize { 0 };
++                    };
++                    Vector<FontCascade> runFonts;
++                    Vector<float> runSizes;
++                    for (auto& run : box.runs) {
++                        runFonts.append(makeFont(run.fontSize, run.family, run.fontWeight, run.fontStyle));
++                        runSizes.append((run.fontSize > 0 ? run.fontSize : fpx) * static_cast<float>(m_yDPI) / 96.0f);
++                    }
++                    Vector<Line> lines;
++                    Line currentLine;
++                    bool lineHasContent = false;
++                    for (unsigned fi = 0; fi < box.runs.size(); ++fi) {
++                        auto& run = box.runs[fi];
++                        Vector<String> words;
++                        unsigned wordStart = 0;
++                        for (unsigned i = 0; i <= run.text.length(); ++i) {
++                            if (i == run.text.length() || isASCIIWhitespace(run.text[i])) {
++                                if (i > wordStart)
++                                    words.append(run.text.substring(wordStart, i - wordStart));
++                                wordStart = i + 1;
++                            }
++                        }
++                        for (auto& word : words) {
++                            float wordWidth = runFonts[fi].width(TextRun(word));
++                            float spaceWidth = lineHasContent ? runFonts[fi].width(TextRun(String { " "_s })) : 0;
++                            if (lineHasContent && maxLength > 0 && currentLine.width + spaceWidth + wordWidth > maxLength) {
++                                lines.append(WTF::move(currentLine));
++                                currentLine = Line { };
++                                lineHasContent = false;
++                                spaceWidth = 0;
++                            }
++                            float x = currentLine.width + spaceWidth;
++                            currentLine.segments.append(Segment { word, fi, run.color, x, wordWidth });
++                            currentLine.width = x + wordWidth;
++                            currentLine.maxFontSize = std::max(currentLine.maxFontSize, runSizes[fi]);
++                            lineHasContent = true;
++                        }
++                    }
++                    if (!currentLine.segments.isEmpty())
++                        lines.append(WTF::move(currentLine));
++
++                    float totalHeight = 0;
++                    for (auto& line : lines)
++                        totalHeight += line.maxFontSize * 1.2f;
++                    float startBaseline = 0;
++                    if (!lines.isEmpty())
++                        startBaseline = -(totalHeight - lines[0].maxFontSize * 1.2f) / 2.0f + lines[0].maxFontSize * 0.35f;
++
++                    GraphicsContextStateSaver saver(graphicsContext);
++                    if (clipRegion)
++                        graphicsContext.clip(FloatRect(left - 1.0f, -10000.0f, (right - left) + 2.0f, paperHeightPx + 20000.0f));
++                    graphicsContext.translate(x, y);
++                    if (radians)
++                        graphicsContext.rotate(radians);
++                    float yCursor = startBaseline;
++                    for (auto& line : lines) {
++                        float originX = anchor == Anchor::Center ? -line.width / 2.0f
++                            : (anchor == Anchor::Right ? -line.width : 0.0f);
++                        for (auto& segment : line.segments) {
++                            graphicsContext.setFillColor(segment.color.isValid() ? segment.color : Color::black);
++                            runFonts[segment.fontIndex].drawText(graphicsContext, TextRun(segment.text),
++                                FloatPoint(originX + segment.x, yCursor));
++                        }
++                        yCursor += line.maxFontSize * 1.2f;
++                    }
++                    return;
++                }
+ 
+                 // Greedy line breaking within the band's inline extent. A
+                 // rotated band advances its lines along the rotated y axis, so

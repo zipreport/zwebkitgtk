@@ -1,0 +1,3 @@
+# ZWebKitGTK tooling workspace (tarball cache + build tree).
+cache/
+build/

@@ -1,0 +1,52 @@
+diff --git a/Source/WebCore/css/parser/CSSPropertyParserConsumer+Content.cpp b/Source/WebCore/css/parser/CSSPropertyParserConsumer+Content.cpp
+index f9166974..d5b24cda 100644
+--- a/Source/WebCore/css/parser/CSSPropertyParserConsumer+Content.cpp
++++ b/Source/WebCore/css/parser/CSSPropertyParserConsumer+Content.cpp
+@@ -277,6 +277,9 @@ static std::optional<CSS::Content> consumeUnresolvedContent(CSSParserTokenRange&
+         case CSSValueCounters:
+             return consumeUnresolvedContentCountersFunction(consumeFunction(range), state);
+         case CSSValueString: {
++            // `string()` is only valid in a page margin box (CSS GCPM).
++            if (state.currentRule != StyleRuleType::Page && state.currentRule != StyleRuleType::Margin)
++                return std::nullopt;
+             // string( <custom-ident> [ , first | start | last ]? )
+             auto args = consumeFunction(range);
+             auto token = args.consumeIncludingWhitespace();
+diff --git a/Source/WebCore/page/Settings.yaml b/Source/WebCore/page/Settings.yaml
+index 84160bcc..c6417c32 100644
+--- a/Source/WebCore/page/Settings.yaml
++++ b/Source/WebCore/page/Settings.yaml
+@@ -496,6 +496,12 @@ WebGLErrorsToConsoleEnabled:
+     WebCore:
+       default: true
+ 
++WebPrintPagedMedia:
++  type: bool
++  defaultValue:
++    WebCore:
++      default: true
++
+ WebRTCEncryptionEnabled:
+   type: bool
+   defaultValue:
+diff --git a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+index 03152fc1..5c0e6ff0 100644
+--- a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
++++ b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+@@ -39,6 +39,7 @@
+ #include <WebCore/FrameDestructionObserverInlines.h>
+ #include <WebCore/FrameLoader.h>
+ #include <WebCore/GraphicsContextSkia.h>
++#include <WebCore/Settings.h>
+ #include <WebCore/GraphicsContextStateSaver.h>
+ #include <WebCore/IntRect.h>
+ #include <WebCore/TextRun.h>
+@@ -550,7 +551,7 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+ 
+     // WebPrint M3: paint the page's CSS margin boxes (@page { @top-* .. }) into
+     // the page margins, driven by the parsed stylesheet (see PrintContext).
+-    {
++    if (m_printContext->frame() && m_printContext->frame()->settings().webPrintPagedMedia()) {
+         using namespace WebCore;
+         double marginLeftPx = gtk_page_setup_get_left_margin(m_pageSetup.get(), GTK_UNIT_INCH) * m_xDPI;
+         double marginTopPx = gtk_page_setup_get_top_margin(m_pageSetup.get(), GTK_UNIT_INCH) * m_yDPI;

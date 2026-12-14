@@ -1,0 +1,95 @@
+diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
+index dfc5c0fd..6df016dd 100644
+--- a/Source/WebCore/page/PrintContext.cpp
++++ b/Source/WebCore/page/PrintContext.cpp
+@@ -61,6 +61,7 @@
+ #include <wtf/text/StringBuilder.h>
+ #include "RenderView.h"
+ #include "Settings.h"
++#include "StyleColorResolver.h"
+ #include "StyleComputedStyle+GettersInlines.h"
+ #include "StyleDocumentScope.h"
+ #include "StylePrimitiveNumericTypes+Evaluation.h"
+@@ -1046,6 +1047,15 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex,
+                                 if (auto slope = style.fontDescription().fontStyleSlope(); slope && *slope)
+                                     runningStyle.fontStyle = "italic"_s;
+                                 runningStyle.color = style.color();
++                                if (auto* renderBox = dynamicDowncast<RenderBox>(*renderElement)) {
++                                    Style::ColorResolver colorResolver { style };
++                                    auto background = colorResolver.colorResolvingCurrentColor(style.backgroundColor());
++                                    if (background.isValid() && background.isVisible()) {
++                                        runningStyle.background = background;
++                                        runningStyle.backgroundWidth = renderBox->borderBoxWidth().toFloat();
++                                        runningStyle.backgroundHeight = renderBox->borderBoxHeight().toFloat();
++                                    }
++                                }
+                                 m_runningStringStyles.set(entry.name, WTF::move(runningStyle));
+                             }
+                             m_runningStringEntries.append({ entry.name, renderElement->absoluteBoundingBoxRect().y(), value });
+@@ -1239,6 +1249,11 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex,
+                                 box.fontWeight = runningStyle.fontWeight;
+                             if (!isSpecified(CSSPropertyColor) && runningStyle.color.isValid())
+                                 box.color = runningStyle.color;
++                            if (!isSpecified(CSSPropertyBackgroundColor) && runningStyle.background.isValid()) {
++                                box.background = runningStyle.background;
++                                box.backgroundWidth = runningStyle.backgroundWidth;
++                                box.backgroundHeight = runningStyle.backgroundHeight;
++                            }
+                         }
+                         if (auto runsIt = m_runningStringRuns.find(AtomString { runningName }); runsIt != m_runningStringRuns.end())
+                             box.runs = runsIt->value;
+@@ -1251,6 +1266,9 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex,
+                     if (isSpecified(CSSPropertyContent)) {
+                         previous.text = box.text;
+                         previous.runs = box.runs;
++                        previous.background = box.background;
++                        previous.backgroundWidth = box.backgroundWidth;
++                        previous.backgroundHeight = box.backgroundHeight;
+                     }
+                     if (isSpecified(CSSPropertyFontSize))
+                         previous.fontSize = box.fontSize;
+diff --git a/Source/WebCore/page/PrintContext.h b/Source/WebCore/page/PrintContext.h
+index 171f59f8..577c76f8 100644
+--- a/Source/WebCore/page/PrintContext.h
++++ b/Source/WebCore/page/PrintContext.h
+@@ -115,6 +115,10 @@ public:
+         float maxHeight { 0 };
+         // Styled runs for `content: element(name)` (empty = paint `text`).
+         Vector<RunningTextRun> runs;
++        // The running element's own background box (natural CSS px).
++        Color background;
++        float backgroundWidth { 0 };
++        float backgroundHeight { 0 };
+     };
+     WEBCORE_EXPORT Vector<MarginBox> marginBoxesForPage(int pageIndex, size_t totalPages) const;
+     WEBCORE_EXPORT WritingMode pageWritingMode() const;
+@@ -190,6 +194,9 @@ private:
+         String family;
+         String fontStyle;
+         Color color;
++        Color background;
++        float backgroundWidth { 0 };
++        float backgroundHeight { 0 };
+     };
+     mutable HashMap<AtomString, RunningStyle> m_runningStringStyles;
+     mutable HashMap<AtomString, Vector<RunningTextRun>> m_runningStringRuns;
+diff --git a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+index b2dbdbf4..0f3df01b 100644
+--- a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
++++ b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+@@ -781,6 +781,15 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+                     graphicsContext.translate(x, y);
+                     if (radians)
+                         graphicsContext.rotate(radians);
++                    if (box.background.isValid() && box.background.isVisible()
++                        && box.backgroundWidth > 0 && box.backgroundHeight > 0) {
++                        float backgroundWidth = box.backgroundWidth * static_cast<float>(m_xDPI) / 96.0f;
++                        float backgroundHeight = box.backgroundHeight * static_cast<float>(m_yDPI) / 96.0f;
++                        float backgroundLeft = anchor == Anchor::Center ? -backgroundWidth / 2.0f
++                            : (anchor == Anchor::Right ? -backgroundWidth : 0.0f);
++                        graphicsContext.fillRect(FloatRect(backgroundLeft, -backgroundHeight / 2.0f,
++                            backgroundWidth, backgroundHeight), box.background);
++                    }
+                     float yCursor = startBaseline;
+                     for (auto& line : lines) {
+                         float originX = anchor == Anchor::Center ? -line.width / 2.0f

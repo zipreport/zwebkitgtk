@@ -1,0 +1,200 @@
+diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
+index 37e33406..663ce7d5 100644
+--- a/Source/WebCore/page/PrintContext.cpp
++++ b/Source/WebCore/page/PrintContext.cpp
+@@ -34,6 +34,7 @@
+ #include "FontMetrics.h"
+ #include "FrameDestructionObserverInlines.h"
+ #include "GraphicsContext.h"
++#include "HTMLNames.h"
+ #include "LocalFrame.h"
+ #include "LocalFrameInlines.h"
+ #include "LocalFrameView.h"
+@@ -385,6 +386,54 @@ void PrintContext::computePageRectsWithPageSizeInternal(const FloatSize& pageSiz
+     RELEASE_LOG(Printing, "Computed page rects with page size. Page rects count = %zu pageCount = %u", m_pageRects.size(), pageCount);
+ }
+ 
++// Plan 010: only content that plan 009 cannot reflow needs a width-constrained
++// subtree layout. Plain text/images with a solid background stay on 009's flow
++// path; nested blocks and fidelity features take the exact layout.
++static bool runningElementNeedsSubtreeLayout(RenderBox& root)
++{
++    auto& style = root.style();
++    if (!style.writingMode().isHorizontal()
++        || Style::hasImageInAnyLayer(style.backgroundLayers())
++        || style.hasTransformRelatedProperty()
++        || !style.filter().isNone()
++        || !style.clipPath().isNone()
++        || !style.boxShadow().isNone()
++        || style.border().hasBorderRadius()
++        || root.borderTop().toFloat() != 0.0f
++        || root.borderRight().toFloat() != 0.0f
++        || root.borderBottom().toFloat() != 0.0f
++        || root.borderLeft().toFloat() != 0.0f
++        || root.paddingTop().toFloat() != 0.0f
++        || root.paddingRight().toFloat() != 0.0f
++        || root.paddingBottom().toFloat() != 0.0f
++        || root.paddingLeft().toFloat() != 0.0f)
++        return true;
++
++    std::function<bool(RenderObject&)> hasNestedBlock = [&](RenderObject& object) {
++        if (auto* block = dynamicDowncast<RenderBlock>(object); block && block != &root)
++            return true;
++        for (auto* child = object.firstChildSlow(); child; child = child->nextSibling()) {
++            if (hasNestedBlock(*child))
++                return true;
++        }
++        return false;
++    };
++    return hasNestedBlock(root);
++}
++
++void PrintContext::restoreRunningElementStyles()
++{
++    for (auto& entry : m_runningElementStyles) {
++        if (!entry.element)
++            continue;
++        if (entry.hadStyle)
++            entry.element->setAttribute(HTMLNames::styleAttr, AtomString(entry.originalStyle));
++        else
++            entry.element->removeAttribute(HTMLNames::styleAttr);
++    }
++    m_runningElementStyles.clear();
++}
++
+ void PrintContext::begin(float width, float height)
+ {
+     // Print parameters can change on reuse: drop per-print caches.
+@@ -420,6 +469,44 @@ void PrintContext::begin(float width, float height)
+     FloatSize originalPageSize = FloatSize(width, height);
+     FloatSize minLayoutSize = frame->resizePageRectsKeepingRatio(originalPageSize, FloatSize(width * minimumShrinkFactor(), height * minimumShrinkFactor()));
+ 
++    // Plan 010: wide running elements were painted at their natural width and
++    // scaled. Constrain them to the margin-box width before print layout so
++    // their subtrees reflow. Only elements wider than the box are touched;
++    // narrower author content keeps its width. Styles are restored in end().
++    restoreRunningElementStyles();
++    if (m_runningElementWidth > 0) {
++        if (auto* document = frame->document()) {
++            std::function<void(Element&)> constrain = [&](Element& element) {
++                if (auto* renderStyle = element.renderStyle()) {
++                    auto left = renderStyle->left().tryFixed();
++                    if (renderStyle->position() == PositionType::Absolute
++                        && left && left->unresolvedValue() < -99999) {
++                        if (auto* renderBox = dynamicDowncast<RenderBox>(element.renderer())) {
++                            if (renderBox->borderBoxWidth().toFloat() > m_runningElementWidth
++                                && runningElementNeedsSubtreeLayout(*renderBox)) {
++                                bool hadStyle = element.hasAttribute(HTMLNames::styleAttr);
++                                String original = element.getAttribute(HTMLNames::styleAttr);
++                                StringBuilder updated;
++                                updated.append(original);
++                                if (!original.isEmpty())
++                                    updated.append(';');
++                                updated.append("width:"_s);
++                                updated.append(String::number(m_runningElementWidth));
++                                updated.append("px"_s);
++                                element.setAttribute(HTMLNames::styleAttr, AtomString(updated.toString()));
++                                m_runningElementStyles.append({ &element, original, hadStyle });
++                            }
++                        }
++                    }
++                }
++                for (auto* child = element.firstElementChild(); child; child = child->nextElementSibling())
++                    constrain(*child);
++            };
++            if (auto* root = document->documentElement())
++                constrain(*root);
++        }
++    }
++
+     // This changes layout, so callers need to make sure that they don't paint to screen while in printing mode.
+     frame->setPrinting(true, minLayoutSize, originalPageSize, maximumShrinkFactor() / minimumShrinkFactor(), AdjustViewSize::Yes);
+ }
+@@ -2014,6 +2101,7 @@ void PrintContext::end()
+     ASSERT(m_isPrinting);
+     m_isPrinting = false;
+     frame->setPrinting(false, FloatSize(), FloatSize(), 0, AdjustViewSize::Yes);
++    restoreRunningElementStyles();
+     m_linkedDestinations = nullptr;
+ }
+ 
+diff --git a/Source/WebCore/page/PrintContext.h b/Source/WebCore/page/PrintContext.h
+index 7256b2c1..e7d1882c 100644
+--- a/Source/WebCore/page/PrintContext.h
++++ b/Source/WebCore/page/PrintContext.h
+@@ -202,6 +202,11 @@ public:
+     // selected paper/margins. Test-only dump metadata; 0 until set.
+     void setPointsPerLayoutUnit(float value) { m_pointsPerLayoutUnit = value; }
+ 
++    // WebPrint: constrain wide running elements to the margin-box width before
++    // print layout so their subtrees reflow instead of being scaled. CSS px;
++    // 0 disables the pass. Originals are restored in end().
++    void setRunningElementWidth(float cssPx) { m_runningElementWidth = cssPx; }
++
+     // WebPrint: element id -> 1-based page, the basis for target-counter
+     // (cross-references). Computed from the laid-out page rects.
+     WEBCORE_EXPORT const HashMap<String, unsigned>& targetPages() const;
+@@ -268,6 +273,14 @@ private:
+     mutable HashMap<AtomString, RunningStyle> m_runningStringStyles;
+     mutable HashMap<AtomString, Vector<RunningTextRun>> m_runningStringRuns;
+     mutable HashMap<AtomString, Vector<RunningTextRun>> m_runningStringFlowRuns;
++    struct RunningElementStyle {
++        RefPtr<Element> element;
++        String originalStyle;
++        bool hadStyle { false };
++    };
++    Vector<RunningElementStyle> m_runningElementStyles;
++    float m_runningElementWidth { 0 }; // CSS px; 0 = disabled
++    void restoreRunningElementStyles();
+     // WebPrint: per-page blankness (for `@page :blank`), computed once.
+     mutable bool m_pageBlankComputed { false };
+     mutable Vector<bool> m_pageBlank;
+diff --git a/Source/WebKit/WebProcess/WebPage/WebPage.cpp b/Source/WebKit/WebProcess/WebPage/WebPage.cpp
+index 979839e2..a41b21d6 100644
+--- a/Source/WebKit/WebProcess/WebPage/WebPage.cpp
++++ b/Source/WebKit/WebProcess/WebPage/WebPage.cpp
+@@ -7003,6 +7003,9 @@ void WebPage::beginPrinting(FrameIdentifier frameID, const PrintInfo& printInfo)
+ 
+     auto computedPageSize = printContext->computedPageSize(FloatSize(printInfo.availablePaperWidth, printInfo.availablePaperHeight), printInfo.margin);
+ 
++    // Plan 010: the usable width is in points; the margin-box third (top-left/
++    // center/right) in CSS px is (availablePaperWidth * 96/72) / 3.
++    printContext->setRunningElementWidth(printInfo.availablePaperWidth * (96.0f / 72.0f) / 3.0f);
+     printContext->begin(computedPageSize.width(), computedPageSize.height());
+ 
+     // PrintContext::begin() performed a synchronous layout which might have executed a
+diff --git a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+index c7bc4396..554a8858 100644
+--- a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
++++ b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+@@ -718,6 +718,21 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+                 float fitScale = 1.0f;
+                 if (maxLength > 0 && contentWidth > maxLength + 1.0f)
+                     fitScale = maxLength / contentWidth;
++                // Plan 010: a reflowed subtree can be taller than the margin
++                // band; scale it down to fit rather than spilling into the page
++                // content. Corners are excluded (their band is a side margin).
++                float bandHeight = 0;
++                if (!box.name.contains("-corner"_s)) {
++                    if (box.name.startsWith("top"_s))
++                        bandHeight = marginTopPx;
++                    else if (box.name.startsWith("bottom"_s))
++                        bandHeight = marginBottomPx;
++                }
++                if (bandHeight > 0) {
++                    float fullHeight = std::max(box.backgroundHeight, box.contentHeight) * scaleY;
++                    if (fullHeight > bandHeight)
++                        fitScale = std::min(fitScale, bandHeight / fullHeight);
++                }
+                 if (!box.runs.isEmpty() && !box.nestedBoxes.isEmpty()) {
+                     float rootLeft = anchor == Anchor::Center ? -rootWidth / 2.0f
+                         : (anchor == Anchor::Right ? -rootWidth : 0.0f);
+@@ -780,6 +795,8 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+                     if (fitScale != 1.0f)
+                         graphicsContext.scale(fitScale);
+                     graphicsContext.translate(rootLeft, rootTop);
++                    // The renderer paints in CSS px; convert to device px.
++                    graphicsContext.scale(FloatSize(scaleX, scaleY));
+                     auto absoluteRect = box.renderer->absoluteBoundingBoxRect();
+                     auto paintOffset = LayoutPoint(-absoluteRect.x(), -absoluteRect.y());
+                     PaintInfo backgroundInfo(graphicsContext, LayoutRect::infiniteRect(), PaintPhase::BlockBackground,

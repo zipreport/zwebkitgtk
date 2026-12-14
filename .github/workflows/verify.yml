@@ -1,0 +1,48 @@
+name: verify-series
+
+# Opt-in: no push/PR triggers; run manually from the Actions tab or:
+#   gh workflow run verify.yml --repo zipreport/zwebkitgtk
+on:
+  workflow_dispatch:
+    inputs:
+      build_image:
+        description: "Build the WebKitGTK image on the self-hosted runner"
+        type: boolean
+        default: false
+
+jobs:
+  series:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Shell syntax
+        run: for f in zwebkitgtk/*.sh; do bash -n "$f"; done
+      - name: Fetch pinned upstream tarball and verify series
+        run: |
+          set -euo pipefail
+          PIN="$(cat zwebkitgtk/PIN)"
+          TARBALL="zwebkitgtk/cache/webkitgtk-${PIN}.tar.xz"
+          mkdir -p zwebkitgtk/cache
+          if [ ! -f "$TARBALL" ]; then
+            curl -fsSL -o "$TARBALL" "https://webkitgtk.org/releases/webkitgtk-${PIN}.tar.xz"
+          fi
+          expected="$(grep "  $(basename "$TARBALL")\$" zwebkitgtk/SHA256SUMS | awk '{print $1}')"
+          actual="$(sha256sum "$TARBALL" | awk '{print $1}')"
+          test -n "$expected" && test "$expected" = "$actual"
+          bash zwebkitgtk/regen.sh --check
+
+  image:
+    if: inputs.build_image && vars.ZWEBKIT_RUNNER_AVAILABLE == 'true'
+    runs-on: [self-hosted, webkit]
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build pinned ZWebKitGTK image
+        run: |
+          PIN="$(cat zwebkitgtk/PIN)"
+          if [ ! -f "zwebkitgtk/cache/webkitgtk-${PIN}.tar.xz" ]; then
+            mkdir -p zwebkitgtk/cache
+            curl -fsSL -o "zwebkitgtk/cache/webkitgtk-${PIN}.tar.xz" \
+              "https://webkitgtk.org/releases/webkitgtk-${PIN}.tar.xz"
+          fi
+          JOBS=8 GTK4=ON bash zwebkitgtk/build.sh

@@ -1,0 +1,1402 @@
+diff -ruN '--exclude=__pycache__' webkitgtk-2.52.6/Source/WebCore/CMakeLists.txt webkitgtk-2.52.6/Source/WebCore/CMakeLists.txt
+--- webkitgtk-2.52.6/Source/WebCore/CMakeLists.txt	2026-05-19 07:52:23.703945200 +0100
++++ webkitgtk-2.52.6/Source/WebCore/CMakeLists.txt	2026-10-15 17:22:44.159896268 +0100
+@@ -1045,6 +1045,7 @@
+     css/CSSKeyframesRule.idl
+     css/CSSLayerBlockRule.idl
+     css/CSSLayerStatementRule.idl
++    css/CSSMarginRule.idl
+     css/CSSMediaRule.idl
+     css/CSSNamespaceRule.idl
+     css/CSSNestedDeclarations.idl
+diff -ruN '--exclude=__pycache__' webkitgtk-2.52.6/Source/WebCore/css/CSSMarginRule.cpp webkitgtk-2.52.6/Source/WebCore/css/CSSMarginRule.cpp
+--- webkitgtk-2.52.6/Source/WebCore/css/CSSMarginRule.cpp	1970-01-01 01:00:00.000000000 +0100
++++ webkitgtk-2.52.6/Source/WebCore/css/CSSMarginRule.cpp	2026-10-15 17:21:03.530246492 +0100
+@@ -0,0 +1,59 @@
++/*
++ * Copyright (C) 2026 WebPrint contributors.
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Library General Public
++ * License as published by the Free Software Foundation; either
++ * version 2 of the License, or (at your option) any later version.
++ */
++
++#include "config.h"
++#include "CSSMarginRule.h"
++
++#include "CSSSerializationContext.h"
++#include "CSSStyleProperties.h"
++#include "CSSStyleSheet.h"
++#include "StyleProperties.h"
++#include "StyleRule.h"
++#include <wtf/text/MakeString.h>
++
++namespace WebCore {
++
++CSSMarginRule::CSSMarginRule(StyleRuleMargin& rule, CSSStyleSheet* parent)
++    : CSSRule(parent)
++    , m_marginRule(rule)
++{
++}
++
++CSSMarginRule::~CSSMarginRule()
++{
++    if (m_propertiesCSSOMWrapper)
++        m_propertiesCSSOMWrapper->clearParentRule();
++}
++
++String CSSMarginRule::name() const
++{
++    return m_marginRule->name();
++}
++
++CSSStyleDeclaration& CSSMarginRule::style()
++{
++    if (!m_propertiesCSSOMWrapper)
++        m_propertiesCSSOMWrapper = StyleRuleCSSStyleProperties::create(m_marginRule->mutableProperties(), *this);
++    return *m_propertiesCSSOMWrapper;
++}
++
++String CSSMarginRule::cssText() const
++{
++    return makeString('@', m_marginRule->name(), " { "_s,
++        m_marginRule->properties().asText(CSS::defaultSerializationContext()), " }"_s);
++}
++
++void CSSMarginRule::reattach(StyleRuleBase& rule)
++{
++    m_marginRule = downcast<StyleRuleMargin>(rule);
++    if (m_propertiesCSSOMWrapper)
++        m_propertiesCSSOMWrapper->reattach(m_marginRule->mutableProperties());
++}
++
++} // namespace WebCore
+diff -ruN '--exclude=__pycache__' webkitgtk-2.52.6/Source/WebCore/css/CSSMarginRule.h webkitgtk-2.52.6/Source/WebCore/css/CSSMarginRule.h
+--- webkitgtk-2.52.6/Source/WebCore/css/CSSMarginRule.h	1970-01-01 01:00:00.000000000 +0100
++++ webkitgtk-2.52.6/Source/WebCore/css/CSSMarginRule.h	2026-10-15 17:20:51.603050952 +0100
+@@ -0,0 +1,46 @@
++/*
++ * Copyright (C) 2026 WebPrint contributors.
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Library General Public
++ * License as published by the Free Software Foundation; either
++ * version 2 of the License, or (at your option) any later version.
++ */
++
++#pragma once
++
++#include "CSSRule.h"
++#include "StyleRule.h"
++#include <wtf/RefPtr.h>
++#include <wtf/text/WTFString.h>
++
++namespace WebCore {
++
++class CSSStyleDeclaration;
++class CSSStyleSheet;
++class StyleRuleCSSStyleProperties;
++
++// https://drafts.csswg.org/css-page-3/#cssmarginrule
++class CSSMarginRule final : public CSSRule {
++public:
++    static Ref<CSSMarginRule> create(StyleRuleMargin& rule, CSSStyleSheet* sheet) { return adoptRef(*new CSSMarginRule(rule, sheet)); }
++
++    virtual ~CSSMarginRule();
++
++    WEBCORE_EXPORT String name() const;
++    WEBCORE_EXPORT CSSStyleDeclaration& style();
++
++private:
++    CSSMarginRule(StyleRuleMargin&, CSSStyleSheet* parent);
++
++    StyleRuleType styleRuleType() const final { return StyleRuleType::Margin; }
++    String cssText() const final;
++    void reattach(StyleRuleBase&) final;
++
++    Ref<StyleRuleMargin> m_marginRule;
++    RefPtr<StyleRuleCSSStyleProperties> m_propertiesCSSOMWrapper;
++};
++
++} // namespace WebCore
++
++SPECIALIZE_TYPE_TRAITS_CSS_RULE(CSSMarginRule, StyleRuleType::Margin)
+diff -ruN '--exclude=__pycache__' webkitgtk-2.52.6/Source/WebCore/css/CSSMarginRule.idl webkitgtk-2.52.6/Source/WebCore/css/CSSMarginRule.idl
+--- webkitgtk-2.52.6/Source/WebCore/css/CSSMarginRule.idl	1970-01-01 01:00:00.000000000 +0100
++++ webkitgtk-2.52.6/Source/WebCore/css/CSSMarginRule.idl	2026-10-15 17:21:11.282373584 +0100
+@@ -0,0 +1,19 @@
++/*
++ * Copyright (C) 2026 WebPrint contributors.
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Library General Public
++ * License as published by the Free Software Foundation; either
++ * version 2 of the License, or (at your option) any later version.
++ */
++
++// https://drafts.csswg.org/css-page-3/#cssmarginrule
++
++typedef USVString CSSOMString;
++
++[
++    Exposed=Window
++] interface CSSMarginRule : CSSRule {
++    readonly attribute CSSOMString name;
++    [SameObject, PutForwards=cssText] readonly attribute CSSStyleDeclaration style;
++};
+diff -ruN '--exclude=__pycache__' webkitgtk-2.52.6/Source/WebCore/css/CSSPageRule.cpp webkitgtk-2.52.6/Source/WebCore/css/CSSPageRule.cpp
+--- webkitgtk-2.52.6/Source/WebCore/css/CSSPageRule.cpp	2026-07-28 16:30:42.710353900 +0100
++++ webkitgtk-2.52.6/Source/WebCore/css/CSSPageRule.cpp	2026-10-15 17:21:59.549164896 +0100
+@@ -36,7 +36,7 @@
+ namespace WebCore {
+ 
+ CSSPageRule::CSSPageRule(StyleRulePage& pageRule, CSSStyleSheet* parent)
+-    : CSSRule(parent)
++    : CSSGroupingRule(pageRule, parent)
+     , m_pageRule(pageRule)
+ {
+ }
+@@ -78,13 +78,22 @@
+ {
+     auto selector = selectorText();
+     auto optionalSpace = selector.isEmpty() ? ""_s : " "_s;
++    StringBuilder builder;
++    builder.append("@page"_s, optionalSpace, selector, " {"_s);
+     if (auto declarations = m_pageRule->properties().asText(CSS::defaultSerializationContext()); !declarations.isEmpty())
+-        return makeString("@page"_s, optionalSpace, selector, " { "_s, declarations, " }"_s);
+-    return makeString("@page"_s, optionalSpace, selector, " { }"_s);
++        builder.append(' ', declarations, ';');
++    for (auto& childRule : m_pageRule->childRules()) {
++        if (auto* marginRule = dynamicDowncast<StyleRuleMargin>(childRule.get()))
++            builder.append(' ', '@', marginRule->name(), " { "_s,
++                marginRule->properties().asText(CSS::defaultSerializationContext()), " }"_s);
++    }
++    builder.append(" }"_s);
++    return builder.toString();
+ }
+ 
+ void CSSPageRule::reattach(StyleRuleBase& rule)
+ {
++    CSSGroupingRule::reattach(rule);
+     m_pageRule = downcast<StyleRulePage>(rule);
+     if (m_propertiesCSSOMWrapper)
+         m_propertiesCSSOMWrapper->reattach(m_pageRule.get().mutableProperties());
+diff -ruN '--exclude=__pycache__' webkitgtk-2.52.6/Source/WebCore/css/CSSPageRule.h webkitgtk-2.52.6/Source/WebCore/css/CSSPageRule.h
+--- webkitgtk-2.52.6/Source/WebCore/css/CSSPageRule.h	2026-02-23 14:40:55.047302700 +0000
++++ webkitgtk-2.52.6/Source/WebCore/css/CSSPageRule.h	2026-10-15 17:21:29.930679314 +0100
+@@ -21,15 +21,18 @@
+ 
+ #pragma once
+ 
++#include <WebCore/CSSGroupingRule.h>
+ #include <WebCore/CSSRule.h>
+ 
+ namespace WebCore {
+ 
+ class CSSPageDescriptors;
+ class CSSStyleSheet;
++class StyleRuleBase;
+ class StyleRulePage;
+ 
+-class CSSPageRule final : public CSSRule {
++// CSSPageRule is a group rule: its cssRules() are the margin boxes.
++class CSSPageRule final : public CSSGroupingRule {
+ public:
+     static Ref<CSSPageRule> create(StyleRulePage& rule, CSSStyleSheet* sheet) { return adoptRef(*new CSSPageRule(rule, sheet)); }
+ 
+diff -ruN '--exclude=__pycache__' webkitgtk-2.52.6/Source/WebCore/css/CSSPageRule.idl webkitgtk-2.52.6/Source/WebCore/css/CSSPageRule.idl
+--- webkitgtk-2.52.6/Source/WebCore/css/CSSPageRule.idl	2026-01-20 14:08:44.384678100 +0000
++++ webkitgtk-2.52.6/Source/WebCore/css/CSSPageRule.idl	2026-10-15 17:22:09.522328402 +0100
+@@ -22,10 +22,9 @@
+ 
+ typedef USVString CSSOMString;
+ 
+-// FIXME: This should inherit from CSSGroupRule.
+ [
+     Exposed=Window
+-] interface CSSPageRule : CSSRule {
++] interface CSSPageRule : CSSGroupingRule {
+     attribute CSSOMString selectorText;
+     [SameObject, PutForwards=cssText] readonly attribute CSSPageDescriptors style;
+ };
+diff -ruN '--exclude=__pycache__' webkitgtk-2.52.6/Source/WebCore/css/CSSProperties.json webkitgtk-2.52.6/Source/WebCore/css/CSSProperties.json
+--- webkitgtk-2.52.6/Source/WebCore/css/CSSProperties.json	2026-02-23 14:40:55.050302700 +0000
++++ webkitgtk-2.52.6/Source/WebCore/css/CSSProperties.json	2026-10-16 15:47:40.403639435 +0100
+@@ -7805,13 +7805,35 @@
+                 "parser-grammar-unused": "auto | none | [ <string> <string> ]+",
+                 "parser-grammar-unused-reason": "Needs support for flattening order group into parent list."
+             },
+-            "specification": {
+-                "category": "css-content",
+-                "url": "https://www.w3.org/TR/css-content-3/#quotes-property",
+-                "obsolete-category": "css-22",
+-                "obsolete-url": "https://www.w3.org/TR/CSS22/generate.html#propdef-quotes"
+-            }
++        "specification": {
++            "category": "css-content",
++            "url": "https://www.w3.org/TR/css-content-3/#quotes-property",
++            "obsolete-category": "css-22",
++            "obsolete-url": "https://www.w3.org/TR/CSS22/generate.html#propdef-quotes"
++        }
++    },
++    "string-set": {
++        "animation-type": "discrete",
++        "initial": "none",
++        "values": [
++            "none"
++        ],
++        "codegen-properties": {
++            "computed-style-storage-path": [
++                "m_nonInheritedData",
++                "rareData"
++            ],
++            "computed-style-storage-kind": "reference",
++            "computed-style-type": "Style::NamedStrings",
++            "parser-function": "consumeStringSet",
++            "parser-grammar-unused": "none | [ <custom-ident> <content-list> ]#",
++            "parser-grammar-unused-reason": "Custom parser with element-dependent content() value."
+         },
++        "specification": {
++            "category": "css-gcpm",
++            "url": "https://drafts.csswg.org/css-gcpm/#propdef-string-set"
++        }
++    },
+         "r": {
+             "animation-type": "by computed value",
+             "initial": "0px",
+diff -ruN '--exclude=__pycache__' webkitgtk-2.52.6/Source/WebCore/css/CSSValueKeywords.in webkitgtk-2.52.6/Source/WebCore/css/CSSValueKeywords.in
+--- webkitgtk-2.52.6/Source/WebCore/css/CSSValueKeywords.in	2026-02-23 14:40:55.056302800 +0000
++++ webkitgtk-2.52.6/Source/WebCore/css/CSSValueKeywords.in	2026-10-16 17:00:33.738807055 +0100
+@@ -1937,3 +1937,5 @@
+ origin-when-cross-origin
+ strict-origin-when-cross-origin
+ unsafe-url
++// CSS Paged Media running content: string(NAME) in @page margin boxes.
++string
+diff -ruN '--exclude=__pycache__' webkitgtk-2.52.6/Source/WebCore/css/parser/CSSAtRuleID.cpp webkitgtk-2.52.6/Source/WebCore/css/parser/CSSAtRuleID.cpp
+--- webkitgtk-2.52.6/Source/WebCore/css/parser/CSSAtRuleID.cpp	2026-02-23 14:40:55.070302700 +0000
++++ webkitgtk-2.52.6/Source/WebCore/css/parser/CSSAtRuleID.cpp	2026-10-15 14:26:37.631323706 +0100
+@@ -39,6 +39,11 @@
+     static constexpr SortedArrayMap cssAtRules { std::to_array<std::pair<ComparableLettersLiteral, CSSAtRuleID>>({
+         { "-webkit-keyframes"_s,     CSSAtRuleWebkitKeyframes },
+         { "annotation"_s,            CSSAtRuleAnnotation },
++        { "bottom-center"_s,         CSSAtRuleBottomCenter },
++        { "bottom-left"_s,           CSSAtRuleBottomLeft },
++        { "bottom-left-corner"_s,    CSSAtRuleBottomLeftCorner },
++        { "bottom-right"_s,          CSSAtRuleBottomRight },
++        { "bottom-right-corner"_s,   CSSAtRuleBottomRightCorner },
+         { "character-variant"_s,     CSSAtRuleCharacterVariant },
+         { "charset"_s,               CSSAtRuleCharset },
+         { "container"_s,             CSSAtRuleContainer },
+@@ -50,18 +55,29 @@
+         { "import"_s,                CSSAtRuleImport },
+         { "keyframes"_s,             CSSAtRuleKeyframes },
+         { "layer"_s,                 CSSAtRuleLayer },
++        { "left-bottom"_s,           CSSAtRuleLeftBottom },
++        { "left-middle"_s,           CSSAtRuleLeftMiddle },
++        { "left-top"_s,              CSSAtRuleLeftTop },
+         { "media"_s,                 CSSAtRuleMedia },
+         { "namespace"_s,             CSSAtRuleNamespace },
+         { "ornaments"_s,             CSSAtRuleOrnaments },
+         { "page"_s,                  CSSAtRulePage },
+         { "position-try"_s,          CSSAtRulePositionTry },
+         { "property"_s,              CSSAtRuleProperty },
++        { "right-bottom"_s,          CSSAtRuleRightBottom },
++        { "right-middle"_s,          CSSAtRuleRightMiddle },
++        { "right-top"_s,             CSSAtRuleRightTop },
+         { "scope"_s,                 CSSAtRuleScope },
+         { "starting-style"_s,        CSSAtRuleStartingStyle },
+         { "styleset"_s,              CSSAtRuleStyleset },
+         { "stylistic"_s,             CSSAtRuleStylistic },
+         { "supports"_s,              CSSAtRuleSupports },
+         { "swash"_s,                 CSSAtRuleSwash },
++        { "top-center"_s,            CSSAtRuleTopCenter },
++        { "top-left"_s,              CSSAtRuleTopLeft },
++        { "top-left-corner"_s,       CSSAtRuleTopLeftCorner },
++        { "top-right"_s,             CSSAtRuleTopRight },
++        { "top-right-corner"_s,      CSSAtRuleTopRightCorner },
+         { "view-transition"_s,       CSSAtRuleViewTransition },
+     }) };
+     return cssAtRules.get(name, CSSAtRuleInvalid);
+diff -ruN '--exclude=__pycache__' webkitgtk-2.52.6/Source/WebCore/css/parser/CSSAtRuleID.h webkitgtk-2.52.6/Source/WebCore/css/parser/CSSAtRuleID.h
+--- webkitgtk-2.52.6/Source/WebCore/css/parser/CSSAtRuleID.h	2026-02-23 14:40:55.070302700 +0000
++++ webkitgtk-2.52.6/Source/WebCore/css/parser/CSSAtRuleID.h	2026-10-15 14:26:11.281904641 +0100
+@@ -65,8 +65,31 @@
+     CSSAtRuleScope,
+     CSSAtRuleStartingStyle,
+     CSSAtRuleFunction,
++
++    // CSS Paged Media margin boxes (@page { @top-left { .. } }).
++    CSSAtRuleTopLeftCorner,
++    CSSAtRuleTopLeft,
++    CSSAtRuleTopCenter,
++    CSSAtRuleTopRight,
++    CSSAtRuleTopRightCorner,
++    CSSAtRuleRightTop,
++    CSSAtRuleRightMiddle,
++    CSSAtRuleRightBottom,
++    CSSAtRuleBottomRightCorner,
++    CSSAtRuleBottomRight,
++    CSSAtRuleBottomCenter,
++    CSSAtRuleBottomLeft,
++    CSSAtRuleBottomLeftCorner,
++    CSSAtRuleLeftBottom,
++    CSSAtRuleLeftMiddle,
++    CSSAtRuleLeftTop,
+ };
+ 
++constexpr bool isPageMarginAtRule(CSSAtRuleID id)
++{
++    return id >= CSSAtRuleTopLeftCorner && id <= CSSAtRuleLeftTop;
++}
++
+ CSSAtRuleID cssAtRuleID(StringView name);
+ 
+ } // namespace WebCore
+diff -ruN '--exclude=__pycache__' webkitgtk-2.52.6/Source/WebCore/css/parser/CSSParser.cpp webkitgtk-2.52.6/Source/WebCore/css/parser/CSSParser.cpp
+--- webkitgtk-2.52.6/Source/WebCore/css/parser/CSSParser.cpp	2026-02-23 14:40:55.072302800 +0000
++++ webkitgtk-2.52.6/Source/WebCore/css/parser/CSSParser.cpp	2026-10-15 18:02:48.025046993 +0100
+@@ -451,6 +451,13 @@
+         }
+     };
+ 
++    // CSS Paged Media margin boxes are only valid inside @page.
++    if (isPageMarginAtRule(id)) {
++        if (!isPageNestedContext())
++            return nullptr;
++        return consumePageMarginRule(id, block);
++    }
++
+     switch (id) {
+     case CSSAtRuleMedia:
+         return consumeMediaRule(prelude, block);
+@@ -1031,9 +1038,51 @@
+         observerWrapper->observer().endRuleHeader(endOffset);
+     }
+ 
+-    auto declarations = consumeDeclarationListInNewNestingContext(block, StyleRuleType::Page);
++    // Parse the page block as a declaration-rule-list: the page's own
++    // declarations plus nested margin-box at-rules (child rules).
++    ParsedPropertyVector declarations;
++    Vector<Ref<StyleRuleBase>> marginRules;
++    m_ancestorRuleTypeStack.append(CSSParserEnum::NestedContextType::Page);
++    runInNewNestingContext([&] {
++        consumeDeclarationRuleList(block, StyleRuleType::Page);
++        declarations = WTF::move(topContext().m_parsedProperties);
++        marginRules = WTF::move(topContext().m_parsedRules);
++    });
++    m_ancestorRuleTypeStack.removeLast();
+ 
+-    return StyleRulePage::create(createStyleProperties(declarations, m_context.mode), WTF::move(selectorList));
++    return StyleRulePage::create(createStyleProperties(declarations, m_context.mode), WTF::move(selectorList), WTF::move(marginRules));
++}
++
++static AtomString pageMarginAtRuleName(CSSAtRuleID id)
++{
++    switch (id) {
++    case CSSAtRuleTopLeftCorner: return AtomString { "top-left-corner"_s };
++    case CSSAtRuleTopLeft: return AtomString { "top-left"_s };
++    case CSSAtRuleTopCenter: return AtomString { "top-center"_s };
++    case CSSAtRuleTopRight: return AtomString { "top-right"_s };
++    case CSSAtRuleTopRightCorner: return AtomString { "top-right-corner"_s };
++    case CSSAtRuleRightTop: return AtomString { "right-top"_s };
++    case CSSAtRuleRightMiddle: return AtomString { "right-middle"_s };
++    case CSSAtRuleRightBottom: return AtomString { "right-bottom"_s };
++    case CSSAtRuleBottomRightCorner: return AtomString { "bottom-right-corner"_s };
++    case CSSAtRuleBottomRight: return AtomString { "bottom-right"_s };
++    case CSSAtRuleBottomCenter: return AtomString { "bottom-center"_s };
++    case CSSAtRuleBottomLeft: return AtomString { "bottom-left"_s };
++    case CSSAtRuleBottomLeftCorner: return AtomString { "bottom-left-corner"_s };
++    case CSSAtRuleLeftBottom: return AtomString { "left-bottom"_s };
++    case CSSAtRuleLeftMiddle: return AtomString { "left-middle"_s };
++    case CSSAtRuleLeftTop: return AtomString { "left-top"_s };
++    default: return nullAtom();
++    }
++}
++
++RefPtr<StyleRuleMargin> CSSParser::consumePageMarginRule(CSSAtRuleID id, CSSParserTokenRange block)
++{
++    auto name = pageMarginAtRuleName(id);
++    if (name.isNull())
++        return nullptr;
++    auto declarations = consumeDeclarationListInNewNestingContext(block, StyleRuleType::Margin);
++    return StyleRuleMargin::create(AtomString { name }, createStyleProperties(declarations, m_context.mode));
+ }
+ 
+ RefPtr<StyleRuleCounterStyle> CSSParser::consumeCounterStyleRule(CSSParserTokenRange prelude, CSSParserTokenRange block)
+diff -ruN '--exclude=__pycache__' webkitgtk-2.52.6/Source/WebCore/css/parser/CSSParserEnum.h webkitgtk-2.52.6/Source/WebCore/css/parser/CSSParserEnum.h
+--- webkitgtk-2.52.6/Source/WebCore/css/parser/CSSParserEnum.h	2026-02-23 14:40:55.072302800 +0000
++++ webkitgtk-2.52.6/Source/WebCore/css/parser/CSSParserEnum.h	2026-10-15 14:27:01.093696857 +0100
+@@ -38,6 +38,7 @@
+     Style,
+     Scope,
+     Function,
++    Page,
+ };
+ 
+ using NestedContext = std::optional<NestedContextType>;
+diff -ruN '--exclude=__pycache__' webkitgtk-2.52.6/Source/WebCore/css/parser/CSSParser.h webkitgtk-2.52.6/Source/WebCore/css/parser/CSSParser.h
+--- webkitgtk-2.52.6/Source/WebCore/css/parser/CSSParser.h	2026-02-23 14:40:55.072302800 +0000
++++ webkitgtk-2.52.6/Source/WebCore/css/parser/CSSParser.h	2026-10-15 18:01:48.965896369 +0100
+@@ -59,6 +59,7 @@
+ class StyleRuleImport;
+ class StyleRuleKeyframes;
+ class StyleRuleLayer;
++class StyleRuleMargin;
+ class StyleRuleMedia;
+ class StyleRuleNamespace;
+ class StyleRulePage;
+@@ -170,6 +171,7 @@
+     RefPtr<StyleRuleFontPaletteValues> consumeFontPaletteValuesRule(CSSParserTokenRange prelude, CSSParserTokenRange block);
+     RefPtr<StyleRuleKeyframes> consumeKeyframesRule(CSSParserTokenRange prelude, CSSParserTokenRange block);
+     RefPtr<StyleRulePage> consumePageRule(CSSParserTokenRange prelude, CSSParserTokenRange block);
++    RefPtr<StyleRuleMargin> consumePageMarginRule(CSSAtRuleID, CSSParserTokenRange block);
+     RefPtr<StyleRuleCounterStyle> consumeCounterStyleRule(CSSParserTokenRange prelude, CSSParserTokenRange block);
+     RefPtr<StyleRuleLayer> consumeLayerRule(CSSParserTokenRange prelude, std::optional<CSSParserTokenRange> block);
+     RefPtr<StyleRuleContainer> consumeContainerRule(CSSParserTokenRange prelude, CSSParserTokenRange block);
+@@ -236,6 +238,11 @@
+         return { };
+     }
+ 
++    bool isPageNestedContext() const
++    {
++        return !m_ancestorRuleTypeStack.isEmpty() && m_ancestorRuleTypeStack.last() == CSSParserEnum::NestedContextType::Page;
++    }
++
+     const CSSParserContext& m_context;
+ 
+     RefPtr<StyleSheetContents> m_styleSheet;
+diff -ruN '--exclude=__pycache__' webkitgtk-2.52.6/Source/WebCore/css/parser/CSSPropertyParserConsumer+Content.cpp webkitgtk-2.52.6/Source/WebCore/css/parser/CSSPropertyParserConsumer+Content.cpp
+--- webkitgtk-2.52.6/Source/WebCore/css/parser/CSSPropertyParserConsumer+Content.cpp	2026-02-23 14:40:55.075302600 +0000
++++ webkitgtk-2.52.6/Source/WebCore/css/parser/CSSPropertyParserConsumer+Content.cpp	2026-10-16 17:00:47.272038323 +0100
+@@ -27,6 +27,7 @@
+ #include "CSSPropertyParserConsumer+Content.h"
+ 
+ #include "CSSCounterValue.h"
++#include "CSSFunctionValue.h"
+ #include "CSSParserContext.h"
+ #include "CSSParserTokenRange.h"
+ #include "CSSPrimitiveValue.h"
+@@ -121,6 +122,50 @@
+     return CSSCounterValue::create(WTF::move(identifier), WTF::move(separator), counterStyle.releaseNonNull());
+ }
+ 
++RefPtr<CSSValue> consumeStringSet(CSSParserTokenRange& range, CSS::PropertyParserState& state)
++{
++    // <'string-set'> = none | [ <custom-ident> <content-list> ]#
++    // https://drafts.csswg.org/css-gcpm/#propdef-string-set
++
++    if (range.peek().id() == CSSValueNone)
++        return consumeIdent(range);
++
++    CSSValueListBuilder groups;
++    while (!range.atEnd()) {
++        auto name = consumeCustomIdent(range);
++        if (!name)
++            return nullptr;
++
++        CSSValueListBuilder group;
++        group.append(name.releaseNonNull());
++
++        bool sawItem = false;
++        while (!range.atEnd() && range.peek().type() != CommaToken) {
++            if (auto string = consumeString(range)) {
++                group.append(string.releaseNonNull());
++                sawItem = true;
++                continue;
++            }
++            if (range.peek().type() == FunctionToken && range.peek().functionId() == CSSValueContent) {
++                consumeFunction(range); // content() takes no arguments here
++                group.append(CSSFunctionValue::create(CSSValueContent));
++                sawItem = true;
++                continue;
++            }
++            break;
++        }
++
++        if (!sawItem)
++            return nullptr;
++        groups.append(CSSValueList::createSpaceSeparated(WTF::move(group)));
++
++        if (!consumeCommaIncludingWhitespace(range))
++            break;
++    }
++    UNUSED_PARAM(state);
++    return CSSValueList::createCommaSeparated(WTF::move(groups));
++}
++
+ RefPtr<CSSValue> consumeContent(CSSParserTokenRange& range, CSS::PropertyParserState& state)
+ {
+     // Standard says this should be:
+@@ -146,12 +191,18 @@
+                 if (range.peek().functionId() == CSSValueAttr)
+                     parsedValue = consumeAttr(consumeFunction(range), state);
+                 // FIXME: Alt-text should support counters.
+-                else if (type == ContentListType::VisibleContent) {
+-                    if (range.peek().functionId() == CSSValueCounter)
+-                        parsedValue = consumeCounterContent(consumeFunction(range), state);
+-                    else if (range.peek().functionId() == CSSValueCounters)
+-                        parsedValue = consumeCountersContent(consumeFunction(range), state);
+-                }
++                    else if (type == ContentListType::VisibleContent) {
++                        if (range.peek().functionId() == CSSValueCounter)
++                            parsedValue = consumeCounterContent(consumeFunction(range), state);
++                        else if (range.peek().functionId() == CSSValueCounters)
++                            parsedValue = consumeCountersContent(consumeFunction(range), state);
++                        else if (range.peek().functionId() == CSSValueString) {
++                            auto args = consumeFunction(range);
++                            auto name = consumeCustomIdent(args);
++                            if (name && args.atEnd())
++                                parsedValue = CSSFunctionValue::create(CSSValueString, name.releaseNonNull());
++                        }
++                    }
+                 if (!parsedValue)
+                     return false;
+             }
+diff -ruN '--exclude=__pycache__' webkitgtk-2.52.6/Source/WebCore/css/parser/CSSPropertyParserConsumer+Content.h webkitgtk-2.52.6/Source/WebCore/css/parser/CSSPropertyParserConsumer+Content.h
+--- webkitgtk-2.52.6/Source/WebCore/css/parser/CSSPropertyParserConsumer+Content.h	2026-01-20 14:08:44.470677900 +0000
++++ webkitgtk-2.52.6/Source/WebCore/css/parser/CSSPropertyParserConsumer+Content.h	2026-10-16 15:04:57.917324376 +0100
+@@ -46,5 +46,7 @@
+ // https://drafts.csswg.org/css-content-3/#propdef-content
+ RefPtr<CSSValue> consumeContent(CSSParserTokenRange&, CSS::PropertyParserState&);
+ 
++RefPtr<CSSValue> consumeStringSet(CSSParserTokenRange&, CSS::PropertyParserState&);
++
+ } // namespace CSSPropertyParserHelpers
+ } // namespace WebCore
+diff -ruN '--exclude=__pycache__' webkitgtk-2.52.6/Source/WebCore/css/StyleRule.cpp webkitgtk-2.52.6/Source/WebCore/css/StyleRule.cpp
+--- webkitgtk-2.52.6/Source/WebCore/css/StyleRule.cpp	2026-02-23 14:40:55.065302800 +0000
++++ webkitgtk-2.52.6/Source/WebCore/css/StyleRule.cpp	2026-10-15 17:22:37.026779324 +0100
+@@ -35,6 +35,7 @@
+ #include "CSSKeyframesRule.h"
+ #include "CSSLayerBlockRule.h"
+ #include "CSSLayerStatementRule.h"
++#include "CSSMarginRule.h"
+ #include "CSSMediaRule.h"
+ #include "CSSNamespaceRule.h"
+ #include "CSSNestedDeclarations.h"
+@@ -145,7 +146,7 @@
+     case StyleRuleType::FunctionDeclarations:
+         return std::invoke(std::forward<Visitor>(visitor), uncheckedDowncast<StyleRuleFunctionDeclarations>(*this));
+     case StyleRuleType::Margin:
+-        break;
++        return std::invoke(std::forward<Visitor>(visitor), uncheckedDowncast<StyleRuleMargin>(*this));
+     }
+     RELEASE_ASSERT_NOT_REACHED();
+ }
+@@ -250,6 +251,9 @@
+         [&](StyleRuleFunctionDeclarations& rule) -> Ref<CSSRule> {
+             return CSSFunctionDeclarations::create(rule, parentSheet);
+         },
++        [&](StyleRuleMargin& rule) -> Ref<CSSRule> {
++            return CSSMarginRule::create(rule, parentSheet);
++        },
+         [](StyleRuleCharset&) -> Ref<CSSRule> {
+             RELEASE_ASSERT_NOT_REACHED();
+         },
+@@ -417,15 +421,15 @@
+     setType(StyleRuleType::StyleWithNesting);
+ }
+ 
+-StyleRulePage::StyleRulePage(Ref<StyleProperties>&& properties, CSSSelectorList&& selectors)
+-    : StyleRuleBase(StyleRuleType::Page)
++StyleRulePage::StyleRulePage(Ref<StyleProperties>&& properties, CSSSelectorList&& selectors, Vector<Ref<StyleRuleBase>>&& marginRules)
++    : StyleRuleGroup(StyleRuleType::Page, WTF::move(marginRules))
+     , m_properties(WTF::move(properties))
+     , m_selectorList(WTF::move(selectors))
+ {
+ }
+ 
+ StyleRulePage::StyleRulePage(const StyleRulePage& o)
+-    : StyleRuleBase(o)
++    : StyleRuleGroup(o)
+     , m_properties(o.m_properties->mutableCopy())
+     , m_selectorList(o.m_selectorList)
+ {
+@@ -444,9 +448,9 @@
+ 
+ StyleRulePage::~StyleRulePage() = default;
+ 
+-Ref<StyleRulePage> StyleRulePage::create(Ref<StyleProperties>&& properties, CSSSelectorList&& selectors)
++Ref<StyleRulePage> StyleRulePage::create(Ref<StyleProperties>&& properties, CSSSelectorList&& selectors, Vector<Ref<StyleRuleBase>>&& marginRules)
+ {
+-    return adoptRef(*new StyleRulePage(WTF::move(properties), WTF::move(selectors)));
++    return adoptRef(*new StyleRulePage(WTF::move(properties), WTF::move(selectors), WTF::move(marginRules)));
+ }
+ 
+ MutableStyleProperties& StyleRulePage::mutableProperties()
+@@ -456,6 +460,34 @@
+     return uncheckedDowncast<MutableStyleProperties>(m_properties.get());
+ }
+ 
++StyleRuleMargin::StyleRuleMargin(AtomString&& name, Ref<StyleProperties>&& properties)
++    : StyleRuleBase(StyleRuleType::Margin)
++    , m_name(WTF::move(name))
++    , m_properties(WTF::move(properties))
++{
++}
++
++StyleRuleMargin::StyleRuleMargin(const StyleRuleMargin& o)
++    : StyleRuleBase(o)
++    , m_name(o.m_name)
++    , m_properties(o.m_properties->mutableCopy())
++{
++}
++
++StyleRuleMargin::~StyleRuleMargin() = default;
++
++MutableStyleProperties& StyleRuleMargin::mutableProperties()
++{
++    if (!is<MutableStyleProperties>(m_properties))
++        m_properties = m_properties->mutableCopy();
++    return uncheckedDowncast<MutableStyleProperties>(m_properties.get());
++}
++
++String StyleRuleMargin::debugDescription() const
++{
++    return makeString('@', m_name, " { "_s, m_properties->asText(CSS::defaultSerializationContext()), " }"_s);
++}
++
+ StyleRuleFontFace::StyleRuleFontFace(Ref<StyleProperties>&& properties)
+     : StyleRuleBase(StyleRuleType::FontFace)
+     , m_properties(WTF::move(properties))
+diff -ruN '--exclude=__pycache__' webkitgtk-2.52.6/Source/WebCore/css/StyleRule.h webkitgtk-2.52.6/Source/WebCore/css/StyleRule.h
+--- webkitgtk-2.52.6/Source/WebCore/css/StyleRule.h	2026-02-23 14:40:55.065302800 +0000
++++ webkitgtk-2.52.6/Source/WebCore/css/StyleRule.h	2026-10-15 17:26:28.732583201 +0100
+@@ -68,6 +68,7 @@
+     bool isNamespaceRule() const { return type() == StyleRuleType::Namespace; }
+     bool isMediaRule() const { return type() == StyleRuleType::Media; }
+     bool isPageRule() const { return type() == StyleRuleType::Page; }
++    bool isPageMarginRule() const { return type() == StyleRuleType::Margin; }
+     bool isStyleRule() const { return type() == StyleRuleType::Style || type() == StyleRuleType::StyleWithNesting || type() == StyleRuleType::NestedDeclarations; }
+     bool isStyleRuleWithNesting() const { return type() == StyleRuleType::StyleWithNesting; }
+     bool isNestedDeclarationsRule() const { return type() == StyleRuleType::NestedDeclarations; }
+@@ -284,9 +285,30 @@
+     Ref<FontFeatureValues> m_value;
+ };
+ 
+-class StyleRulePage final : public StyleRuleBase {
++class StyleRuleGroup : public StyleRuleBase {
++public:
++    const Vector<Ref<StyleRuleBase>>& childRules() const;
++
++    void wrapperInsertRule(unsigned, Ref<StyleRuleBase>&&);
++    void wrapperRemoveRule(unsigned);
++
++    friend class CSSGroupingRule;
++    friend class CSSStyleSheet;
++
++    String debugDescription() const;
++protected:
++    StyleRuleGroup(StyleRuleType, Vector<Ref<StyleRuleBase>>&&);
++    StyleRuleGroup(const StyleRuleGroup&);
++
++private:
++    mutable Vector<Ref<StyleRuleBase>> m_childRules;
++};
++
++// @page is a group rule: its child rules are the CSS Paged Media margin boxes
++// (@top-left { .. } etc.), one StyleRuleMargin per box.
++class StyleRulePage final : public StyleRuleGroup {
+ public:
+-    static Ref<StyleRulePage> create(Ref<StyleProperties>&&, CSSSelectorList&&);
++    static Ref<StyleRulePage> create(Ref<StyleProperties>&&, CSSSelectorList&&, Vector<Ref<StyleRuleBase>>&& = { });
+ 
+     ~StyleRulePage();
+ 
+@@ -299,30 +321,37 @@
+     Ref<StyleRulePage> copy() const { return adoptRef(*new StyleRulePage(*this)); }
+ 
+ private:
+-    explicit StyleRulePage(Ref<StyleProperties>&&, CSSSelectorList&&);
++    explicit StyleRulePage(Ref<StyleProperties>&&, CSSSelectorList&&, Vector<Ref<StyleRuleBase>>&&);
+     StyleRulePage(const StyleRulePage&);
+-    
++
+     Ref<StyleProperties> m_properties;
+     CSSSelectorList m_selectorList;
+ };
+ 
+-class StyleRuleGroup : public StyleRuleBase {
++// A CSS Paged Media margin box (@top-left { .. } inside @page). Stored as a
++// child rule of StyleRulePage; exposed to the CSSOM as CSSMarginRule.
++class StyleRuleMargin final : public StyleRuleBase {
+ public:
+-    const Vector<Ref<StyleRuleBase>>& childRules() const;
+-
+-    void wrapperInsertRule(unsigned, Ref<StyleRuleBase>&&);
+-    void wrapperRemoveRule(unsigned);
++    static Ref<StyleRuleMargin> create(AtomString&& name, Ref<StyleProperties>&& properties)
++    {
++        return adoptRef(*new StyleRuleMargin(WTF::move(name), WTF::move(properties)));
++    }
++    ~StyleRuleMargin();
+ 
+-    friend class CSSGroupingRule;
+-    friend class CSSStyleSheet;
++    const AtomString& name() const { return m_name; }
++    const StyleProperties& properties() const { return m_properties; }
++    MutableStyleProperties& mutableProperties();
+ 
+     String debugDescription() const;
+-protected:
+-    StyleRuleGroup(StyleRuleType, Vector<Ref<StyleRuleBase>>&&);
+-    StyleRuleGroup(const StyleRuleGroup&);
++
++    Ref<StyleRuleMargin> copy() const { return adoptRef(*new StyleRuleMargin(*this)); }
+ 
+ private:
+-    mutable Vector<Ref<StyleRuleBase>> m_childRules;
++    explicit StyleRuleMargin(AtomString&&, Ref<StyleProperties>&&);
++    StyleRuleMargin(const StyleRuleMargin&);
++
++    AtomString m_name;
++    Ref<StyleProperties> m_properties;
+ };
+ 
+ class StyleRuleMedia final : public StyleRuleGroup {
+@@ -555,6 +584,10 @@
+     static bool isType(const WebCore::StyleRuleBase& rule) { return rule.isPageRule(); }
+ SPECIALIZE_TYPE_TRAITS_END()
+ 
++SPECIALIZE_TYPE_TRAITS_BEGIN(WebCore::StyleRuleMargin)
++    static bool isType(const WebCore::StyleRuleBase& rule) { return rule.isPageMarginRule(); }
++SPECIALIZE_TYPE_TRAITS_END()
++
+ SPECIALIZE_TYPE_TRAITS_BEGIN(WebCore::StyleRuleSupports)
+     static bool isType(const WebCore::StyleRuleBase& rule) { return rule.isSupportsRule(); }
+ SPECIALIZE_TYPE_TRAITS_END()
+diff -ruN '--exclude=__pycache__' webkitgtk-2.52.6/Source/WebCore/Headers.cmake webkitgtk-2.52.6/Source/WebCore/Headers.cmake
+--- webkitgtk-2.52.6/Source/WebCore/Headers.cmake	2026-03-17 21:16:12.502822200 +0000
++++ webkitgtk-2.52.6/Source/WebCore/Headers.cmake	2026-10-16 15:30:36.626670872 +0100
+@@ -3363,6 +3363,7 @@
+     style/values/contain/StyleContainerName.h
+ 
+     style/values/content/StyleContent.h
++    style/values/content/StyleNamedStrings.h
+     style/values/content/StyleQuotes.h
+ 
+     style/values/counter-styles/StyleCounterStyle.h
+diff -ruN '--exclude=__pycache__' webkitgtk-2.52.6/Source/WebCore/page/PrintContext.cpp webkitgtk-2.52.6/Source/WebCore/page/PrintContext.cpp
+--- webkitgtk-2.52.6/Source/WebCore/page/PrintContext.cpp	2026-02-23 14:40:55.423300700 +0000
++++ webkitgtk-2.52.6/Source/WebCore/page/PrintContext.cpp	2026-10-16 16:53:47.979855912 +0100
+@@ -32,8 +32,18 @@
+ #include "LocalFrame.h"
+ #include "LocalFrameInlines.h"
+ #include "LocalFrameView.h"
++#include "CSSPropertyNames.h"
+ #include "Logging.h"
++#include "Node.h"
+ #include "NodeDocument.h"
++#include "PageRuleCollector.h"
++#include "RenderElement.h"
++#include "RenderObject.h"
++#include "StyleProperties.h"
++#include "StyleRule.h"
++#include <functional>
++#include <limits>
++#include <wtf/HashMap.h>
+ #include "RenderStyle+GettersInlines.h"
+ #include "RenderView.h"
+ #include "Settings.h"
+@@ -280,6 +290,147 @@
+     ctx.restore();
+ }
+ 
++static String marginContentText(const StyleRuleMargin& margin, int pageIndex, size_t totalPages, const HashMap<AtomString, String>& runningValues)
++{
++    auto value = margin.properties().getPropertyValue(CSSPropertyContent);
++    if (value.isEmpty())
++        return { };
++    String text = value;
++    // Replace the longer token first so `counter(page)` does not match inside it.
++    text = makeStringByReplacingAll(text, "counter(pages)"_s, String::number(totalPages));
++    text = makeStringByReplacingAll(text, "counter(page)"_s, String::number(pageIndex + 1));
++
++    // `string(NAME)` running content.
++    size_t search = 0;
++    while (search < text.length()) {
++        auto start = text.find("string("_s, search);
++        if (start == notFound)
++            break;
++        auto close = text.find(')', start);
++        if (close == notFound)
++            break;
++        auto name = text.substring(start + 7, close - (start + 7));
++        String replacement = runningValues.get(AtomString { name });
++        text = makeString(text.substring(0, start), replacement, text.substring(close + 1));
++        search = start + replacement.length();
++    }
++
++    text = makeStringByReplacingAll(text, "\""_s, emptyString());
++    text = makeStringByReplacingAll(text, "'"_s, emptyString());
++    return text;
++}
++
++static float cssLengthToPx(const String& value)
++{
++    unsigned i = 0;
++    while (i < value.length() && (isASCIIDigit(value[i]) || value[i] == '.'))
++        ++i;
++    if (!i)
++        return 0;
++    double number = value.substring(0, i).toDouble();
++    auto unit = value.substring(i);
++    double factor = 0;
++    if (unit.startsWithIgnoringASCIICase("px"_s))
++        factor = 1.0;
++    else if (unit.startsWithIgnoringASCIICase("pt"_s))
++        factor = 96.0 / 72.0;
++    else if (unit.startsWithIgnoringASCIICase("mm"_s))
++        factor = 96.0 / 25.4;
++    else if (unit.startsWithIgnoringASCIICase("cm"_s))
++        factor = 96.0 / 2.54;
++    else if (unit.startsWithIgnoringASCIICase("in"_s))
++        factor = 96.0;
++    if (!factor)
++        return 0;
++    return static_cast<float>(number * factor);
++}
++
++static Color cssColorValue(const String& value)
++{
++    auto open = value.find('(');
++    auto close = value.reverseFind(')');
++    if (!value.startsWithIgnoringASCIICase("rgb"_s) || open == notFound || close == notFound || close <= open)
++        return { };
++    auto parts = value.substring(open + 1, close - open - 1).split(',');
++    if (parts.size() < 3)
++        return { };
++    return Color(SRGBA<uint8_t> {
++        static_cast<uint8_t>(parts[0].toDouble()),
++        static_cast<uint8_t>(parts[1].toDouble()),
++        static_cast<uint8_t>(parts[2].toDouble()) });
++}
++
++Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, size_t totalPages) const
++{
++    Vector<MarginBox> boxes;
++    RefPtr frame = this->frame();
++    if (!frame)
++        return boxes;
++    RefPtr document = frame->document();
++    if (!document)
++        return boxes;
++    RefPtr documentElement = document->documentElement();
++    if (!documentElement || !documentElement->renderStyle())
++        return boxes;
++
++    // Resolve running named strings (`string-set` / `string(NAME)`) that apply
++    // to this page: the last assignment before the page's end takes effect.
++    HashMap<AtomString, String> runningValues;
++    if (auto* renderView = document->renderView()) {
++        int threshold = std::numeric_limits<int>::max();
++        if (static_cast<size_t>(pageIndex + 1) < pageCount())
++            threshold = pageRects()[pageIndex + 1].y();
++
++        Vector<std::tuple<AtomString, int, String>> entries;
++        std::function<void(RenderObject&)> walk = [&](RenderObject& object) {
++            if (auto* renderElement = dynamicDowncast<RenderElement>(object)) {
++                auto& style = renderElement->style();
++                if (!style.stringSet().isNone()) {
++                    String content;
++                    bool contentResolved = false;
++                    for (auto& entry : style.stringSet().values()) {
++                        String value = entry.literal;
++                        if (entry.usesContent) {
++                            if (!contentResolved) {
++                                if (auto* element = renderElement->element())
++                                    content = element->textContent();
++                                contentResolved = true;
++                            }
++                            value = content;
++                        }
++                        entries.append({ entry.name, renderElement->absoluteBoundingBoxRect().y(), value });
++                    }
++                }
++            }
++            for (auto* child = object.firstChildSlow(); child; child = child->nextSibling())
++                walk(*child);
++        };
++        walk(*renderView);
++
++        for (auto& [name, top, value] : entries) {
++            if (top < threshold)
++                runningValues.set(name, value);
++        }
++    }
++
++    Style::PageRuleCollector collector(document->styleScope().resolver().ruleSets(), documentElement->renderStyle()->writingMode());
++    collector.matchAllPageRules(pageIndex);
++
++    for (auto* pageRule : collector.matchedPageRules()) {
++        for (auto& childRule : pageRule->childRules()) {
++            if (auto* margin = dynamicDowncast<StyleRuleMargin>(childRule.get())) {
++                MarginBox box;
++                box.name = margin->name();
++                box.text = marginContentText(*margin, pageIndex, totalPages, runningValues);
++                box.fontSize = cssLengthToPx(margin->properties().getPropertyValue(CSSPropertyFontSize));
++                box.color = cssColorValue(margin->properties().getPropertyValue(CSSPropertyColor));
++                boxes.append(WTF::move(box));
++            }
++        }
++    }
++    return boxes;
++}
++
+ void PrintContext::spoolRect(GraphicsContext& ctx, const IntRect& rect)
+ {
+     if (!frame())
+diff -ruN '--exclude=__pycache__' webkitgtk-2.52.6/Source/WebCore/page/PrintContext.h webkitgtk-2.52.6/Source/WebCore/page/PrintContext.h
+--- webkitgtk-2.52.6/Source/WebCore/page/PrintContext.h	2026-02-23 14:40:55.423300700 +0000
++++ webkitgtk-2.52.6/Source/WebCore/page/PrintContext.h	2026-10-16 14:21:42.922907430 +0100
+@@ -21,6 +21,7 @@
+ #pragma once
+ 
+ #include <WebCore/BoxExtents.h>
++#include <WebCore/Color.h>
+ #include <WebCore/FrameDestructionObserver.h>
+ #include <wtf/Forward.h>
+ #include <wtf/HashMap.h>
+@@ -76,6 +77,16 @@
+ 
+     WEBCORE_EXPORT void spoolRect(GraphicsContext& ctx, const IntRect&);
+ 
++    // WebPrint: CSS Paged Media margin boxes (@page { @top-left { .. } }) that
++    // match the given page, with `content` resolved (strings + counters).
++    struct MarginBox {
++        String name;
++        String text;
++        float fontSize; // CSS px; 0 = default
++        Color color;    // invalid = default
++    };
++    WEBCORE_EXPORT Vector<MarginBox> marginBoxesForPage(int pageIndex, size_t totalPages) const;
++
+     // Return to screen mode.
+     WEBCORE_EXPORT void end();
+ 
+diff -ruN '--exclude=__pycache__' webkitgtk-2.52.6/Source/WebCore/Sources.txt webkitgtk-2.52.6/Source/WebCore/Sources.txt
+--- webkitgtk-2.52.6/Source/WebCore/Sources.txt	2026-08-10 23:05:03.439796700 +0100
++++ webkitgtk-2.52.6/Source/WebCore/Sources.txt	2026-10-16 15:06:05.263419917 +0100
+@@ -924,6 +924,7 @@
+ css/CSSKeyframesRule.cpp
+ css/CSSLayerBlockRule.cpp
+ css/CSSLayerStatementRule.cpp
++css/CSSMarginRule.cpp
+ css/CSSMarkup.cpp
+ css/CSSMediaRule.cpp
+ css/CSSNamedImageValue.cpp
+@@ -3246,6 +3247,7 @@
+ style/values/color/StyleResolvedColor.cpp
+ style/values/contain/StyleContain.cpp
+ style/values/content/StyleContent.cpp
++style/values/content/StyleNamedStrings.cpp
+ style/values/content/StyleQuotes.cpp
+ style/values/counter-styles/StyleCounterStyle.cpp
+ style/values/css2/StyleZIndex.cpp
+diff -ruN '--exclude=__pycache__' webkitgtk-2.52.6/Source/WebCore/style/computed/data/StyleNonInheritedRareData.cpp webkitgtk-2.52.6/Source/WebCore/style/computed/data/StyleNonInheritedRareData.cpp
+--- webkitgtk-2.52.6/Source/WebCore/style/computed/data/StyleNonInheritedRareData.cpp	2026-02-23 14:40:55.909298200 +0000
++++ webkitgtk-2.52.6/Source/WebCore/style/computed/data/StyleNonInheritedRareData.cpp	2026-10-16 15:13:57.457101250 +0100
+@@ -100,6 +100,7 @@
+     , positionTryFallbacks(ComputedStyle::initialPositionTryFallbacks())
+     , usedPositionOptionIndex()
+     , blockStepSize(ComputedStyle::initialBlockStepSize())
++    , stringSet(ComputedStyle::initialStringSet())
+     , blockStepAlign(static_cast<unsigned>(ComputedStyle::initialBlockStepAlign()))
+     , blockStepInsert(static_cast<unsigned>(ComputedStyle::initialBlockStepInsert()))
+     , blockStepRound(static_cast<unsigned>(ComputedStyle::initialBlockStepRound()))
+@@ -211,6 +212,7 @@
+     , positionTryFallbacks(o.positionTryFallbacks)
+     , usedPositionOptionIndex(o.usedPositionOptionIndex)
+     , blockStepSize(o.blockStepSize)
++    , stringSet(o.stringSet)
+     , blockStepAlign(o.blockStepAlign)
+     , blockStepInsert(o.blockStepInsert)
+     , blockStepRound(o.blockStepRound)
+@@ -327,6 +329,7 @@
+         && positionTryFallbacks == o.positionTryFallbacks
+         && usedPositionOptionIndex == o.usedPositionOptionIndex
+         && blockStepSize == o.blockStepSize
++        && stringSet == o.stringSet
+         && blockStepAlign == o.blockStepAlign
+         && blockStepInsert == o.blockStepInsert
+         && blockStepRound == o.blockStepRound
+@@ -408,6 +411,8 @@
+ 
+     LOG_IF_DIFFERENT(maxLines);
+ 
++    LOG_IF_DIFFERENT(stringSet);
++
+     LOG_IF_DIFFERENT(touchAction);
+ 
+     LOG_IF_DIFFERENT(initialLetter);
+diff -ruN '--exclude=__pycache__' webkitgtk-2.52.6/Source/WebCore/style/computed/data/StyleNonInheritedRareData.h webkitgtk-2.52.6/Source/WebCore/style/computed/data/StyleNonInheritedRareData.h
+--- webkitgtk-2.52.6/Source/WebCore/style/computed/data/StyleNonInheritedRareData.h	2026-02-23 14:40:55.909298200 +0000
++++ webkitgtk-2.52.6/Source/WebCore/style/computed/data/StyleNonInheritedRareData.h	2026-10-16 15:11:39.981864891 +0100
+@@ -44,6 +44,7 @@
+ #include <WebCore/StyleMaskBorder.h>
+ #include <WebCore/StyleMaximumLines.h>
+ #include <WebCore/StyleNameScope.h>
++#include <WebCore/StyleNamedStrings.h>
+ #include <WebCore/StyleOffsetAnchor.h>
+ #include <WebCore/StyleOffsetDistance.h>
+ #include <WebCore/StyleOffsetPath.h>
+@@ -213,6 +214,7 @@
+     std::optional<size_t> usedPositionOptionIndex;
+ 
+     BlockStepSize blockStepSize;
++    NamedStrings stringSet;
+     PREFERRED_TYPE(BlockStepAlign) unsigned blockStepAlign : 2;
+     PREFERRED_TYPE(BlockStepInsert) unsigned blockStepInsert : 2;
+     PREFERRED_TYPE(BlockStepRound) unsigned blockStepRound : 2;
+diff -ruN '--exclude=__pycache__' webkitgtk-2.52.6/Source/WebCore/style/computed/StyleComputedStyleBase.h webkitgtk-2.52.6/Source/WebCore/style/computed/StyleComputedStyleBase.h
+--- webkitgtk-2.52.6/Source/WebCore/style/computed/StyleComputedStyleBase.h	2026-02-23 14:40:55.905595500 +0000
++++ webkitgtk-2.52.6/Source/WebCore/style/computed/StyleComputedStyleBase.h	2026-10-16 15:20:41.935575149 +0100
+@@ -302,6 +302,7 @@
+ struct MaximumSize;
+ struct MinimumSize;
+ struct NameScope;
++struct NamedStrings;
+ struct OffsetAnchor;
+ struct OffsetDistance;
+ struct OffsetPath;
+diff -ruN '--exclude=__pycache__' webkitgtk-2.52.6/Source/WebCore/style/PageRuleCollector.cpp webkitgtk-2.52.6/Source/WebCore/style/PageRuleCollector.cpp
+--- webkitgtk-2.52.6/Source/WebCore/style/PageRuleCollector.cpp	2026-02-23 14:40:55.888298300 +0000
++++ webkitgtk-2.52.6/Source/WebCore/style/PageRuleCollector.cpp	2026-10-15 20:43:14.925757262 +0100
+@@ -86,6 +86,8 @@
+ 
+     std::ranges::stable_sort(matchedPageRules, comparePageRules);
+ 
++    m_matchedPageRules.appendVector(matchedPageRules);
++
+     m_result->authorDeclarations.appendContainerWithMapping(matchedPageRules, [](auto& pageRule) {
+         return MatchedProperties { pageRule->properties() };
+     });
+diff -ruN '--exclude=__pycache__' webkitgtk-2.52.6/Source/WebCore/style/PageRuleCollector.h webkitgtk-2.52.6/Source/WebCore/style/PageRuleCollector.h
+--- webkitgtk-2.52.6/Source/WebCore/style/PageRuleCollector.h	2026-01-20 14:08:46.916672200 +0000
++++ webkitgtk-2.52.6/Source/WebCore/style/PageRuleCollector.h	2026-10-15 20:43:07.962647147 +0100
+@@ -42,6 +42,8 @@
+     void matchAllPageRules(int pageIndex);
+     const MatchResult& matchResult() const { return m_result; }
+ 
++    const Vector<StyleRulePage*>& matchedPageRules() const { return m_matchedPageRules; }
++
+ private:
+     bool isLeftPage(int pageIndex) const;
+     bool isRightPage(int pageIndex) const { return !isLeftPage(pageIndex); }
+@@ -54,6 +56,8 @@
+     ScopeRuleSets& m_ruleSets;
+     WritingMode m_rootWritingMode;
+ 
++    Vector<StyleRulePage*> m_matchedPageRules;
++
+     const Ref<MatchResult> m_result;
+ };
+ 
+diff -ruN '--exclude=__pycache__' webkitgtk-2.52.6/Source/WebCore/style/StyleBuilderCustom.h webkitgtk-2.52.6/Source/WebCore/style/StyleBuilderCustom.h
+--- webkitgtk-2.52.6/Source/WebCore/style/StyleBuilderCustom.h	2026-02-23 14:40:55.892298200 +0000
++++ webkitgtk-2.52.6/Source/WebCore/style/StyleBuilderCustom.h	2026-10-16 15:54:47.261106212 +0100
+@@ -81,6 +81,7 @@
+ inline BackgroundSize forwardInheritedValue(const BackgroundSize& value) { auto copy = value; return copy; }
+ inline BlockEllipsis forwardInheritedValue(const BlockEllipsis& value) { auto copy = value; return copy; }
+ inline BlockStepSize forwardInheritedValue(const BlockStepSize& value) { auto copy = value; return copy; }
++inline NamedStrings forwardInheritedValue(const NamedStrings& value) { auto copy = value; return copy; }
+ inline BorderImageSource forwardInheritedValue(const BorderImageSource& value) { auto copy = value; return copy; }
+ inline BorderImageSlice forwardInheritedValue(const BorderImageSlice& value) { auto copy = value; return copy; }
+ inline BorderImageWidth forwardInheritedValue(const BorderImageWidth& value) { auto copy = value; return copy; }
+diff -ruN '--exclude=__pycache__' webkitgtk-2.52.6/Source/WebCore/style/values/content/StyleNamedStrings.cpp webkitgtk-2.52.6/Source/WebCore/style/values/content/StyleNamedStrings.cpp
+--- webkitgtk-2.52.6/Source/WebCore/style/values/content/StyleNamedStrings.cpp	1970-01-01 01:00:00.000000000 +0100
++++ webkitgtk-2.52.6/Source/WebCore/style/values/content/StyleNamedStrings.cpp	2026-10-16 16:36:43.826313398 +0100
+@@ -0,0 +1,104 @@
++/*
++ * Copyright (C) 2026 WebPrint contributors.
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Library General Public
++ * License as published by the Free Software Foundation; either
++ * version 2 of the License, or (at your option) any later version.
++ */
++
++#include "config.h"
++#include "StyleNamedStrings.h"
++
++#include "CSSFunctionValue.h"
++#include "CSSPrimitiveValue.h"
++#include "CSSValueKeywords.h"
++#include "CSSValueList.h"
++#include "CSSValuePool.h"
++#include "StyleBuilderChecking.h"
++#include <wtf/text/MakeString.h>
++
++namespace WebCore {
++namespace Style {
++
++auto CSSValueConversion<NamedStrings>::operator()(BuilderState&, const CSSValue& value) -> NamedStrings
++{
++    if (auto* primitive = dynamicDowncast<CSSPrimitiveValue>(value)) {
++        if (primitive->valueID() == CSSValueNone)
++            return CSS::Keyword::None { };
++        return NamedStrings(NamedStrings::Data { });
++    }
++
++    NamedStrings::Data data;
++    if (auto* groups = dynamicDowncast<CSSValueList>(value)) {
++        for (auto& item : *groups) {
++            auto* group = dynamicDowncast<CSSValueList>(item);
++            if (!group || !group->size())
++                continue;
++
++            auto* nameValue = dynamicDowncast<CSSPrimitiveValue>((*group)[0]);
++            if (!nameValue || !nameValue->isCustomIdent())
++                continue;
++
++            NamedString entry;
++            entry.name = AtomString { nameValue->customIdent() };
++
++            for (unsigned i = 1; i < group->size(); ++i) {
++                auto& child = (*group)[i];
++                if (auto* primitive = dynamicDowncast<CSSPrimitiveValue>(child)) {
++                    if (primitive->isString()) {
++                        auto string = primitive->stringValue();
++                        entry.literal = entry.literal.isEmpty() ? string : makeString(entry.literal, string);
++                    }
++                } else if (auto* function = dynamicDowncast<CSSFunctionValue>(child)) {
++                    if (function->name() == CSSValueContent)
++                        entry.usesContent = true;
++                }
++            }
++            data.append(WTF::move(entry));
++        }
++    }
++    return NamedStrings(WTF::move(data));
++}
++
++// MARK: - Serialization / creation
++
++auto CSSValueCreation<NamedStrings>::operator()(CSSValuePool&, const RenderStyle&, const NamedStrings& value) -> Ref<CSSValue>
++{
++    if (value.isNone())
++        return CSSPrimitiveValue::create(CSSValueNone);
++
++    CSSValueListBuilder groups;
++    for (auto& entry : value.values()) {
++        CSSValueListBuilder group;
++        group.append(CSSPrimitiveValue::createCustomIdent(entry.name));
++        if (entry.usesContent)
++            group.append(CSSFunctionValue::create(CSSValueContent));
++        else if (!entry.literal.isEmpty())
++            group.append(CSSPrimitiveValue::create(entry.literal));
++        groups.append(CSSValueList::createSpaceSeparated(WTF::move(group)));
++    }
++    return CSSValueList::createCommaSeparated(WTF::move(groups));
++}
++
++void Serialize<NamedStrings>::operator()(StringBuilder& builder, const CSS::SerializationContext&, const RenderStyle&, const NamedStrings& value)
++{
++    if (value.isNone()) {
++        builder.append("none"_s);
++        return;
++    }
++    bool first = true;
++    for (auto& entry : value.values()) {
++        if (!first)
++            builder.append(", "_s);
++        first = false;
++        builder.append(entry.name);
++        if (entry.usesContent)
++            builder.append(" content()"_s);
++        else if (!entry.literal.isEmpty())
++            builder.append(' ', entry.literal);
++    }
++}
++
++} // namespace Style
++} // namespace WebCore
+diff -ruN '--exclude=__pycache__' webkitgtk-2.52.6/Source/WebCore/style/values/content/StyleNamedStrings.h webkitgtk-2.52.6/Source/WebCore/style/values/content/StyleNamedStrings.h
+--- webkitgtk-2.52.6/Source/WebCore/style/values/content/StyleNamedStrings.h	1970-01-01 01:00:00.000000000 +0100
++++ webkitgtk-2.52.6/Source/WebCore/style/values/content/StyleNamedStrings.h	2026-10-16 15:55:49.488204527 +0100
+@@ -0,0 +1,72 @@
++/*
++ * Copyright (C) 2026 WebPrint contributors.
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Library General Public
++ * License as published by the Free Software Foundation; either
++ * version 2 of the License, or (at your option) any later version.
++ */
++
++#pragma once
++
++#include <WebCore/StyleValueTypes.h>
++#include <variant>
++#include <wtf/text/AtomString.h>
++#include <wtf/text/WTFString.h>
++
++namespace WebCore {
++namespace Style {
++
++// <'string-set'> = none | [ <custom-ident> <content-list> ]#
++// https://drafts.csswg.org/css-gcpm/#propdef-string-set
++struct NamedString {
++    AtomString name;
++    // For the common `content()` case we evaluate the element's content at
++    // page-resolution time, so only a literal (for `<string>`) is stored here.
++    String literal;
++    bool usesContent { false };
++
++    bool operator==(const NamedString&) const = default;
++};
++
++struct NamedStrings {
++    using Data = Vector<NamedString>;
++
++    NamedStrings(CSS::Keyword::None keyword)
++        : m_value { keyword }
++    {
++    }
++
++    NamedStrings(Data&& data)
++        : m_value { WTF::move(data) }
++    {
++    }
++
++    bool isNone() const { return WTF::holdsAlternative<CSS::Keyword::None>(m_value); }
++
++    const Data& values() const { return std::get<Data>(m_value); }
++
++    template<typename... F> decltype(auto) switchOn(F&&... f) const
++    {
++        return WTF::switchOn(m_value, std::forward<F>(f)...);
++    }
++
++    bool operator==(const NamedStrings&) const = default;
++
++private:
++    Variant<CSS::Keyword::None, Data> m_value;
++};
++
++// MARK: - Conversion
++
++template<> struct CSSValueConversion<NamedStrings> { auto operator()(BuilderState&, const CSSValue&) -> NamedStrings; };
++
++// MARK: - Serialization / creation
++
++template<> struct CSSValueCreation<NamedStrings> { auto operator()(CSSValuePool&, const RenderStyle&, const NamedStrings&) -> Ref<CSSValue>; };
++template<> struct Serialize<NamedStrings> { void operator()(StringBuilder&, const CSS::SerializationContext&, const RenderStyle&, const NamedStrings&); };
++
++} // namespace Style
++} // namespace WebCore
++
++DEFINE_VARIANT_LIKE_CONFORMANCE(WebCore::Style::NamedStrings)
+diff -ruN '--exclude=__pycache__' webkitgtk-2.52.6/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp webkitgtk-2.52.6/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+--- webkitgtk-2.52.6/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp	2026-02-23 14:40:56.745293600 +0000
++++ webkitgtk-2.52.6/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp	2026-10-16 14:23:32.081639250 +0100
+@@ -30,11 +30,15 @@
+ #include "WebPage.h"
+ #include "WebPageProxyMessages.h"
+ #include "WebProcess.h"
++#include <WebCore/Color.h>
+ #include <WebCore/Document.h>
+ #include <WebCore/DocumentLoader.h>
++#include <WebCore/FontCascade.h>
+ #include <WebCore/FrameDestructionObserverInlines.h>
+ #include <WebCore/FrameLoader.h>
++#include <WebCore/GraphicsContextStateSaver.h>
+ #include <WebCore/IntRect.h>
++#include <WebCore/TextRun.h>
+ #include <WebCore/LocalFrameInlines.h>
+ #include <WebCore/NotImplemented.h>
+ #include <WebCore/PrintContext.h>
+@@ -718,6 +722,91 @@
+ #endif
+     m_printContext->spoolPage(graphicsContext, pageNumber, pageWidth / m_scale);
+ 
++    // WebPrint M3: paint the page's CSS margin boxes (@page { @top-* .. }) into
++    // the page margins, driven by the parsed stylesheet (see PrintContext).
++    {
++        using namespace WebCore;
++        double marginLeftPx = gtk_page_setup_get_left_margin(m_pageSetup.get(), GTK_UNIT_INCH) * m_xDPI;
++        double marginTopPx = gtk_page_setup_get_top_margin(m_pageSetup.get(), GTK_UNIT_INCH) * m_yDPI;
++        double marginRightPx = gtk_page_setup_get_right_margin(m_pageSetup.get(), GTK_UNIT_INCH) * m_xDPI;
++        double marginBottomPx = gtk_page_setup_get_bottom_margin(m_pageSetup.get(), GTK_UNIT_INCH) * m_yDPI;
++        double paperWidthPx = gtk_page_setup_get_paper_width(m_pageSetup.get(), GTK_UNIT_INCH) * m_xDPI;
++        double paperHeightPx = gtk_page_setup_get_paper_height(m_pageSetup.get(), GTK_UNIT_INCH) * m_yDPI;
++
++        auto boxes = m_printContext->marginBoxesForPage(pageNumber, m_numberOfPagesToPrint);
++        if (!boxes.isEmpty()) {
++            GraphicsContextStateSaver stateSaver(graphicsContext);
++            graphicsContext.translate(-static_cast<float>(marginLeftPx), -static_cast<float>(marginTopPx));
++
++            const float contentTop = marginTopPx;
++            const float contentHeight = paperHeightPx - marginTopPx - marginBottomPx;
++            const float midTop = marginTopPx * 0.5f;
++            const float midBottom = paperHeightPx - marginBottomPx * 0.5f;
++            const float midLeft = marginLeftPx * 0.5f;
++            const float midRight = paperWidthPx - marginRightPx * 0.5f;
++            const float topRightCornerX = paperWidthPx - marginRightPx * 0.5f;
++
++            enum class Anchor { Left, Center, Right };
++            auto drawBox = [&](const String& text, float fontPx, const Color& color, float x, float y, Anchor anchor, float radians) {
++                if (text.isEmpty())
++                    return;
++                double fontSize = fontPx * m_yDPI / 96.0;
++                FontCascadeDescription description;
++                description.setOneFamily("Helvetica"_s);
++                description.setSpecifiedSize(fontSize);
++                description.setComputedSize(fontSize);
++                FontCascade font(WTF::move(description));
++                font.update(nullptr);
++                TextRun run(text);
++                float tw = font.width(run);
++                float originX = anchor == Anchor::Center ? -tw / 2.0f : (anchor == Anchor::Right ? -tw : 0.0f);
++                GraphicsContextStateSaver saver(graphicsContext);
++                graphicsContext.translate(x, y);
++                if (radians)
++                    graphicsContext.rotate(radians);
++                graphicsContext.setFillColor(color.isValid() ? color : Color::black);
++                font.drawText(graphicsContext, run, FloatPoint(originX, static_cast<float>(fontSize) * 0.35f));
++            };
++
++            for (auto& box : boxes) {
++                float fpx = box.fontSize > 0 ? box.fontSize : 12.0f; // CSS px (12px ~= 9pt)
++                const auto& name = box.name;
++                if (name == "top-left"_s)
++                    drawBox(box.text, fpx, box.color, marginLeftPx, midTop, Anchor::Left, 0);
++                else if (name == "top-center"_s)
++                    drawBox(box.text, fpx, box.color, paperWidthPx / 2.0f, midTop, Anchor::Center, 0);
++                else if (name == "top-right"_s)
++                    drawBox(box.text, fpx, box.color, paperWidthPx - marginRightPx, midTop, Anchor::Right, 0);
++                else if (name == "bottom-left"_s)
++                    drawBox(box.text, fpx, box.color, marginLeftPx, midBottom, Anchor::Left, 0);
++                else if (name == "bottom-center"_s)
++                    drawBox(box.text, fpx, box.color, paperWidthPx / 2.0f, midBottom, Anchor::Center, 0);
++                else if (name == "bottom-right"_s)
++                    drawBox(box.text, fpx, box.color, paperWidthPx - marginRightPx, midBottom, Anchor::Right, 0);
++                else if (name == "top-left-corner"_s)
++                    drawBox(box.text, fpx, box.color, midLeft, midTop, Anchor::Center, 0);
++                else if (name == "top-right-corner"_s)
++                    drawBox(box.text, fpx, box.color, topRightCornerX, midTop, Anchor::Center, 0);
++                else if (name == "bottom-left-corner"_s)
++                    drawBox(box.text, fpx, box.color, midLeft, midBottom, Anchor::Center, 0);
++                else if (name == "bottom-right-corner"_s)
++                    drawBox(box.text, fpx, box.color, topRightCornerX, midBottom, Anchor::Center, 0);
++                else if (name == "left-top"_s)
++                    drawBox(box.text, fpx, box.color, midLeft, contentTop + contentHeight / 6.0f, Anchor::Center, -1.5707963f);
++                else if (name == "left-middle"_s)
++                    drawBox(box.text, fpx, box.color, midLeft, contentTop + contentHeight / 2.0f, Anchor::Center, -1.5707963f);
++                else if (name == "left-bottom"_s)
++                    drawBox(box.text, fpx, box.color, midLeft, contentTop + contentHeight * 5.0f / 6.0f, Anchor::Center, -1.5707963f);
++                else if (name == "right-top"_s)
++                    drawBox(box.text, fpx, box.color, midRight, contentTop + contentHeight / 6.0f, Anchor::Center, 1.5707963f);
++                else if (name == "right-middle"_s)
++                    drawBox(box.text, fpx, box.color, midRight, contentTop + contentHeight / 2.0f, Anchor::Center, 1.5707963f);
++                else if (name == "right-bottom"_s)
++                    drawBox(box.text, fpx, box.color, midRight, contentTop + contentHeight * 5.0f / 6.0f, Anchor::Center, 1.5707963f);
++            }
++        }
++    }
++
+ #if USE(CAIRO)
+     cairo_restore(m_cairoContext.get());
+     endPage(m_cairoContext.get());

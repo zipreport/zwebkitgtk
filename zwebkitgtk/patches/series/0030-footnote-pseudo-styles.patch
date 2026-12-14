@@ -1,0 +1,161 @@
+diff --git a/Source/WebCore/cssjit/SelectorCompiler.cpp b/Source/WebCore/cssjit/SelectorCompiler.cpp
+index 2efc0750..acc495a2 100644
+--- a/Source/WebCore/cssjit/SelectorCompiler.cpp
++++ b/Source/WebCore/cssjit/SelectorCompiler.cpp
+@@ -1612,6 +1612,8 @@ static FunctionType constructFragmentsInternal(const CSSSelector& rootSelector,
+ #if ENABLE(VIDEO)
+             case CSSSelector::PseudoElement::Cue:
+ #endif
++            case CSSSelector::PseudoElement::FootnoteCall:
++            case CSSSelector::PseudoElement::FootnoteMarker:
+             case CSSSelector::PseudoElement::Highlight:
+             case CSSSelector::PseudoElement::Part:
+             case CSSSelector::PseudoElement::Slotted:
+diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
+index aa3bfe2e..5d79d93a 100644
+--- a/Source/WebCore/page/PrintContext.cpp
++++ b/Source/WebCore/page/PrintContext.cpp
+@@ -27,6 +27,7 @@
+ #include "ContainerNodeInlines.h"
+ #include "DocumentView.h"
+ #include "ElementTraversal.h"
++#include "ElementInlines.h"
+ #include "FrameDestructionObserverInlines.h"
+ #include "GraphicsContext.h"
+ #include "LocalFrame.h"
+@@ -43,6 +44,7 @@
+ #include "Node.h"
+ #include "NodeDocument.h"
+ #include "PageRuleCollector.h"
++#include "PseudoElementIdentifier.h"
+ #include "RenderElement.h"
+ #include "RenderObject.h"
+ #include "StyleProperties.h"
+@@ -819,6 +821,42 @@ Vector<PrintContext::Footnote> PrintContext::footnotesForPage(int pageIndex) con
+     return result;
+ }
+ 
++static String footnoteContentText(const Style::Content& content, unsigned number, const String& fallback)
++{
++    auto* data = content.tryData();
++    if (!data)
++        return fallback;
++    StringBuilder out;
++    for (auto& item : data->visible) {
++        if (auto* text = std::get_if<Style::Content::Text>(&item))
++            out.append(text->text.value);
++        else if (auto* counter = std::get_if<Style::Content::Counter>(&item)) {
++            if (counter->identifier.value == "footnote"_s)
++                out.append(String::number(number));
++            if (!counter->separator.value.isEmpty())
++                out.append(counter->separator.value);
++        }
++    }
++    return out.isEmpty() ? fallback : out.toString();
++}
++
++static void applyFootnotePseudo(Element& element, PseudoElementType type, PrintContext::MarginBox& box,
++    unsigned number, const String& fallbackText)
++{
++    auto* style = element.computedStyle(Style::PseudoElementIdentifier { type });
++    if (!style) {
++        box.text = fallbackText;
++        return;
++    }
++    box.text = footnoteContentText(style->content(), number, fallbackText);
++    box.fontSize = style->fontCascade().size();
++    box.color = style->color();
++    box.fontFamily = style->fontDescription().firstFamily().name;
++    box.fontWeight = static_cast<float>(style->fontDescription().weight());
++    if (auto slope = style->fontDescription().fontStyleSlope(); slope && *slope)
++        box.fontStyle = "italic"_s;
++}
++
+ void PrintContext::computeFootnotes() const
+ {
+     m_footnotesComputed = true;
+@@ -853,6 +891,11 @@ void PrintContext::computeFootnotes() const
+                 Footnote footnote;
+                 footnote.text = text;
+                 footnote.number = number;
++                if (auto* element = renderElement->element()) {
++                    applyFootnotePseudo(*element, PseudoElementType::FootnoteCall, footnote.call, number, String::number(number));
++                    applyFootnotePseudo(*element, PseudoElementType::FootnoteMarker, footnote.marker, number,
++                        makeString(String::number(number), ". "_s));
++                }
+                 footnote.callX = rect.x() - pageRect.x();
+                 footnote.callY = rect.y() - pageRect.y();
+                 footnote.layoutPageWidth = pageRect.width();
+diff --git a/Source/WebCore/page/PrintContext.h b/Source/WebCore/page/PrintContext.h
+index a3b95bdf..4cf51cb1 100644
+--- a/Source/WebCore/page/PrintContext.h
++++ b/Source/WebCore/page/PrintContext.h
+@@ -106,6 +106,9 @@ public:
+     struct Footnote {
+         String text;
+         unsigned number { 0 };
++        // Resolved ::footnote-call / ::footnote-marker content and style.
++        MarginBox call;
++        MarginBox marker;
+         // Call position, page-local layout coordinates + the layout page size,
+         // so the caller can place the superscript marker.
+         float callX { 0 };
+diff --git a/Source/WebCore/rendering/style/RenderStyleConstants.h b/Source/WebCore/rendering/style/RenderStyleConstants.h
+index 848e6946..3eda8d07 100644
+--- a/Source/WebCore/rendering/style/RenderStyleConstants.h
++++ b/Source/WebCore/rendering/style/RenderStyleConstants.h
+@@ -94,6 +94,8 @@ enum class PseudoElementType : uint8_t {
+ constexpr auto allPublicPseudoElementTypes = EnumSet {
+     PseudoElementType::FirstLine,
+     PseudoElementType::FirstLetter,
++    PseudoElementType::FootnoteCall,
++    PseudoElementType::FootnoteMarker,
+     PseudoElementType::GrammarError,
+     PseudoElementType::Highlight,
+     PseudoElementType::Marker,
+diff --git a/Source/WebCore/style/computed/StyleComputedStyleBase.h b/Source/WebCore/style/computed/StyleComputedStyleBase.h
+index a640a07f..ccea8bf0 100644
+--- a/Source/WebCore/style/computed/StyleComputedStyleBase.h
++++ b/Source/WebCore/style/computed/StyleComputedStyleBase.h
+@@ -448,7 +448,7 @@ using WebkitBoxFlex = Number<CSS::All, float>;
+ using WebkitBoxFlexGroup = Integer<CSS::Nonnegative>;
+ using WebkitBoxOrdinalGroup = Integer<CSS::Positive>;
+ 
+-constexpr auto PublicPseudoIDBits = 19;
++constexpr auto PublicPseudoIDBits = 21;
+ constexpr auto TextDecorationLineBits = 5;
+ constexpr auto TextTransformBits = 6;
+ constexpr auto PseudoElementTypeBits = 5;
+diff --git a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+index 59d34ecb..a7b29acc 100644
+--- a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
++++ b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+@@ -729,10 +729,8 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+                 graphicsContext.setStrokeThickness(0.5f);
+                 graphicsContext.drawLine(FloatPoint(contentLeft, fy - 4.0f), FloatPoint(contentRight, fy - 4.0f));
+                 for (auto& fn : footnotes) {
+-                    PrintContext::MarginBox footnoteBox;
+-                    footnoteBox.text = makeString(String::number(fn.number), ". "_s, fn.text);
+-                    footnoteBox.fontSize = 0;
+-                    footnoteBox.color = Color::black;
++                    PrintContext::MarginBox footnoteBox = fn.marker;
++                    footnoteBox.text = makeString(footnoteBox.text, fn.text);
+                     drawBox(footnoteBox, contentLeft, contentRight, fy, Anchor::Left, 0, true);
+                     fy += lineH;
+                 }
+@@ -745,10 +743,11 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+                     float sy = (static_cast<float>(paperHeightPx - marginBottomPx) - contentTop) / fn.layoutPageHeight;
+                     float mx = contentLeft + fn.callX * sx;
+                     float my = contentTop + fn.callY * sy;
+-                    PrintContext::MarginBox marker;
+-                    marker.text = String::number(fn.number);
+-                    marker.fontSize = 9;
+-                    marker.color = Color::black;
++                    PrintContext::MarginBox marker = fn.call;
++                    if (marker.text.isEmpty())
++                        marker.text = String::number(fn.number);
++                    if (!marker.fontSize)
++                        marker.fontSize = 9;
+                     drawBox(marker, mx, mx, my - 3.0f, Anchor::Left, 0, false);
+                 }
+             }

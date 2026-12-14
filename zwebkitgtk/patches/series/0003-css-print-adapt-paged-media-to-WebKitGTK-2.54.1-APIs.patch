@@ -1,0 +1,276 @@
+diff --git a/Source/WebCore/css/parser/CSSPropertyParserConsumer+Content.cpp b/Source/WebCore/css/parser/CSSPropertyParserConsumer+Content.cpp
+index 61357c78..3fba4ceb 100644
+--- a/Source/WebCore/css/parser/CSSPropertyParserConsumer+Content.cpp
++++ b/Source/WebCore/css/parser/CSSPropertyParserConsumer+Content.cpp
+@@ -27,10 +27,9 @@
+ #include "CSSPropertyParserConsumer+Content.h"
+ 
+ #include "CSSContentValue.h"
+-#include "CSSCounterValue.h"
+-#include "CSSFunctionValue.h"
+ #include "CSSParserContext.h"
+ #include "CSSParserTokenRange.h"
++#include "CSSFunctionValue.h"
+ #include "CSSParserTokenRangeGuard.h"
+ #include "CSSPrimitiveValue.h"
+ #include "CSSPropertyParserConsumer+CounterStyles.h"
+@@ -41,9 +40,9 @@
+ #include "CSSPropertyParserConsumer+String.h"
+ #include "CSSPropertyParserState.h"
+ #include "CSSPropertyParsing.h"
+-#include <wtf/text/MakeString.h>
+ #include "CSSQuotesValue.h"
+ #include "CSSValueKeywords.h"
++#include <wtf/text/MakeString.h>
+ #include "CSSValueList.h"
+ #include "CSSValuePair.h"
+ 
+@@ -202,24 +201,18 @@ static std::optional<CSS::Content::LegacyAttrFunction> consumeUnresolvedContentL
+     };
+ }
+ 
+-static std::optional<CSS::Content> consumeUnresolvedContent(CSSParserTokenRange& range, CSS::PropertyParserState& state)
+ RefPtr<CSSValue> consumeStringSet(CSSParserTokenRange& range, CSS::PropertyParserState& state)
+ {
+-    // <'string-set'> = none | [ <custom-ident> <content-list> ]#
+-    // https://drafts.csswg.org/css-gcpm/#propdef-string-set
+-
+     if (range.peek().id() == CSSValueNone)
+         return consumeIdent(range);
+ 
+     CSSValueListBuilder groups;
+     while (!range.atEnd()) {
+-        auto name = consumeCustomIdent(range);
++        auto name = consumeCustomIdent(range, state);
+         if (!name)
+             return nullptr;
+-
+         CSSValueListBuilder group;
+         group.append(name.releaseNonNull());
+-
+         bool sawItem = false;
+         while (!range.atEnd() && range.peek().type() != CommaToken) {
+             if (auto string = consumeString(range)) {
+@@ -228,26 +221,23 @@ RefPtr<CSSValue> consumeStringSet(CSSParserTokenRange& range, CSS::PropertyParse
+                 continue;
+             }
+             if (range.peek().type() == FunctionToken && range.peek().functionId() == CSSValueContent) {
+-                consumeFunction(range); // content() takes no arguments here
++                consumeFunction(range);
+                 group.append(CSSFunctionValue::create(CSSValueContent));
+                 sawItem = true;
+                 continue;
+             }
+             break;
+         }
+-
+         if (!sawItem)
+             return nullptr;
+         groups.append(CSSValueList::createSpaceSeparated(WTF::move(group)));
+-
+         if (!consumeCommaIncludingWhitespace(range))
+             break;
+     }
+-    UNUSED_PARAM(state);
+     return CSSValueList::createCommaSeparated(WTF::move(groups));
+ }
+ 
+-RefPtr<CSSValue> consumeContent(CSSParserTokenRange& range, CSS::PropertyParserState& state)
++static std::optional<CSS::Content> consumeUnresolvedContent(CSSParserTokenRange& range, CSS::PropertyParserState& state)
+ {
+     // Standard says this should be:
+     //
+@@ -288,10 +278,10 @@ RefPtr<CSSValue> consumeContent(CSSParserTokenRange& range, CSS::PropertyParserS
+             return consumeUnresolvedContentCountersFunction(consumeFunction(range), state);
+         case CSSValueString: {
+             auto args = consumeFunction(range);
+-            auto name = consumeCustomIdent(args);
+-            if (name && args.atEnd())
+-                return CSS::Content::Text { makeString("string("_s, name->customIdent(), ")"_s) };
+-            return std::nullopt;
++            auto token = args.consumeIncludingWhitespace();
++            if (token.type() != IdentToken || !args.atEnd())
++                return std::nullopt;
++            return CSS::Content::Text { makeString("string("_s, token.value(), ")"_s) };
+         }
+         default:
+             break;
+diff --git a/Source/WebCore/style/values/content/StyleNamedStrings.cpp b/Source/WebCore/style/values/content/StyleNamedStrings.cpp
+index 074ce5ac..0e3c9290 100644
+--- a/Source/WebCore/style/values/content/StyleNamedStrings.cpp
++++ b/Source/WebCore/style/values/content/StyleNamedStrings.cpp
+@@ -10,78 +10,83 @@
+ #include "config.h"
+ #include "StyleNamedStrings.h"
+ 
++#include "CSSCustomIdentValue.h"
+ #include "CSSFunctionValue.h"
+-#include "CSSPrimitiveValue.h"
++#include "CSSKeywordValue.h"
++#include "CSSStringValue.h"
+ #include "CSSValueKeywords.h"
+ #include "CSSValueList.h"
+ #include "CSSValuePool.h"
+ #include "StyleBuilderChecking.h"
++#include "StyleCustomIdent.h"
++#include "StyleString.h"
++#include "StyleValueTypes.h"
+ #include <wtf/text/MakeString.h>
+ 
+ namespace WebCore {
+ namespace Style {
+ 
+-auto CSSValueConversion<NamedStrings>::operator()(BuilderState&, const CSSValue& value) -> NamedStrings
++auto CSSValueConversion<NamedStrings>::operator()(BuilderState& state, const CSSValue& value) -> NamedStrings
+ {
+-    if (auto* primitive = dynamicDowncast<CSSPrimitiveValue>(value)) {
+-        if (primitive->valueID() == CSSValueNone)
++    if (RefPtr keywordValue = dynamicDowncast<CSSKeywordValue>(value)) {
++        if (keywordValue->valueID() == CSSValueNone)
+             return CSS::Keyword::None { };
+         return NamedStrings(NamedStrings::Data { });
+     }
+ 
++    auto* groups = dynamicDowncast<CSSValueList>(value);
++    if (!groups)
++        return NamedStrings(NamedStrings::Data { });
++
+     NamedStrings::Data data;
+-    if (auto* groups = dynamicDowncast<CSSValueList>(value)) {
+-        for (auto& item : *groups) {
+-            auto* group = dynamicDowncast<CSSValueList>(item);
+-            if (!group || !group->size())
+-                continue;
++    for (auto& item : *groups) {
++        auto* group = dynamicDowncast<CSSValueList>(item);
++        if (!group || !group->size())
++            continue;
+ 
+-            auto* nameValue = dynamicDowncast<CSSPrimitiveValue>((*group)[0]);
+-            if (!nameValue || !nameValue->isCustomIdent())
+-                continue;
++        RefPtr customIdentValue = requiredDowncast<CSSCustomIdentValue>(state, (*group)[0]);
++        if (!customIdentValue)
++            continue;
+ 
+-            NamedString entry;
+-            entry.name = AtomString { nameValue->customIdent() };
++        NamedString entry;
++        entry.name = toStyle(customIdentValue->customIdent(), state).value;
+ 
+-            for (unsigned i = 1; i < group->size(); ++i) {
+-                auto& child = (*group)[i];
+-                if (auto* primitive = dynamicDowncast<CSSPrimitiveValue>(child)) {
+-                    if (primitive->isString()) {
+-                        auto string = primitive->stringValue();
+-                        entry.literal = entry.literal.isEmpty() ? string : makeString(entry.literal, string);
+-                    }
+-                } else if (auto* function = dynamicDowncast<CSSFunctionValue>(child)) {
+-                    if (function->name() == CSSValueContent)
+-                        entry.usesContent = true;
+-                }
++        for (unsigned i = 1; i < group->size(); ++i) {
++            auto& child = (*group)[i];
++            if (RefPtr stringValue = dynamicDowncast<CSSStringValue>(child)) {
++                auto string = toStyle(stringValue->string(), state).value;
++                entry.literal = entry.literal.isEmpty() ? string : makeString(entry.literal, string);
++            } else if (auto* function = dynamicDowncast<CSSFunctionValue>(child)) {
++                if (function->name() == CSSValueContent)
++                    entry.usesContent = true;
+             }
+-            data.append(WTF::move(entry));
+         }
++        data.append(WTF::move(entry));
+     }
+     return NamedStrings(WTF::move(data));
+ }
+ 
+ // MARK: - Serialization / creation
+ 
+-auto CSSValueCreation<NamedStrings>::operator()(CSSValuePool&, const RenderStyle&, const NamedStrings& value) -> Ref<CSSValue>
++Ref<CSSValue> CSSValueCreation<NamedStrings>::operator()(CSSValuePool& pool, const ComputedStyle& style, const NamedStrings& value)
+ {
+     if (value.isNone())
+-        return CSSPrimitiveValue::create(CSSValueNone);
++        return CSSKeywordValue::create(CSSValueNone);
+ 
+     CSSValueListBuilder groups;
+     for (auto& entry : value.values()) {
+         CSSValueListBuilder group;
+-        group.append(CSSPrimitiveValue::createCustomIdent(entry.name));
++        group.append(createCSSValue(pool, style, CustomIdent { AtomString { entry.name } }));
+         if (entry.usesContent)
+             group.append(CSSFunctionValue::create(CSSValueContent));
+         else if (!entry.literal.isEmpty())
+-            group.append(CSSPrimitiveValue::create(entry.literal));
++            group.append(createCSSValue(pool, style, String { entry.literal }));
+         groups.append(CSSValueList::createSpaceSeparated(WTF::move(group)));
+     }
+     return CSSValueList::createCommaSeparated(WTF::move(groups));
+ }
+ 
+-void Serialize<NamedStrings>::operator()(StringBuilder& builder, const CSS::SerializationContext&, const RenderStyle&, const NamedStrings& value)
++void Serialize<NamedStrings>::operator()(StringBuilder& builder, const CSS::SerializationContext&, const ComputedStyle&, const NamedStrings& value)
+ {
+     if (value.isNone()) {
+         builder.append("none"_s);
+@@ -95,8 +100,10 @@ void Serialize<NamedStrings>::operator()(StringBuilder& builder, const CSS::Seri
+         builder.append(entry.name);
+         if (entry.usesContent)
+             builder.append(" content()"_s);
+-        else if (!entry.literal.isEmpty())
+-            builder.append(' ', entry.literal);
++        else if (!entry.literal.isEmpty()) {
++            builder.append(' ');
++            builder.append(entry.literal);
++        }
+     }
+ }
+ 
+diff --git a/Source/WebCore/style/values/content/StyleNamedStrings.h b/Source/WebCore/style/values/content/StyleNamedStrings.h
+index 0726a520..7a33f2f1 100644
+--- a/Source/WebCore/style/values/content/StyleNamedStrings.h
++++ b/Source/WebCore/style/values/content/StyleNamedStrings.h
+@@ -23,7 +23,7 @@ struct NamedString {
+     AtomString name;
+     // For the common `content()` case we evaluate the element's content at
+     // page-resolution time, so only a literal (for `<string>`) is stored here.
+-    String literal;
++    WTF::String literal;
+     bool usesContent { false };
+ 
+     bool operator==(const NamedString&) const = default;
+@@ -63,8 +63,8 @@ template<> struct CSSValueConversion<NamedStrings> { auto operator()(BuilderStat
+ 
+ // MARK: - Serialization / creation
+ 
+-template<> struct CSSValueCreation<NamedStrings> { auto operator()(CSSValuePool&, const RenderStyle&, const NamedStrings&) -> Ref<CSSValue>; };
+-template<> struct Serialize<NamedStrings> { void operator()(StringBuilder&, const CSS::SerializationContext&, const RenderStyle&, const NamedStrings&); };
++template<> struct CSSValueCreation<NamedStrings> { auto operator()(CSSValuePool&, const ComputedStyle&, const NamedStrings&) -> Ref<CSSValue>; };
++template<> struct Serialize<NamedStrings> { void operator()(StringBuilder&, const CSS::SerializationContext&, const ComputedStyle&, const NamedStrings&); };
+ 
+ } // namespace Style
+ } // namespace WebCore
+diff --git a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+index 7c45d064..84d047cf 100644
+--- a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
++++ b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+@@ -34,6 +34,7 @@
+ #include <WebCore/Document.h>
+ #include <WebCore/DocumentLoader.h>
+ #include <WebCore/FontCascade.h>
++#include <WebCore/FontSelector.h>
+ #include <WebCore/FrameDestructionObserverInlines.h>
+ #include <WebCore/FrameLoader.h>
+ #include <WebCore/GraphicsContextSkia.h>
+@@ -631,10 +632,6 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+         }
+     }
+ 
+-#if USE(CAIRO)
+-    cairo_restore(m_cairoContext.get());
+-    endPage(m_cairoContext.get());
+-#elif USE(SKIA)
+     m_pageCanvas->restore();
+     endPage(recorder);
+ }

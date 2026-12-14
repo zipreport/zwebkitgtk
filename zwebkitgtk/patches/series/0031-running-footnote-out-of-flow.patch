@@ -1,0 +1,27 @@
+diff --git a/Source/WebCore/css/parser/CSSParser.cpp b/Source/WebCore/css/parser/CSSParser.cpp
+index 22cfcc21..b9aff967 100644
+--- a/Source/WebCore/css/parser/CSSParser.cpp
++++ b/Source/WebCore/css/parser/CSSParser.cpp
+@@ -2047,8 +2047,10 @@ bool CSSParser::consumeDeclaration(CSSParserTokenRange range, StyleRuleType rule
+                 auto temporary = MutableStyleProperties::create();
+                 CSSParser::parseValue(temporary.get(), CSSPropertyStringSet,
+                                       makeString(name, " content()"_s), important, m_context);
+-                // The running element is captured as a string; hide its inline
+-                // copy so it only appears in the margin box.
++                // The running element is captured as a string; take it out of
++                // flow and hide its inline copy so it only appears in the
++                // margin box (an absolute box keeps a renderer for string-set).
++                CSSParser::parseValue(temporary.get(), CSSPropertyPosition, "absolute"_s, important, m_context);
+                 CSSParser::parseValue(temporary.get(), CSSPropertyVisibility, "hidden"_s, important, m_context);
+                 for (auto reference : temporary.get())
+                     topContext().m_parsedProperties.append(reference.toCSSProperty());
+@@ -2066,6 +2068,9 @@ bool CSSParser::consumeDeclaration(CSSParserTokenRange range, StyleRuleType rule
+         && range.peek().type() == IdentToken && range.peek().id() == CSSValueFootnote) {
+         auto temporary = MutableStyleProperties::create();
+         CSSParser::parseValue(temporary.get(), CSSPropertyStringSet, "wpfootnote content()"_s, important, m_context);
++        // Out of flow so the hidden inline copy occupies no space, while the
++        // renderer is retained for the footnote text and call position.
++        CSSParser::parseValue(temporary.get(), CSSPropertyPosition, "absolute"_s, important, m_context);
+         CSSParser::parseValue(temporary.get(), CSSPropertyVisibility, "hidden"_s, important, m_context);
+         for (auto reference : temporary.get())
+             topContext().m_parsedProperties.append(reference.toCSSProperty());

@@ -1,0 +1,85 @@
+diff --git a/Source/WebCore/css/parser/CSSParser.cpp b/Source/WebCore/css/parser/CSSParser.cpp
+index 7ffaf84e..026182fb 100644
+--- a/Source/WebCore/css/parser/CSSParser.cpp
++++ b/Source/WebCore/css/parser/CSSParser.cpp
+@@ -1974,6 +1974,7 @@ bool CSSParser::consumeDeclaration(CSSParserTokenRange range, StyleRuleType rule
+     if (propertyID == CSSPropertyPosition && ruleType == StyleRuleType::Style
+         && range.peek().type() == FunctionToken
+         && equalLettersIgnoringASCIICase(range.peek().value(), "running"_s)) {
++        auto valueRangeCopy = range;
+         auto args = CSSPropertyParserHelpers::consumeFunction(range);
+         auto nameToken = args.consumeIncludingWhitespace();
+         if (nameToken.type() == IdentToken) {
+@@ -1991,6 +1992,8 @@ bool CSSParser::consumeDeclaration(CSSParserTokenRange range, StyleRuleType rule
+                 return didParseNewProperties();
+             }
+         }
++        // Failed: restore the range so `position` parses normally.
++        range = valueRangeCopy;
+     }
+ 
+     // `float: footnote` — mark the element as a footnote (string-set marker),
+diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
+index a19bdce9..745a8943 100644
+--- a/Source/WebCore/page/PrintContext.cpp
++++ b/Source/WebCore/page/PrintContext.cpp
+@@ -43,6 +43,7 @@
+ #include "StyleRule.h"
+ #include <cstdio>
+ #include <cstdlib>
++#include <algorithm>
+ #include <functional>
+ #include <limits>
+ #include <wtf/ASCIICType.h>
+@@ -261,7 +262,7 @@ void PrintContext::computePageRectsWithPageSizeInternal(const FloatSize& pageSiz
+                 Vector<int> nextHs;
+                 int cursor = docTop;
+                 size_t p = 0;
+-                int minH = pageLogicalHeight / 4;
++                int minH = std::max(1, pageLogicalHeight / 4);
+                 while (cursor < docBottom) {
+                     int h = pageLogicalHeight - (p < r.size() ? r[p] : 0);
+                     if (h < minH)
+@@ -286,6 +287,18 @@ void PrintContext::computePageRectsWithPageSizeInternal(const FloatSize& pageSiz
+ 
+ void PrintContext::begin(float width, float height)
+ {
++    // Print parameters can change on reuse: drop per-print caches.
++    m_runningStringsComputed = false;
++    m_runningStringEntries.clear();
++    m_pageBlankComputed = false;
++    m_pageBlank.clear();
++    m_pageNames.clear();
++    m_targetPagesComputed = false;
++    m_targetPages.clear();
++    m_footnotesComputed = false;
++    m_footnotes.clear();
++    m_footnoteCallsComputed = false;
++    m_footnoteCallYs.clear();
+     if (!frame())
+         return;
+ 
+@@ -693,6 +706,9 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex,
+             byName.ensure(name, [] { return Vector<std::pair<int, String>> { }; }).iterator->value.append({ top, value });
+ 
+         for (auto& [name, entries] : byName) {
++            // Render order is not necessarily y order (out-of-flow/floats).
++            std::sort(entries.begin(), entries.end(),
++                [](auto& a, auto& b) { return a.first < b.first; });
+             String carried;
+             for (auto& [top, value] : entries) {
+                 if (top >= pageStart)
+diff --git a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+index 4a68cf89..59d34ecb 100644
+--- a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
++++ b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+@@ -668,6 +668,9 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+                 description.setOneFamily(family.isEmpty() ? AtomString("Helvetica"_s) : AtomString(family));
+                 if (box.fontWeight > 0)
+                     description.setWeight(FontSelectionValue(box.fontWeight));
++                if (box.fontStyle.startsWithIgnoringASCIICase("italic"_s)
++                    || box.fontStyle.startsWithIgnoringASCIICase("oblique"_s))
++                    description.setIsItalic(true);
+                 description.setSpecifiedSize(fontSize);
+                 description.setComputedSize(fontSize);
+                 FontCascade font(WTF::move(description));

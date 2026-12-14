@@ -1,0 +1,80 @@
+diff --git a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+index 305669d2..9b9afe61 100644
+--- a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
++++ b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+@@ -1248,18 +1248,47 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+                             // note keeps inline bold/italic/colour. Widths come
+                             // from the same wrap, never re-measured here.
+                             // P2b: author left inset offsets the line start.
+-                            // Plan 013 RTL: a right-to-left note starts at the
+-                            // note area's inline-end edge and places each run
+-                            // leftwards, so the first logical word is rightmost.
+-                            // Mixed-direction notes keep logical order (gap).
++                            // Plan 013: order the runs by bidi level (UAX#9 L2)
++                            // before placing them. Logical order is only correct
++                            // when every run shares the base direction; a phrase
++                            // split across runs (bold/italic inside Arabic) must
++                            // be reversed within its level.
+                             bool noteRtl = fn.rtl;
++                            int baseLevel = noteRtl ? 1 : 0;
++                            Vector<unsigned> order;
++                            Vector<int> levels;
++                            order.reserveInitialCapacity(line.size());
++                            levels.reserveInitialCapacity(line.size());
++                            int maxLevel = 0;
++                            for (auto& run : line) {
++                                int level = run.rtl ? 1 : (baseLevel == 1 ? 2 : 0);
++                                levels.append(level);
++                                maxLevel = std::max(maxLevel, level);
++                                order.append(order.size());
++                            }
++                            for (int level = maxLevel; level >= 1; --level) {
++                                size_t i = 0;
++                                while (i < order.size()) {
++                                    if (levels[order[i]] < level) {
++                                        ++i;
++                                        continue;
++                                    }
++                                    size_t j = i;
++                                    while (j < order.size() && levels[order[j]] >= level)
++                                        ++j;
++                                    std::reverse(order.begin() + i, order.begin() + j);
++                                    i = j;
++                                }
++                            }
++                            float totalWidth = 0;
++                            for (auto& run : line)
++                                totalWidth += run.width * layoutToDevice * footnoteScale;
+                             float x = noteRtl
+-                                ? contentRight - fn.insetRight * layoutToDevice
++                                ? contentRight - fn.insetRight * layoutToDevice - totalWidth
+                                 : contentLeft + fn.insetLeft * layoutToDevice;
+-                            for (auto& run : line) {
++                            for (auto index : order) {
++                                auto& run = line[index];
+                                 float advance = run.width * layoutToDevice * footnoteScale;
+-                                if (noteRtl)
+-                                    x -= advance;
+                                 if (run.image) {
+                                     // Plan 013 P2c: the wrap sized the image to
+                                     // the line box; draw it on the baseline.
+@@ -1267,8 +1296,7 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+                                     float imageH = run.imageHeight * layoutToDevice * footnoteScale;
+                                     graphicsContext.drawImage(*run.image,
+                                         FloatRect(x, lineTop + ascent - imageH, imageW, imageH));
+-                                    if (!noteRtl)
+-                                        x += advance;
++                                    x += advance;
+                                     continue;
+                                 }
+                                 float runSize = (run.fontSize > 0 ? run.fontSize : cssSize / footnoteScale)
+@@ -1281,8 +1309,7 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+                                     TextRun(run.text, 0, 0, ExpansionBehavior::defaultBehavior(),
+                                         run.rtl ? TextDirection::RTL : TextDirection::LTR),
+                                     FloatPoint(x, lineTop + ascent));
+-                                if (!noteRtl)
+-                                    x += advance;
++                                x += advance;
+                             }
+                             lineTop += lineAdvance;
+                         }

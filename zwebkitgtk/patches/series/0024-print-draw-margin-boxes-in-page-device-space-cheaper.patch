@@ -1,0 +1,92 @@
+diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
+index fe5ef275..52c3b374 100644
+--- a/Source/WebCore/page/PrintContext.cpp
++++ b/Source/WebCore/page/PrintContext.cpp
+@@ -736,14 +736,20 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex,
+                             auto pageProperty = renderElement->style().page();
+                             bool hasName = !pageProperty.isAuto();
+                             String name = hasName ? String(pageProperty.name()) : String { };
+-                            for (size_t p = 0; p < pageCount(); ++p) {
+-                                int top = pageRects()[p].y();
+-                                int bottom = (p + 1 < pageCount()) ? pageRects()[p + 1].y() : std::numeric_limits<int>::max();
+-                                if (rect.y() < bottom && rect.maxY() > top) {
+-                                    m_pageBlank[p] = false;
+-                                    if (hasName && m_pageNames[p].isEmpty())
+-                                        m_pageNames[p] = name;
+-                                }
++                            // Only visit the pages this box can intersect
++                            // (avoids an O(elements x pages) scan).
++                            const auto& rects = pageRects();
++                            size_t firstPage = static_cast<size_t>(std::lower_bound(
++                                rects.begin(), rects.end(), rect.y(),
++                                [](const IntRect& pageRect, int y) { return pageRect.maxY() <= y; })
++                                - rects.begin());
++                            for (size_t p = firstPage; p < rects.size(); ++p) {
++                                int top = rects[p].y();
++                                if (top >= rect.maxY())
++                                    break;
++                                m_pageBlank[p] = false;
++                                if (hasName && m_pageNames[p].isEmpty())
++                                    m_pageNames[p] = name;
+                             }
+                         }
+                     }
+diff --git a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+index b79005e5..4a68cf89 100644
+--- a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
++++ b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+@@ -565,6 +565,15 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+     WebCore::GraphicsContextSkia graphicsContext(*m_pageCanvas, WebCore::RenderingMode::Unaccelerated, WebCore::RenderingPurpose::Unspecified);
+     m_printContext->spoolPage(graphicsContext, pageNumber, pageWidth / m_scale);
+ 
++    // Paint margin boxes/footnotes in page-device coordinates, unaffected by
++    // the content's print scale (the legacy transform path is kept for
++    // rotation/N-up, which the engine does not use).
++    bool useIdentityMarginSpace = m_numberUp < 2 && !m_needsRotation;
++    if (useIdentityMarginSpace) {
++        m_pageCanvas->save();
++        m_pageCanvas->resetMatrix();
++    }
++
+     // WebPrint M3: paint the page's CSS margin boxes (@page { @top-* .. }) into
+     // the page margins, driven by the parsed stylesheet (see PrintContext).
+     if (m_printContext->frame() && m_printContext->frame()->settings().webPrintPagedMedia()) {
+@@ -575,26 +584,14 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+         double marginBottomPx = gtk_page_setup_get_bottom_margin(m_pageSetup.get(), GTK_UNIT_INCH) * m_yDPI;
+         double paperWidthPx = gtk_page_setup_get_paper_width(m_pageSetup.get(), GTK_UNIT_INCH) * m_xDPI;
+         double paperHeightPx = gtk_page_setup_get_paper_height(m_pageSetup.get(), GTK_UNIT_INCH) * m_yDPI;
+-        // prepareContextToDraw already scaled the canvas by m_scale; the margin
+-        // geometry is in device px, so undo the scale for fixed placement
+-        // (no-op at the default scale of 1).
+-        if (m_scale != 0.0 && m_scale != 1.0) {
+-            double inv = 1.0 / m_scale;
+-            marginLeftPx *= inv;
+-            marginTopPx *= inv;
+-            marginRightPx *= inv;
+-            marginBottomPx *= inv;
+-            paperWidthPx *= inv;
+-            paperHeightPx *= inv;
+-        }
+-
+         // `counter(pages)` is the total number of pages in the document, not the
+         // size of the selected print range.
+         auto boxes = m_printContext->marginBoxesForPage(pageNumber, m_printContext->pageCount());
+         auto footnotes = m_printContext->footnotesForPage(pageNumber);
+         if (!boxes.isEmpty() || !footnotes.isEmpty()) {
+             GraphicsContextStateSaver stateSaver(graphicsContext);
+-            graphicsContext.translate(-static_cast<float>(marginLeftPx), -static_cast<float>(marginTopPx));
++            if (!useIdentityMarginSpace)
++                graphicsContext.translate(-static_cast<float>(marginLeftPx), -static_cast<float>(marginTopPx));
+ 
+             const float contentTop = marginTopPx;
+             const float contentHeight = paperHeightPx - marginTopPx - marginBottomPx;
+@@ -755,6 +752,9 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+         }
+     }
+ 
++    if (useIdentityMarginSpace)
++        m_pageCanvas->restore();
++
+     m_pageCanvas->restore();
+     endPage(recorder);
+ }

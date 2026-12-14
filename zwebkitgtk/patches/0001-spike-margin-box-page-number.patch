@@ -1,0 +1,41 @@
+M0 spike: hard-code ONE margin box natively to de-risk the paint integration.
+
+Goal: prove that we can paint text into the page margin during spool, at native
+speed, before building the full CSS margin-box implementation (M1-M6).
+
+Insertion point: Source/WebCore/page/PrintContext.cpp :: PrintContext::spoolPage
+(after the page content is painted). This is a throwaway prototype; the real
+implementation parses @page margin rules and drives this from computed styles.
+
+NOTE: API details (FontCascade construction, TextRun, coordinate space) may need
+one or two compile iterations; treat as a spike, not final code.
+
+--- a/Source/WebCore/page/PrintContext.cpp
++++ b/Source/WebCore/page/PrintContext.cpp
+@@
+ #include "GraphicsContext.h"
++#include "FontCascade.h"
++#include "TextRun.h"
+@@ void PrintContext::spoolPage(GraphicsContext& ctx, int pageNumber, float width)
+     ctx.save();
+     ctx.scale(scale);
+     ctx.translate(-pageRect.x(), -pageRect.y());
+     ctx.clip(pageRect);
+     frame.view()->paintContents(ctx, pageRect);
+     outputLinkedDestinations(ctx, *frame.protectedDocument(), pageRect);
+     ctx.restore();
++
++    // ---- WebPrint M0 spike: hard-coded bottom-center margin box ----
++    // (throws away the @page selector logic; static text + counter(page)/counter(pages))
++    {
++        FontCascade font(FontCascadeDescription());
++        font.update(nullptr);
++        TextRun run(makeString("Page ", pageNumber + 1, " of ", m_pageRects.size()));
++        float pageHeight = width * pageRect.height() / pageRect.width();
++        float textWidth = font.width(run);
++        float y = pageHeight - 36.0f;   // ~12.7mm from the bottom edge
++        ctx.setFillColor(Color::black);
++        ctx.drawText(font, run, FloatPoint((width - textWidth) / 2.0f, y));
++    }
++    // ---- end spike ----
+ }

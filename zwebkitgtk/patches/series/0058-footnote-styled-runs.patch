@@ -1,0 +1,224 @@
+diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
+index f9723b1a..6102197d 100644
+--- a/Source/WebCore/page/PrintContext.cpp
++++ b/Source/WebCore/page/PrintContext.cpp
+@@ -1333,6 +1333,34 @@ static void applyFootnotePseudo(Element& element, PseudoElementType type, PrintC
+         box.fontStyle = "italic"_s;
+ }
+ 
++static FontCascade footnoteRunFont(const PrintContext::RunningTextRun& run, float fallbackSize)
++{
++    FontCascadeDescription description;
++    String family = run.family;
++    if (family.isEmpty())
++        family = "Helvetica"_s;
++    description.setOneFamily(AtomString(family));
++    if (run.fontWeight > 0)
++        description.setWeight(FontSelectionValue(run.fontWeight));
++    if (run.fontStyle.startsWithIgnoringASCIICase("italic"_s)
++        || run.fontStyle.startsWithIgnoringASCIICase("oblique"_s))
++        description.setIsItalic(true);
++    float size = run.fontSize > 0 ? run.fontSize : fallbackSize;
++    description.setSpecifiedSize(size);
++    description.setComputedSize(size);
++    FontCascade font(WTF::move(description));
++    font.update(nullptr);
++    return font;
++}
++
++static String footnoteLineText(const Vector<PrintContext::RunningTextRun>& line)
++{
++    StringBuilder builder;
++    for (auto& run : line)
++        builder.append(run.text);
++    return builder.toString();
++}
++
+ void PrintContext::measureFootnoteLines(Footnote& footnote, float contentWidthCssPx) const
+ {
+     // Marker font in CSS/layout px. The same values drive the painter, so
+@@ -1361,37 +1389,81 @@ void PrintContext::measureFootnoteLines(Footnote& footnote, float contentWidthCs
+     footnote.lineSpacing = font.metricsOfPrimaryFont().lineSpacing();
+     footnote.lines.clear();
+ 
+-    String content = makeString(footnote.marker.text, footnote.text);
+-    Vector<String> words;
+-    unsigned start = 0;
+-    for (unsigned i = 0; i <= content.length(); ++i) {
+-        if (i == content.length() || isASCIIWhitespace(content[i])) {
+-            if (i > start)
+-                words.append(content.substring(start, i - start));
+-            start = i + 1;
++    // Tokenize the styled source runs into words: the reservation solver and
++    // the painter must share one line model, and that model has to carry the
++    // inline style or the note would be painted in a single font.
++    Vector<RunningTextRun> tokens;
++    if (footnote.runs.isEmpty()) {
++        // Compatibility path (pseudo-only or unsupported shape): one plain run.
++        RunningTextRun plain;
++        plain.text = makeString(footnote.marker.text, footnote.text);
++        plain.fontSize = cssSize;
++        plain.family = family;
++        plain.fontWeight = footnote.marker.fontWeight;
++        plain.fontStyle = footnote.marker.fontStyle;
++        plain.color = footnote.marker.color;
++        tokens.append(WTF::move(plain));
++    } else {
++        for (auto& run : footnote.runs) {
++            if (run.lineBreak) {
++                RunningTextRun forcedBreak;
++                forcedBreak.lineBreak = true;
++                tokens.append(WTF::move(forcedBreak));
++                continue;
++            }
++            if (run.image)
++                continue; // plan 013 P2c: inline images in notes are not painted yet
++            String value = run.text;
++            unsigned start = 0;
++            for (unsigned i = 0; i <= value.length(); ++i) {
++                if (i == value.length() || isASCIIWhitespace(value[i])) {
++                    if (i > start) {
++                        RunningTextRun word = run;
++                        word.text = value.substring(start, i - start);
++                        word.lineBreak = false;
++                        word.image = nullptr;
++                        tokens.append(WTF::move(word));
++                    }
++                    start = i + 1;
++                }
++            }
+         }
+     }
+ 
+     const float wrapWidth = std::max(1.0f, contentWidthCssPx);
+-    float spaceWidth = font.width(TextRun(String { " "_s }));
+-    String current;
++    Vector<RunningTextRun> line;
+     float currentWidth = 0;
+-    for (auto& word : words) {
+-        float wordWidth = font.width(TextRun(word));
+-        if (current.isEmpty()) {
+-            current = word;
++    auto flush = [&] {
++        if (!line.isEmpty())
++            footnote.lines.append(line);
++        line.clear();
++        currentWidth = 0;
++    };
++    for (auto& token : tokens) {
++        if (token.lineBreak) {
++            flush();
++            continue;
++        }
++        FontCascade wordFont = footnoteRunFont(token, cssSize);
++        float wordWidth = wordFont.width(TextRun(token.text));
++        float spaceWidth = wordFont.width(TextRun(String { " "_s }));
++        if (line.isEmpty()) {
++            token.width = wordWidth;
+             currentWidth = wordWidth;
++            line.append(token);
+         } else if (currentWidth + spaceWidth + wordWidth <= wrapWidth) {
+-            current = makeString(current, ' ', word);
++            token.text = makeString(' ', token.text);
++            token.width = spaceWidth + wordWidth;
+             currentWidth += spaceWidth + wordWidth;
++            line.append(token);
+         } else {
+-            footnote.lines.append(current);
+-            current = word;
++            flush();
++            token.width = wordWidth;
+             currentWidth = wordWidth;
++            line.append(token);
+         }
+     }
+-    if (!current.isEmpty())
+-        footnote.lines.append(current);
++    flush();
+ 
+     footnote.reservedHeight = footnote.lines.size() * footnote.lineSpacing;
+ }
+@@ -1433,6 +1505,24 @@ void PrintContext::collectFootnoteData(float contentWidth)
+                     applyFootnotePseudo(*element, PseudoElementType::FootnoteCall, footnote.call, number, String::number(number));
+                     applyFootnotePseudo(*element, PseudoElementType::FootnoteMarker, footnote.marker, number,
+                         makeString(String::number(number), ". "_s));
++                    // Styled runs (plan 013 P2): keep inline bold/italic/colour
++                    // instead of flattening the note to textContent(). The
++                    // marker comes first so the call number keeps its style.
++                    footnote.runs.clear();
++                    if (!footnote.marker.text.isEmpty()) {
++                        RunningTextRun markerRun;
++                        markerRun.text = footnote.marker.text;
++                        markerRun.fontSize = footnote.marker.fontSize > 0 ? footnote.marker.fontSize : 12.0f;
++                        markerRun.fontWeight = footnote.marker.fontWeight;
++                        markerRun.fontStyle = footnote.marker.fontStyle;
++                        markerRun.color = footnote.marker.color;
++                        String markerFamily = footnote.marker.fontFamily;
++                        if (auto comma = markerFamily.find(','); comma != notFound)
++                            markerFamily = markerFamily.left(comma);
++                        markerRun.family = markerFamily.trim(isASCIIWhitespace<UChar>);
++                        footnote.runs.append(WTF::move(markerRun));
++                    }
++                    collectRunningTextRuns(*element, renderElement->style(), footnote.runs);
+                 }
+                 measureFootnoteLines(footnote, contentWidth);
+ 
+@@ -1704,7 +1794,7 @@ void PrintContext::computeFootnotes() const
+                     for (auto& line : footnote.lines) {
+                         if (!text.isEmpty())
+                             text.append(' ');
+-                        text.append(line);
++                        text.append(footnoteLineText(line));
+                     }
+                 }
+                 if (!lineCount)
+diff --git a/Source/WebCore/page/PrintContext.h b/Source/WebCore/page/PrintContext.h
+index 9103c405..9aa66bf0 100644
+--- a/Source/WebCore/page/PrintContext.h
++++ b/Source/WebCore/page/PrintContext.h
+@@ -197,7 +197,11 @@ public:
+         // One line model shared by the reservation solver and the painter.
+         // Continuation parts carry a subset of `lines`; only part 0 draws the
+         // call marker and owns the page-local call coordinates.
+-        Vector<String> lines;
++        // Each line is a list of styled runs so the painter can keep inline
++        // bold/italic/colour instead of flattening the note to one font.
++        Vector<Vector<RunningTextRun>> lines;
++        // Source runs (marker + the note's inline content) before wrapping.
++        Vector<RunningTextRun> runs;
+         float lineSpacing { 0 };   // layout px
+         float paintFontSize { 0 }; // CSS px after shrink
+         float reservedHeight { 0 }; // layout px actually reserved for this note
+diff --git a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+index c865031d..2b63ac50 100644
+--- a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
++++ b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+@@ -1244,7 +1244,27 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+                                 truncated = true;
+                                 break;
+                             }
+-                            font.drawText(graphicsContext, TextRun(line), FloatPoint(contentLeft, lineTop + ascent));
++                            // Plan 013 P2: draw the measured styled runs, so the
++                            // note keeps inline bold/italic/colour. Widths come
++                            // from the same wrap, never re-measured here.
++                            float x = contentLeft;
++                            for (auto& run : line) {
++                                if (run.image) {
++                                    // Inline images in notes are not painted yet
++                                    // (plan 013 P2c); advance past the reserved
++                                    // width so later runs keep their positions.
++                                    x += run.imageWidth * layoutToDevice * footnoteScale;
++                                    continue;
++                                }
++                                float runSize = (run.fontSize > 0 ? run.fontSize : cssSize / footnoteScale)
++                                    * footnoteScale * layoutToDevice * 96.0f / m_yDPI;
++                                FontCascade runFont = makeFont(runSize,
++                                    run.family.isEmpty() ? fn.marker.fontFamily : run.family,
++                                    run.fontWeight, run.fontStyle);
++                                graphicsContext.setFillColor(run.color.isValid() ? run.color : Color::black);
++                                runFont.drawText(graphicsContext, TextRun(run.text), FloatPoint(x, lineTop + ascent));
++                                x += run.width * layoutToDevice * footnoteScale;
++                            }
+                             lineTop += lineAdvance;
+                         }
+                         startY = lineTop;

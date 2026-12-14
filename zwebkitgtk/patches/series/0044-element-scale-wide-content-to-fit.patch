@@ -1,0 +1,98 @@
+diff --git a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+index 9ad4f44f..e7865b18 100644
+--- a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
++++ b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+@@ -696,11 +696,18 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+                 FontCascade font = makeFont(fpx, family, box.fontWeight, box.fontStyle);
+ 
+                 // Background/border boxes always paint (positioned or flowed).
++                // Wide running content is scaled to fit; the same factor is
++                // used for the background boxes and for text runs so they stay
++                // registered with each other.
++                float scaleX = static_cast<float>(m_xDPI) / 96.0f;
++                float scaleY = static_cast<float>(m_yDPI) / 96.0f;
++                float rootWidth = box.backgroundWidth * scaleX;
++                float rootHeight = box.backgroundHeight * scaleY;
++                float contentWidth = std::max(rootWidth, box.contentWidth * scaleX);
++                float fitScale = 1.0f;
++                if (maxLength > 0 && contentWidth > maxLength + 1.0f)
++                    fitScale = maxLength / contentWidth;
+                 if (!box.runs.isEmpty() && !box.nestedBoxes.isEmpty()) {
+-                    float scaleX = static_cast<float>(m_xDPI) / 96.0f;
+-                    float scaleY = static_cast<float>(m_yDPI) / 96.0f;
+-                    float rootWidth = box.backgroundWidth * scaleX;
+-                    float rootHeight = box.backgroundHeight * scaleY;
+                     float rootLeft = anchor == Anchor::Center ? -rootWidth / 2.0f
+                         : (anchor == Anchor::Right ? -rootWidth : 0.0f);
+                     float rootTop = -rootHeight / 2.0f;
+@@ -710,6 +717,8 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+                     graphicsContext.translate(x, y);
+                     if (radians)
+                         graphicsContext.rotate(radians);
++                    if (fitScale != 1.0f)
++                        graphicsContext.scale(fitScale);
+                     for (auto& nested : box.nestedBoxes) {
+                         float boxLeft = rootLeft + nested.x * scaleX;
+                         float boxTop = rootTop + nested.y * scaleY;
+@@ -731,26 +740,29 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+                         fillBorder(boxLeft + boxWidth - rightBorder, boxTop, rightBorder, boxHeight, nested.borderRightColor);
+                     }
+                 }
+-                // Positioned text is exact but only when it fits the band; a
+-                // wider running element falls back to flow wrapping.
++                // Positioned text is exact. A running element wider than the
++                // band is scaled uniformly to fit instead of falling back to
++                // lossy flow wrapping. (Re-layout at the box width would
++                // reflow the text; scaling preserves the subtree's fidelity:
++                // gradients, images, transforms and exact positions.)
+                 // Prefer painting the running element's render subtree: this
+                 // carries gradients, background images, transforms and exact
+                 // layout in one path.
+-                if (box.renderer && (maxLength <= 0
+-                    || box.backgroundWidth * static_cast<float>(m_xDPI) / 96.0f <= maxLength + 1.0f)) {
+-                    float scaleX = static_cast<float>(m_xDPI) / 96.0f;
+-                    float scaleY = static_cast<float>(m_yDPI) / 96.0f;
+-                    float rootWidth = box.backgroundWidth * scaleX;
+-                    float rootHeight = box.backgroundHeight * scaleY;
++                bool hasPositionedRuns = !box.runs.isEmpty() && box.runs.first().positioned;
++                bool subtreeFits = maxLength <= 0 || contentWidth <= maxLength + 1.0f;
++                if (box.renderer && (subtreeFits || !hasPositionedRuns)) {
+                     float rootLeft = anchor == Anchor::Center ? -rootWidth / 2.0f
+                         : (anchor == Anchor::Right ? -rootWidth : 0.0f);
+                     float rootTop = -rootHeight / 2.0f;
+                     GraphicsContextStateSaver saver(graphicsContext);
+                     if (clipRegion)
+                         graphicsContext.clip(FloatRect(left - 1.0f, -10000.0f, (right - left) + 2.0f, paperHeightPx + 20000.0f));
+-                    graphicsContext.translate(x + rootLeft, y + rootTop);
++                    graphicsContext.translate(x, y);
+                     if (radians)
+                         graphicsContext.rotate(radians);
++                    if (fitScale != 1.0f)
++                        graphicsContext.scale(fitScale);
++                    graphicsContext.translate(rootLeft, rootTop);
+                     auto absoluteRect = box.renderer->absoluteBoundingBoxRect();
+                     auto paintOffset = LayoutPoint(-absoluteRect.x(), -absoluteRect.y());
+                     PaintInfo backgroundInfo(graphicsContext, LayoutRect::infiniteRect(), PaintPhase::BlockBackground,
+@@ -764,12 +776,7 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+                     box.renderer->paint(foregroundInfo, paintOffset);
+                     return;
+                 }
+-                if (!box.runs.isEmpty() && box.runs.first().positioned
+-                    && box.backgroundWidth * static_cast<float>(m_xDPI) / 96.0f <= maxLength + 1.0f) {
+-                    float scaleX = static_cast<float>(m_xDPI) / 96.0f;
+-                    float scaleY = static_cast<float>(m_yDPI) / 96.0f;
+-                    float rootWidth = box.backgroundWidth * scaleX;
+-                    float rootHeight = box.backgroundHeight * scaleY;
++                if (hasPositionedRuns) {
+                     float rootLeft = anchor == Anchor::Center ? -rootWidth / 2.0f
+                         : (anchor == Anchor::Right ? -rootWidth : 0.0f);
+                     float rootTop = -rootHeight / 2.0f;
+@@ -779,6 +786,8 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+                     graphicsContext.translate(x, y);
+                     if (radians)
+                         graphicsContext.rotate(radians);
++                    if (fitScale != 1.0f)
++                        graphicsContext.scale(fitScale);
+                     for (auto& run : box.runs) {
+                         if (run.image) {
+                             graphicsContext.drawImage(*run.image,

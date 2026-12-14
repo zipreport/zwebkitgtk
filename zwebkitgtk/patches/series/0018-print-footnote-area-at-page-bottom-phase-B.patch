@@ -1,0 +1,170 @@
+diff --git a/Source/WebCore/css/parser/CSSParser.cpp b/Source/WebCore/css/parser/CSSParser.cpp
+index 6cd6cf35..118ad4cd 100644
+--- a/Source/WebCore/css/parser/CSSParser.cpp
++++ b/Source/WebCore/css/parser/CSSParser.cpp
+@@ -1988,6 +1988,18 @@ bool CSSParser::consumeDeclaration(CSSParserTokenRange range, StyleRuleType rule
+         }
+     }
+ 
++    // `float: footnote` — mark the element as a footnote (string-set marker),
++    // hide its inline copy, but keep the declaration so it keeps its layout
++    // position (used to place the footnote call).
++    if (propertyID == CSSPropertyFloat && ruleType == StyleRuleType::Style
++        && range.peek().type() == IdentToken && range.peek().id() == CSSValueFootnote) {
++        auto temporary = MutableStyleProperties::create();
++        CSSParser::parseValue(temporary.get(), CSSPropertyStringSet, "wpfootnote content()"_s, important, m_context);
++        CSSParser::parseValue(temporary.get(), CSSPropertyVisibility, "hidden"_s, important, m_context);
++        for (auto reference : temporary.get())
++            topContext().m_parsedProperties.append(reference.toCSSProperty());
++    }
++
+     if (propertyID != CSSPropertyInvalid)
+         consumeDeclarationValue(range, propertyID, important, ruleType);
+ 
+diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
+index ed7352cf..aea6bba2 100644
+--- a/Source/WebCore/page/PrintContext.cpp
++++ b/Source/WebCore/page/PrintContext.cpp
+@@ -475,6 +475,67 @@ void PrintContext::computeTargetPages() const
+     walk(*renderView);
+ }
+ 
++Vector<PrintContext::Footnote> PrintContext::footnotesForPage(int pageIndex) const
++{
++    if (!m_footnotesComputed)
++        computeFootnotes();
++    Vector<Footnote> result;
++    for (auto& entry : m_footnotes) {
++        if (static_cast<int>(entry.first) == pageIndex + 1)
++            result.append(entry.second);
++    }
++    return result;
++}
++
++void PrintContext::computeFootnotes() const
++{
++    m_footnotesComputed = true;
++    RefPtr frame = this->frame();
++    if (!frame)
++        return;
++    RefPtr document = frame->document();
++    if (!document)
++        return;
++    auto* renderView = document->renderView();
++    if (!renderView)
++        return;
++
++    auto isFootnote = [](const Style::ComputedStyle& style) {
++        auto& stringSet = style.stringSet();
++        if (stringSet.isNone())
++            return false;
++        for (auto& entry : stringSet.values()) {
++            if (entry.name == AtomString("wpfootnote"_s))
++                return true;
++        }
++        return false;
++    };
++
++    unsigned number = 0;
++    std::function<void(RenderObject&)> walk = [&](RenderObject& object) {
++        if (auto* renderElement = dynamicDowncast<RenderElement>(object)) {
++            if (isFootnote(renderElement->style())) {
++                ++number;
++                int top = renderElement->absoluteBoundingBoxRect().y();
++                unsigned page = 1;
++                for (size_t p = 0; p < pageRects().size(); ++p) {
++                    if (pageRects()[p].y() <= top)
++                        page = p + 1;
++                    else
++                        break;
++                }
++                String text;
++                if (auto* element = renderElement->element())
++                    text = element->textContent();
++                m_footnotes.append({ page, Footnote { text, number } });
++            }
++        }
++        for (auto* child = object.firstChildSlow(); child; child = child->nextSibling())
++            walk(*child);
++    };
++    walk(*renderView);
++}
++
+ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, size_t totalPages) const
+ {
+     Vector<MarginBox> boxes;
+diff --git a/Source/WebCore/page/PrintContext.h b/Source/WebCore/page/PrintContext.h
+index fbbe172a..7176bb5b 100644
+--- a/Source/WebCore/page/PrintContext.h
++++ b/Source/WebCore/page/PrintContext.h
+@@ -94,6 +94,14 @@ public:
+     };
+     WEBCORE_EXPORT Vector<MarginBox> marginBoxesForPage(int pageIndex, size_t totalPages) const;
+ 
++    // WebPrint: footnotes (`float: footnote`) belonging to a page, in document
++    // order, with their 1-based footnote number.
++    struct Footnote {
++        String text;
++        unsigned number { 0 };
++    };
++    WEBCORE_EXPORT Vector<Footnote> footnotesForPage(int pageIndex) const;
++
+     // WebPrint: element id -> 1-based page, the basis for target-counter
+     // (cross-references). Computed from the laid-out page rects.
+     WEBCORE_EXPORT const HashMap<String, unsigned>& targetPages() const;
+@@ -149,6 +157,9 @@ private:
+     mutable HashMap<String, unsigned> m_targetPages;
+     void computeTargetPages() const;
+     mutable Vector<String> m_pageNames;
++    mutable bool m_footnotesComputed { false };
++    mutable Vector<std::pair<unsigned, Footnote>> m_footnotes; // (page, footnote)
++    void computeFootnotes() const;
+ };
+ 
+ } // namespace WebCore
+diff --git a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+index 16e3ddf4..e7315d53 100644
+--- a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
++++ b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+@@ -38,6 +38,7 @@
+ #include <cstdio>
+ #include <cstdlib>
+ #include <wtf/ASCIICType.h>
++#include <wtf/text/MakeString.h>
+ #include <WebCore/FrameDestructionObserverInlines.h>
+ #include <WebCore/FrameLoader.h>
+ #include <WebCore/GraphicsContextSkia.h>
+@@ -590,7 +591,8 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+         // `counter(pages)` is the total number of pages in the document, not the
+         // size of the selected print range.
+         auto boxes = m_printContext->marginBoxesForPage(pageNumber, m_printContext->pageCount());
+-        if (!boxes.isEmpty()) {
++        auto footnotes = m_printContext->footnotesForPage(pageNumber);
++        if (!boxes.isEmpty() || !footnotes.isEmpty()) {
+             GraphicsContextStateSaver stateSaver(graphicsContext);
+             graphicsContext.translate(-static_cast<float>(marginLeftPx), -static_cast<float>(marginTopPx));
+ 
+@@ -696,6 +698,23 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+                 else if (name == "right-bottom"_s)
+                     drawBox(box, midRight, midRight, contentTop + contentHeight * 5.0f / 6.0f, Anchor::Center, 1.5707963f, false);
+             }
++
++            // WebPrint: footnotes (`float: footnote`) at the bottom of the page.
++            if (!footnotes.isEmpty()) {
++                float lineH = 14.0f * m_yDPI / 96.0f;
++                float fy = static_cast<float>(paperHeightPx - marginBottomPx) - lineH * footnotes.size();
++                graphicsContext.setStrokeColor(Color::black);
++                graphicsContext.setStrokeThickness(0.5f);
++                graphicsContext.drawLine(FloatPoint(contentLeft, fy - 4.0f), FloatPoint(contentRight, fy - 4.0f));
++                for (auto& fn : footnotes) {
++                    PrintContext::MarginBox footnoteBox;
++                    footnoteBox.text = makeString(String::number(fn.number), ". "_s, fn.text);
++                    footnoteBox.fontSize = 0;
++                    footnoteBox.color = Color::black;
++                    drawBox(footnoteBox, contentLeft, contentRight, fy, Anchor::Left, 0, true);
++                    fy += lineH;
++                }
++            }
+         }
+     }
+ 

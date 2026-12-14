@@ -1,0 +1,153 @@
+# Tracking upstream WebKitGTK
+
+WebPrint targets specific **WebKitGTK stable releases** (even minor: 2.52, 2.54,
+…); odd minors (2.53, 2.55) are development snapshots. We keep our delta small,
+rebasable, and (where possible) upstreamable.
+
+## Current pin
+
+- `PIN` = **2.54.5** — the **only supported line**. 2.52.6 support was dropped.
+- Fork: `zipreport/zwebkitgtk` (private).
+- Image CI builds the pin from the tarball (`scripts/ci-build-test.sh`), so the
+  gate always runs against `PIN`. The interactive dev container still carries
+  the 2.54.1 build in `/build/build254`; rebuild it at the pin before local
+  iteration (the `webkit-dev` container is not versioned by a script).
+
+## Branches (fork = code review surface)
+
+| ref | contents |
+|---|---|
+| `webkitgtk-2.54.5` (tag) / `upstream` | pristine upstream base |
+| `webprint/paged-media-2.54` | **our delta on 2.54.5** — the supported feature branch |
+| `master` | integrated fork (2.54.5 base + delta) |
+| `webkitgtk-2.54.1`, `webkitgtk-2.52.6`, `webprint/paged-media` | **archived / unsupported** |
+
+Review: `git log webkitgtk-2.54.5..webprint/paged-media-2.54` and
+`git diff webkitgtk-2.54.5..webprint/paged-media-2.54 --stat`.
+
+## Rebase to 2.54.5 (performed)
+
+The 68-patch series was replayed onto the 2.54.5 tarball and regenerated, so
+every patch applies with `patch --fuzz=0` from pristine source. A 69th patch
+(`0069-print-target-counter-measure-only-pass`) was added afterwards: the
+target-counter pass 1 is measure-only (page map dump, no page painting) and
+pass 2 reuses the loaded page with a user style sheet.
+
+Upstream drift (2.54.2–2.54.5) touched 12 of our 51 files. Only
+`Source/WebCore/style/PageRuleCollector.{h,cpp}` conflicted: upstream
+modernised the collector to `Vector<Ref<StyleRulePage>>` (from raw
+`StyleRulePage*`). The port keeps our `:nth()`/`:blank`/named-page additions and
+adopts the `Ref` types; two consumer loops in `PrintContext.cpp` follow
+(`auto&` instead of `auto*` over `pageRules()`/`matchedPageRules()`).
+
+Verification: the regenerated series applies to pristine 2.54.5 with zero
+rejects, reproduces the tree byte-for-byte, `regen.sh --check` reports 51 files
+/ 113 hunks, and all C++ mutation patches apply.
+
+The fork was brought forward too: `master` and `webprint/paged-media-2.54` now
+carry the 68 logical commits on the 2.54.5 snapshot (the previous state was
+stale at patch 0026 and is preserved as tag `webprint-2.54.1-r1`);
+`upstream` and `webkitgtk-2.54.5` point at the pristine snapshot, and
+`webprint-2.54.5-r1` tags the 68-patch tree; `zwebkitgtk-2.54.5-r2` tags the current 69-patch tree (patch 0069: target-counter measure-only pass).
+
+**Historical: rebase to 2.54.1 (performed)
+
+`git rebase webkitgtk-2.54.1 webprint/paged-media` was run for real and pushed as
+branch **`webprint/paged-media-2.54`**; `master` is now the integrated 2.54.1
+tree (2.52.6 branches are archived).
+
+Git-level result: both commits replayed. Conflicts resolved — 6 files in the
+margin-box commit, 5 in the string-set commit (`Sources.txt`, `CSSValueKeywords.in`,
+`CSSPropertyParserConsumer+Content.cpp`, `PrintContext.cpp`, `StyleBuilderCustom.h`).
+
+**Status: ported, builds clean, verified.** A full `ninja` of
+`WebKitGTK 6.0 / GTK4` (2.54.1) succeeds, and `stringset.html` renders with text
+output byte-identical to the 2.52.6 build (19 pages, "Page N of 19" + running
+`Alpha/Beta/Gamma Section`). A final adaptation commit sits on the branch:
+`css,print: adapt paged media to WebKitGTK 2.54.1 APIs`.
+
+Port notes (2.54.1 refactored the value model):
+- `RenderStyle` → `Style::ComputedStyle`; bare `String` inside `namespace Style`
+  now binds to `Style::String` (use `WTF::String`).
+- `CSSPrimitiveValue` lost `valueID()/isCustomIdent()/customIdent()/isString()/stringValue()/createCustomIdent()`.
+  `StyleNamedStrings` now uses `requiredDowncast<CSSKeywordValue|CSSCustomIdentValue|CSSStringValue>`
+  + `toStyle(...)`, and builds values with `createCSSValue(pool, style, Style::CustomIdent/Style::String)`.
+- The `content` property became a typed model; `forwardInheritedValue` was unified
+  (our per-type overload was dropped).
+- GTK print path is **Skia-only** (the `USE(CAIRO)` branch was removed); dropped
+  the stale guard and added `<WebCore/FontSelector.h>` for the complete type.
+
+**Runtime staging:** the uninstalled 6.0 library loads helper processes from
+`/usr/local/libexec/webkitgtk-6.0`, so to run a from-source build:
+`BUILD_DIR=<build dir> zpdf/engine/setup-runtime.sh`, then point
+`LD_LIBRARY_PATH`/`GI_TYPELIB_PATH`/`WEBKIT_EXEC_PATH` at that directory.
+The 2.52.6 build tree is kept only for archaeology; `PIN` names the supported
+release and image CI is authoritative.
+
+## Rebase trial notes (reference)
+
+`git rebase webkitgtk-2.54.1 webprint/paged-media` replayed both commits.
+**Result: 6 of 20 files in commit 1 conflicted** (1–2 hunks each); the rest
+applied cleanly.
+
+Conflicted (all files upstream also changed):
+`Source/WebCore/Sources.txt`, `css/CSSPageRule.cpp`, `css/StyleRule.cpp`,
+`css/StyleRule.h`, `page/PrintContext.cpp`,
+`WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp`.
+
+Cleanly applied: `CMakeLists.txt`, the new `CSSMarginRule.*`, `CSSPageRule.h/.idl`,
+`CSSAtRuleID.*`, `CSSParser*`, `PageRuleCollector.*`, `PrintContext.h`.
+
+Typical conflict cause is context/API drift (e.g. 2.54.1 added `LIFETIME_BOUND` to
+`StyleRulePage::selector()`), so resolution is manual but localized — roughly a
+half-day rebase, not a re-port. The trial was aborted (branch left clean) and is
+reproducible: `git rebase webkitgtk-2.54.1 webprint/paged-media`.
+
+## How versions are tracked
+
+1. **Detect.** `./check-upstream.sh` scrapes https://webkitgtk.org/releases/ and
+   compares the latest stable against `PIN`. A scheduled CI job
+   (`.github/workflows/upstream.yml`) runs it weekly, opens an issue on drift, and
+   runs `rebase.sh` as a dry run against the new tarball (conflict log artifact).
+   (Equivalent source: WebKit/WebKit tags `webkitgtk-<ver>` via the GitHub
+   API.)
+2. **Rebase.** `./rebase.sh <ver>` fetches+checksums the new tarball, extracts it,
+   and re-applies the 69-patch `patches/series/*.patch` with GNU
+   `patch --forward --fuzz=0`, reporting conflicts and reject counts. Conflicts
+   are expected only in the ~10
+   non-additive files (parser, `StyleRule.h`, `StyleComputedStyleBase.h`,
+   `PrintContext.cpp`, `WebPrintOperationGtk.cpp`).
+3. **Verify.** Build in Docker (`build.sh`, ccache) and run the gates below.
+4. **Pin.** On green, update `PIN`, bump the fork to a new base tag + patch series,
+   and tag `zwebkitgtk-<ver>-rN` (keep the historical `webprint-*` tags).
+
+## Verification gates (per rebase)
+
+- **Build**: from-source build green (ccache; `-j8` to avoid OOM on unified TUs).
+- **Golden rendering**: paged-media fixtures (`benchmark/`, brower/feature
+  fixtures) — image diff + PDF-structural + extracted-text assertions.
+- **Differential**: compare margin-box output against **Blink** (Chrome), the only
+  other engine with native `@page` margin boxes.
+- **Conformance**: **veraPDF** on the PDF/A path.
+- **Security**: `tests/security` (engine policy + bwrap sandbox) green.
+- **Performance**: benchmark battery; fail on regression vs the previous pin.
+
+## Reducing the delta over time
+
+Upstream the standards-shaped parts so the fork shrinks:
+- `CSSMarginRule` + `CSSPageRule : CSSGroupingRule` (CSSOM group rule),
+- the `@page` margin-box parser/paint and `string-set`/`string()`,
+- include WPT cases. Track via WebKit Bugzilla; land incrementally.
+
+## Known non-upstreamable workaround
+
+WebKitGTK does not re-apply an **arbitrary-length** `@page` size through the print
+layout on warm process/view reuse (named sizes do). Bands therefore render in a
+dedicated process (see `runtime/worker.py`). If a rebase happens to fix this,
+promote it (remove the workaround) and note it here.
+
+## Licensing
+
+WebCore is **LGPL-2.1** (parts BSD/MIT). A modified fork imposes
+source-availability obligations on redistribution; resolve before any commercial
+ship (the fork + published patch series is the current mitigation).

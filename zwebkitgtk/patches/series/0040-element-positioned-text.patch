@@ -1,0 +1,246 @@
+diff --git a/Source/WebCore/layout/integration/inline/LayoutIntegrationLineLayout.h b/Source/WebCore/layout/integration/inline/LayoutIntegrationLineLayout.h
+index 5c1ccb6c..55c8f936 100644
+--- a/Source/WebCore/layout/integration/inline/LayoutIntegrationLineLayout.h
++++ b/Source/WebCore/layout/integration/inline/LayoutIntegrationLineLayout.h
+@@ -149,6 +149,8 @@ public:
+     FloatRect applySVGTextFragments(SVGTextFragmentMap&&);
+ 
+     bool NODELETE hasBlocks() const;
++    // WebPrint: read-only access for print-side content (margin boxes).
++    const InlineContent* inlineContent() const { return m_inlineContent.get(); }
+ 
+ private:
+     void preparePlacedFloats();
+diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
+index ed03af01..89ab242a 100644
+--- a/Source/WebCore/page/PrintContext.cpp
++++ b/Source/WebCore/page/PrintContext.cpp
+@@ -47,7 +47,12 @@
+ #include "PageRuleCollector.h"
+ #include "PseudoElementIdentifier.h"
+ #include "RenderElement.h"
++#include "RenderBlockFlow.h"
++#include "RenderBlockFlowInlines.h"
+ #include "RenderImage.h"
++#include "InlineDisplayContent.h"
++#include "LayoutIntegrationInlineContent.h"
++#include "LayoutIntegrationLineLayout.h"
+ #include "RenderObject.h"
+ #include "StyleProperties.h"
+ #include "StyleRule.h"
+@@ -808,10 +813,21 @@ static void collectRunningTextRuns(Node& node, const Style::ComputedStyle& style
+     for (auto* child = node.firstChild(); child; child = child->nextSibling()) {
+         const Style::ComputedStyle* childStyle = &style;
+         bool handledImage = false;
++        bool handledLineBreak = false;
+         if (auto* element = dynamicDowncast<Element>(*child)) {
+             if (auto* renderStyle = element->renderStyle())
+                 childStyle = renderStyle;
+-            if (auto* renderImage = dynamicDowncast<RenderImage>(element->renderer())) {
++            if (element->hasTagName(HTMLNames::brTag)) {
++                PrintContext::RunningTextRun lineBreak;
++                lineBreak.lineBreak = true;
++                lineBreak.fontSize = childStyle->fontCascade().size();
++                lineBreak.fontWeight = static_cast<float>(childStyle->fontDescription().weight());
++                lineBreak.family = childStyle->fontDescription().firstFamily().name;
++                lineBreak.color = childStyle->color();
++                runs.append(WTF::move(lineBreak));
++                handledLineBreak = true;
++            }
++            if (!handledLineBreak) if (auto* renderImage = dynamicDowncast<RenderImage>(element->renderer())) {
+                 if (auto* cachedImage = renderImage->cachedImage()) {
+                     if (auto* image = cachedImage->image()) {
+                         auto rect = renderImage->replacedContentRect();
+@@ -826,9 +842,9 @@ static void collectRunningTextRuns(Node& node, const Style::ComputedStyle& style
+             }
+         }
+         auto before = runs.size();
+-        if (!handledImage)
++        if (!handledImage && !handledLineBreak)
+             collectRunningTextRuns(*child, *childStyle, runs);
+-        if (runs.size() > before && child->isElementNode()) {
++        if (runs.size() > before && child->isElementNode() && !handledLineBreak) {
+             PrintContext::RunningTextRun space;
+             space.text = " "_s;
+             space.fontSize = childStyle->fontCascade().size();
+@@ -1036,6 +1052,63 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex,
+                                 if (auto* element = renderElement->element()) {
+                                     if (auto* renderStyle = element->renderStyle())
+                                         collectRunningTextRuns(*element, *renderStyle, runs);
++                                    if (auto* rootBox = element->renderBox()) {
++                                        auto rootRect = rootBox->absoluteBoundingBoxRect();
++                                    // Exact print-layout text positions (the
++                                    // inline display boxes carry line rects and
++                                    // styles; read-only, no extra layout).
++                                    Vector<RunningTextRun> positionedRuns;
++                                    std::function<void(RenderObject&)> collectPositioned = [&](RenderObject& object) {
++                                        if (auto* flow = dynamicDowncast<RenderBlockFlow>(object)) {
++                                            if (auto* lineLayout = flow->inlineLayout()) {
++                                                if (auto* content = lineLayout->inlineContent()) {
++                                                    auto contentOrigin = flow->localToAbsolute(FloatPoint(flow->contentBoxRect().x(), flow->contentBoxRect().y()));
++                                                    for (auto& displayBox : content->displayContent().boxes) {
++                                                        if (!displayBox.isText() || !displayBox.text().length())
++                                                            continue;
++                                                        auto text = displayBox.text().renderedContent().toString();
++                                                        if (text.isEmpty())
++                                                            continue;
++                                                        auto rect = displayBox.visualRectIgnoringBlockDirection();
++                                                        auto& displayStyle = displayBox.style();
++                                                        RunningTextRun run;
++                                                        run.text = text;
++                                                        run.positioned = true;
++                                                        run.x = contentOrigin.x() + rect.x() - rootRect.x();
++                                                        run.y = contentOrigin.y() + rect.y() - rootRect.y();
++                                                        run.fontSize = displayStyle.fontCascade().size();
++                                                        run.fontWeight = static_cast<float>(displayStyle.fontDescription().weight());
++                                                        run.family = displayStyle.fontDescription().firstFamily().name;
++                                                        if (auto slope = displayStyle.fontDescription().fontStyleSlope(); slope && *slope)
++                                                            run.fontStyle = "italic"_s;
++                                                        run.color = displayStyle.color();
++                                                        positionedRuns.append(WTF::move(run));
++                                                    }
++                                                }
++                                            }
++                                        }
++                                        if (auto* renderImage = dynamicDowncast<RenderImage>(object)) {
++                                            if (auto* cachedImage = renderImage->cachedImage()) {
++                                                if (auto* image = cachedImage->image()) {
++                                                    auto rect = renderImage->absoluteBoundingBoxRect();
++                                                    RunningTextRun run;
++                                                    run.image = image;
++                                                    run.imageWidth = rect.width();
++                                                    run.imageHeight = rect.height();
++                                                    run.positioned = true;
++                                                    run.x = static_cast<float>(rect.x() - rootRect.x());
++                                                    run.y = static_cast<float>(rect.y() - rootRect.y());
++                                                    positionedRuns.append(WTF::move(run));
++                                                }
++                                            }
++                                        }
++                                        for (auto* child = object.firstChildSlow(); child; child = child->nextSibling())
++                                            collectPositioned(*child);
++                                    };
++                                    collectPositioned(*rootBox);
++                                    if (!positionedRuns.isEmpty())
++                                        runs = WTF::move(positionedRuns);
++                                    }
+                                 }
+                                 m_runningStringRuns.set(entry.name, WTF::move(runs));
+                             }
+@@ -1096,6 +1169,7 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex,
+                                             collectBoxes(*child);
+                                     };
+                                     collectBoxes(*renderBox);
++
+                                 }
+                                 m_runningStringStyles.set(entry.name, WTF::move(runningStyle));
+                             }
+diff --git a/Source/WebCore/page/PrintContext.h b/Source/WebCore/page/PrintContext.h
+index 6716492c..eec872e4 100644
+--- a/Source/WebCore/page/PrintContext.h
++++ b/Source/WebCore/page/PrintContext.h
+@@ -87,6 +87,10 @@ public:
+         RefPtr<Image> image;   // inline image in a running element
+         float imageWidth { 0 };
+         float imageHeight { 0 };
++        bool positioned { false }; // x/y are relative to the element's border box
++        bool lineBreak { false };
++        float x { 0 };
++        float y { 0 };
+         float fontSize { 0 };
+         float fontWeight { 0 };
+         String family;
+diff --git a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+index 48940e61..fc25a439 100644
+--- a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
++++ b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+@@ -694,6 +694,74 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+                     family = family.substring(1, family.length() - 2);
+                 FontCascade font = makeFont(fpx, family, box.fontWeight, box.fontStyle);
+ 
++                // Background/border boxes always paint (positioned or flowed).
++                if (!box.runs.isEmpty() && !box.nestedBoxes.isEmpty()) {
++                    float scaleX = static_cast<float>(m_xDPI) / 96.0f;
++                    float scaleY = static_cast<float>(m_yDPI) / 96.0f;
++                    float rootWidth = box.backgroundWidth * scaleX;
++                    float rootHeight = box.backgroundHeight * scaleY;
++                    float rootLeft = anchor == Anchor::Center ? -rootWidth / 2.0f
++                        : (anchor == Anchor::Right ? -rootWidth : 0.0f);
++                    float rootTop = -rootHeight / 2.0f;
++                    GraphicsContextStateSaver saver(graphicsContext);
++                    if (clipRegion)
++                        graphicsContext.clip(FloatRect(left - 1.0f, -10000.0f, (right - left) + 2.0f, paperHeightPx + 20000.0f));
++                    graphicsContext.translate(x, y);
++                    if (radians)
++                        graphicsContext.rotate(radians);
++                    for (auto& nested : box.nestedBoxes) {
++                        float boxLeft = rootLeft + nested.x * scaleX;
++                        float boxTop = rootTop + nested.y * scaleY;
++                        float boxWidth = nested.width * scaleX;
++                        float boxHeight = nested.height * scaleY;
++                        if (nested.background.isValid() && nested.background.isVisible())
++                            graphicsContext.fillRect(FloatRect(boxLeft, boxTop, boxWidth, boxHeight), nested.background);
++                        auto fillBorder = [&](float bx, float by, float bw, float bh, const Color& color) {
++                            if (color.isValid() && bw > 0 && bh > 0)
++                                graphicsContext.fillRect(FloatRect(bx, by, bw, bh), color);
++                        };
++                        float top = nested.borderTop * scaleY;
++                        float bottom = nested.borderBottom * scaleY;
++                        float leftBorder = nested.borderLeft * scaleX;
++                        float rightBorder = nested.borderRight * scaleX;
++                        fillBorder(boxLeft, boxTop, boxWidth, top, nested.borderTopColor);
++                        fillBorder(boxLeft, boxTop + boxHeight - bottom, boxWidth, bottom, nested.borderBottomColor);
++                        fillBorder(boxLeft, boxTop, leftBorder, boxHeight, nested.borderLeftColor);
++                        fillBorder(boxLeft + boxWidth - rightBorder, boxTop, rightBorder, boxHeight, nested.borderRightColor);
++                    }
++                }
++                // Positioned text is exact but only when it fits the band; a
++                // wider running element falls back to flow wrapping.
++                if (!box.runs.isEmpty() && box.runs.first().positioned
++                    && box.backgroundWidth * static_cast<float>(m_xDPI) / 96.0f <= maxLength + 1.0f) {
++                    float scaleX = static_cast<float>(m_xDPI) / 96.0f;
++                    float scaleY = static_cast<float>(m_yDPI) / 96.0f;
++                    float rootWidth = box.backgroundWidth * scaleX;
++                    float rootHeight = box.backgroundHeight * scaleY;
++                    float rootLeft = anchor == Anchor::Center ? -rootWidth / 2.0f
++                        : (anchor == Anchor::Right ? -rootWidth : 0.0f);
++                    float rootTop = -rootHeight / 2.0f;
++                    GraphicsContextStateSaver saver(graphicsContext);
++                    if (clipRegion)
++                        graphicsContext.clip(FloatRect(left - 1.0f, -10000.0f, (right - left) + 2.0f, paperHeightPx + 20000.0f));
++                    graphicsContext.translate(x, y);
++                    if (radians)
++                        graphicsContext.rotate(radians);
++                    for (auto& run : box.runs) {
++                        if (run.image) {
++                            graphicsContext.drawImage(*run.image,
++                                FloatRect(rootLeft + run.x * scaleX, rootTop + run.y * scaleY,
++                                    run.imageWidth * scaleX, run.imageHeight * scaleY));
++                            continue;
++                        }
++                        FontCascade runFont = makeFont(run.fontSize, run.family, run.fontWeight, run.fontStyle);
++                        graphicsContext.setFillColor(run.color.isValid() ? run.color : Color::black);
++                        float baseline = rootTop + (run.y + run.fontSize * 0.8f) * scaleY;
++                        runFont.drawText(graphicsContext, TextRun(run.text),
++                            FloatPoint(rootLeft + run.x * scaleX, baseline));
++                    }
++                    return;
++                }
+                 if (!box.runs.isEmpty()) {
+                     // Styled runs (content: element(name)): wrap across runs,
+                     // keeping each segment's font and colour.
+@@ -722,6 +790,14 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+                     bool lineHasContent = false;
+                     for (unsigned fi = 0; fi < box.runs.size(); ++fi) {
+                         auto& run = box.runs[fi];
++                        if (run.lineBreak) {
++                            if (lineHasContent) {
++                                lines.append(WTF::move(currentLine));
++                                currentLine = Line { };
++                                lineHasContent = false;
++                            }
++                            continue;
++                        }
+                         Vector<String> words;
+                         unsigned wordStart = 0;
+                         for (unsigned i = 0; i <= run.text.length(); ++i) {

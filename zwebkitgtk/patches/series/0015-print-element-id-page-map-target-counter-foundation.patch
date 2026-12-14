@@ -1,0 +1,112 @@
+diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
+index 002f1438..ed7352cf 100644
+--- a/Source/WebCore/page/PrintContext.cpp
++++ b/Source/WebCore/page/PrintContext.cpp
+@@ -432,6 +432,49 @@ static Color cssColorValue(const String& value)
+         static_cast<uint8_t>(parts[2].toDouble()) });
+ }
+ 
++const HashMap<String, unsigned>& PrintContext::targetPages() const
++{
++    if (!m_targetPagesComputed)
++        computeTargetPages();
++    return m_targetPages;
++}
++
++void PrintContext::computeTargetPages() const
++{
++    m_targetPagesComputed = true;
++    RefPtr frame = this->frame();
++    if (!frame)
++        return;
++    RefPtr document = frame->document();
++    if (!document)
++        return;
++    auto* renderView = document->renderView();
++    if (!renderView)
++        return;
++
++    std::function<void(RenderObject&)> walk = [&](RenderObject& object) {
++        if (auto* renderElement = dynamicDowncast<RenderElement>(object)) {
++            if (auto* element = renderElement->element()) {
++                auto id = element->getIdAttribute();
++                if (!id.isEmpty() && !m_targetPages.contains(String(id))) {
++                    int top = renderElement->absoluteBoundingBoxRect().y();
++                    unsigned page = 1;
++                    for (size_t p = 0; p < pageRects().size(); ++p) {
++                        if (pageRects()[p].y() <= top)
++                            page = p + 1;
++                        else
++                            break;
++                    }
++                    m_targetPages.set(String(id), page);
++                }
++            }
++        }
++        for (auto* child = object.firstChildSlow(); child; child = child->nextSibling())
++            walk(*child);
++    };
++    walk(*renderView);
++}
++
+ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, size_t totalPages) const
+ {
+     Vector<MarginBox> boxes;
+diff --git a/Source/WebCore/page/PrintContext.h b/Source/WebCore/page/PrintContext.h
+index b87032bb..fbbe172a 100644
+--- a/Source/WebCore/page/PrintContext.h
++++ b/Source/WebCore/page/PrintContext.h
+@@ -94,6 +94,10 @@ public:
+     };
+     WEBCORE_EXPORT Vector<MarginBox> marginBoxesForPage(int pageIndex, size_t totalPages) const;
+ 
++    // WebPrint: element id -> 1-based page, the basis for target-counter
++    // (cross-references). Computed from the laid-out page rects.
++    WEBCORE_EXPORT const HashMap<String, unsigned>& targetPages() const;
++
+     // Return to screen mode.
+     WEBCORE_EXPORT void end();
+ 
+@@ -141,6 +145,9 @@ private:
+     // WebPrint: per-page blankness (for `@page :blank`), computed once.
+     mutable bool m_pageBlankComputed { false };
+     mutable Vector<bool> m_pageBlank;
++    mutable bool m_targetPagesComputed { false };
++    mutable HashMap<String, unsigned> m_targetPages;
++    void computeTargetPages() const;
+     mutable Vector<String> m_pageNames;
+ };
+ 
+diff --git a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+index 8aaf4c51..16e3ddf4 100644
+--- a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
++++ b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+@@ -35,6 +35,8 @@
+ #include <WebCore/DocumentLoader.h>
+ #include <WebCore/FontCascade.h>
+ #include <WebCore/FontSelector.h>
++#include <cstdio>
++#include <cstdlib>
+ #include <wtf/ASCIICType.h>
+ #include <WebCore/FrameDestructionObserverInlines.h>
+ #include <WebCore/FrameLoader.h>
+@@ -545,6 +547,19 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+ 
+     prepareContextToDraw();
+ 
++    // WebPrint Phase 1: optionally dump the element id -> page map (the basis
++    // for target-counter) for testing/inspection.
++    if (pageNumber == 0) {
++        if (const char* dumpPath = getenv("WEBPRINT_TARGET_PAGES_FILE")) {
++            const auto& pages = m_printContext->targetPages();
++            if (FILE* file = fopen(dumpPath, "w")) {
++                for (const auto& [id, page] : pages)
++                    fprintf(file, "%s %u\n", id.utf8().data(), page);
++                fclose(file);
++            }
++        }
++    }
++
+     double pageWidth = gtk_page_setup_get_page_width(m_pageSetup.get(), GTK_UNIT_INCH) * m_xDPI;
+     WebCore::GraphicsContextSkia graphicsContext(*m_pageCanvas, WebCore::RenderingMode::Unaccelerated, WebCore::RenderingPurpose::Unspecified);
+     m_printContext->spoolPage(graphicsContext, pageNumber, pageWidth / m_scale);

@@ -1,0 +1,39 @@
+diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
+index dc478bf0..f9723b1a 100644
+--- a/Source/WebCore/page/PrintContext.cpp
++++ b/Source/WebCore/page/PrintContext.cpp
+@@ -484,11 +484,15 @@ void PrintContext::begin(float width, float height)
+     // narrower author content keeps its width. Styles are restored in end().
+     restoreRunningElementStyles();
+     if (m_runningElementWidth > 0) {
++        // Caller-supplied seeds plus this print's per-rule candidates. Kept in a
++        // local so a reused PrintContext cannot accumulate widths across
++        // begin() calls (the member stays whatever the caller set).
++        Vector<float> runningWidths = m_runningElementWidths;
+         if (auto* document = frame->document()) {
+             // Plan 012: include per-rule width/min/max candidates so a margin
+             // rule's width override gets its own capture.
+             addRunningWidthCandidates(*document, width * (96.0f / 72.0f),
+-                height * (96.0f / 72.0f), m_runningElementWidths);
++                height * (96.0f / 72.0f), runningWidths);
+         }
+         if (auto* document = frame->document()) {
+             Vector<std::pair<RefPtr<Element>, String>> cloneSources;
+@@ -506,7 +510,7 @@ void PrintContext::begin(float width, float height)
+                                         break;
+                                     }
+                                 }
+-                                if (!runningName.isEmpty() && !m_runningElementWidths.isEmpty())
++                                if (!runningName.isEmpty() && !runningWidths.isEmpty())
+                                     cloneSources.append({ &element, runningName });
+                             }
+                             if (renderBox->borderBoxWidth().toFloat() > m_runningElementWidth
+@@ -536,7 +540,7 @@ void PrintContext::begin(float width, float height)
+             // inline position:running(name__wprintWIDTH) gives the existing
+             // name-keyed capture a unique layout; the painter selects by width.
+             for (auto& [source, runningName] : cloneSources) {
+-                for (float width : m_runningElementWidths) {
++                for (float width : runningWidths) {
+                     if (width <= 0 || std::abs(width - m_runningElementWidth) < 0.5f)
+                         continue;
+                     RefPtr<Node> cloneNode = source->cloneNode(true);

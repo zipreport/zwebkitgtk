@@ -1,0 +1,31 @@
+diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
+index 52c3b374..a19bdce9 100644
+--- a/Source/WebCore/page/PrintContext.cpp
++++ b/Source/WebCore/page/PrintContext.cpp
+@@ -729,10 +729,14 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex,
+             std::function<void(RenderObject&)> markPages = [&](RenderObject& object) {
+                 if (auto* renderElement = dynamicDowncast<RenderElement>(object)) {
+                     auto* element = renderElement->element();
+-                    // Ignore the html/body containers, whose boxes span every page.
+-                    if (element && element != documentElement.get() && element->localName() != AtomString("body"_s) && element->localName() != AtomString("html"_s)) {
++                    if (element) {
+                         auto rect = renderElement->absoluteBoundingBoxRect();
+                         if (!rect.isEmpty()) {
++                            // html/body span every page: they must not mark pages
++                            // non-blank, but they do carry a page name.
++                            bool isContainer = element == documentElement.get()
++                                || element->localName() == AtomString("body"_s)
++                                || element->localName() == AtomString("html"_s);
+                             auto pageProperty = renderElement->style().page();
+                             bool hasName = !pageProperty.isAuto();
+                             String name = hasName ? String(pageProperty.name()) : String { };
+@@ -747,7 +751,8 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex,
+                                 int top = rects[p].y();
+                                 if (top >= rect.maxY())
+                                     break;
+-                                m_pageBlank[p] = false;
++                                if (!isContainer)
++                                    m_pageBlank[p] = false;
+                                 if (hasName && m_pageNames[p].isEmpty())
+                                     m_pageNames[p] = name;
+                             }

@@ -1,0 +1,939 @@
+diff --git a/Source/WebCore/CMakeLists.txt b/Source/WebCore/CMakeLists.txt
+index 02a0c65a..d61cd10e 100644
+--- a/Source/WebCore/CMakeLists.txt
++++ b/Source/WebCore/CMakeLists.txt
+@@ -1008,6 +1008,7 @@ set(WebCore_NON_SVG_IDL_FILES
+     css/CSSKeyframesRule.idl
+     css/CSSLayerBlockRule.idl
+     css/CSSLayerStatementRule.idl
++    css/CSSMarginRule.idl
+     css/CSSMediaRule.idl
+     css/CSSNamespaceRule.idl
+     css/CSSNestedDeclarations.idl
+diff --git a/Source/WebCore/Sources.txt b/Source/WebCore/Sources.txt
+index 8cde05b7..21fd47e0 100644
+--- a/Source/WebCore/Sources.txt
++++ b/Source/WebCore/Sources.txt
+@@ -952,6 +952,7 @@ css/CSSKeyframesRule.cpp
+ css/CSSLayerBlockRule.cpp
+ css/CSSLayerStatementRule.cpp
+ css/CSSLightDarkImageValue.cpp
++css/CSSMarginRule.cpp
+ css/CSSMarkup.cpp
+ css/CSSMaskBorderOutsetValue.cpp
+ css/CSSMaskBorderRepeatValue.cpp
+diff --git a/Source/WebCore/css/CSSMarginRule.cpp b/Source/WebCore/css/CSSMarginRule.cpp
+new file mode 100644
+index 00000000..b20402f1
+--- /dev/null
++++ b/Source/WebCore/css/CSSMarginRule.cpp
+@@ -0,0 +1,59 @@
++/*
++ * Copyright (C) 2026 WebPrint contributors.
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Library General Public
++ * License as published by the Free Software Foundation; either
++ * version 2 of the License, or (at your option) any later version.
++ */
++
++#include "config.h"
++#include "CSSMarginRule.h"
++
++#include "CSSSerializationContext.h"
++#include "CSSStyleProperties.h"
++#include "CSSStyleSheet.h"
++#include "StyleProperties.h"
++#include "StyleRule.h"
++#include <wtf/text/MakeString.h>
++
++namespace WebCore {
++
++CSSMarginRule::CSSMarginRule(StyleRuleMargin& rule, CSSStyleSheet* parent)
++    : CSSRule(parent)
++    , m_marginRule(rule)
++{
++}
++
++CSSMarginRule::~CSSMarginRule()
++{
++    if (m_propertiesCSSOMWrapper)
++        m_propertiesCSSOMWrapper->clearParentRule();
++}
++
++String CSSMarginRule::name() const
++{
++    return m_marginRule->name();
++}
++
++CSSStyleDeclaration& CSSMarginRule::style()
++{
++    if (!m_propertiesCSSOMWrapper)
++        m_propertiesCSSOMWrapper = StyleRuleCSSStyleProperties::create(m_marginRule->mutableProperties(), *this);
++    return *m_propertiesCSSOMWrapper;
++}
++
++String CSSMarginRule::cssText() const
++{
++    return makeString('@', m_marginRule->name(), " { "_s,
++        m_marginRule->properties().asText(CSS::defaultSerializationContext()), " }"_s);
++}
++
++void CSSMarginRule::reattach(StyleRuleBase& rule)
++{
++    m_marginRule = downcast<StyleRuleMargin>(rule);
++    if (m_propertiesCSSOMWrapper)
++        m_propertiesCSSOMWrapper->reattach(m_marginRule->mutableProperties());
++}
++
++} // namespace WebCore
+diff --git a/Source/WebCore/css/CSSMarginRule.h b/Source/WebCore/css/CSSMarginRule.h
+new file mode 100644
+index 00000000..4b28d729
+--- /dev/null
++++ b/Source/WebCore/css/CSSMarginRule.h
+@@ -0,0 +1,46 @@
++/*
++ * Copyright (C) 2026 WebPrint contributors.
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Library General Public
++ * License as published by the Free Software Foundation; either
++ * version 2 of the License, or (at your option) any later version.
++ */
++
++#pragma once
++
++#include "CSSRule.h"
++#include "StyleRule.h"
++#include <wtf/RefPtr.h>
++#include <wtf/text/WTFString.h>
++
++namespace WebCore {
++
++class CSSStyleDeclaration;
++class CSSStyleSheet;
++class StyleRuleCSSStyleProperties;
++
++// https://drafts.csswg.org/css-page-3/#cssmarginrule
++class CSSMarginRule final : public CSSRule {
++public:
++    static Ref<CSSMarginRule> create(StyleRuleMargin& rule, CSSStyleSheet* sheet) { return adoptRef(*new CSSMarginRule(rule, sheet)); }
++
++    virtual ~CSSMarginRule();
++
++    WEBCORE_EXPORT String name() const;
++    WEBCORE_EXPORT CSSStyleDeclaration& style();
++
++private:
++    CSSMarginRule(StyleRuleMargin&, CSSStyleSheet* parent);
++
++    StyleRuleType styleRuleType() const final { return StyleRuleType::Margin; }
++    String cssText() const final;
++    void reattach(StyleRuleBase&) final;
++
++    Ref<StyleRuleMargin> m_marginRule;
++    RefPtr<StyleRuleCSSStyleProperties> m_propertiesCSSOMWrapper;
++};
++
++} // namespace WebCore
++
++SPECIALIZE_TYPE_TRAITS_CSS_RULE(CSSMarginRule, StyleRuleType::Margin)
+diff --git a/Source/WebCore/css/CSSMarginRule.idl b/Source/WebCore/css/CSSMarginRule.idl
+new file mode 100644
+index 00000000..747fd412
+--- /dev/null
++++ b/Source/WebCore/css/CSSMarginRule.idl
+@@ -0,0 +1,19 @@
++/*
++ * Copyright (C) 2026 WebPrint contributors.
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Library General Public
++ * License as published by the Free Software Foundation; either
++ * version 2 of the License, or (at your option) any later version.
++ */
++
++// https://drafts.csswg.org/css-page-3/#cssmarginrule
++
++typedef USVString CSSOMString;
++
++[
++    Exposed=Window
++] interface CSSMarginRule : CSSRule {
++    readonly attribute CSSOMString name;
++    [SameObject, PutForwards=cssText] readonly attribute CSSStyleDeclaration style;
++};
+diff --git a/Source/WebCore/css/CSSPageRule.cpp b/Source/WebCore/css/CSSPageRule.cpp
+index d4ab6b17..6c14c9e9 100644
+--- a/Source/WebCore/css/CSSPageRule.cpp
++++ b/Source/WebCore/css/CSSPageRule.cpp
+@@ -38,7 +38,7 @@
+ namespace WebCore {
+ 
+ CSSPageRule::CSSPageRule(StyleRulePage& pageRule, CSSStyleSheet* parent)
+-    : CSSRule(parent)
++    : CSSGroupingRule(pageRule, parent)
+     , m_pageRule(pageRule)
+ {
+ }
+@@ -80,13 +80,22 @@ String CSSPageRule::cssText() const
+ {
+     auto selector = selectorText();
+     auto optionalSpace = selector.isEmpty() ? ""_s : " "_s;
++    StringBuilder builder;
++    builder.append("@page"_s, optionalSpace, selector, " {"_s);
+     if (auto declarations = protect(m_pageRule)->properties().asText(CSS::defaultSerializationContext()); !declarations.isEmpty())
+-        return makeString("@page"_s, optionalSpace, selector, " { "_s, declarations, " }"_s);
+-    return makeString("@page"_s, optionalSpace, selector, " { }"_s);
++        builder.append(' ', declarations, ';');
++    for (auto& childRule : protect(m_pageRule)->childRules()) {
++        if (auto* marginRule = dynamicDowncast<StyleRuleMargin>(childRule.get()))
++            builder.append(' ', '@', marginRule->name(), " { "_s,
++                marginRule->properties().asText(CSS::defaultSerializationContext()), " }"_s);
++    }
++    builder.append(" }"_s);
++    return builder.toString();
+ }
+ 
+ void CSSPageRule::reattach(StyleRuleBase& rule)
+ {
++    CSSGroupingRule::reattach(rule);
+     m_pageRule = downcast<StyleRulePage>(rule);
+     if (m_propertiesCSSOMWrapper)
+         protect(m_propertiesCSSOMWrapper)->reattach(protect(m_pageRule.get().mutableProperties()));
+diff --git a/Source/WebCore/css/CSSPageRule.h b/Source/WebCore/css/CSSPageRule.h
+index b0fd5590..bc66ba19 100644
+--- a/Source/WebCore/css/CSSPageRule.h
++++ b/Source/WebCore/css/CSSPageRule.h
+@@ -21,15 +21,18 @@
+ 
+ #pragma once
+ 
++#include <WebCore/CSSGroupingRule.h>
+ #include <WebCore/CSSRule.h>
+ 
+ namespace WebCore {
+ 
+ class CSSPageDescriptors;
+ class CSSStyleSheet;
++class StyleRuleBase;
+ class StyleRulePage;
+ 
+-class CSSPageRule final : public CSSRule {
++// CSSPageRule is a group rule: its cssRules() are the margin boxes.
++class CSSPageRule final : public CSSGroupingRule {
+ public:
+     static Ref<CSSPageRule> create(StyleRulePage& rule, CSSStyleSheet* sheet) { return adoptRef(*new CSSPageRule(rule, sheet)); }
+ 
+diff --git a/Source/WebCore/css/CSSPageRule.idl b/Source/WebCore/css/CSSPageRule.idl
+index ef52f117..3839389c 100644
+--- a/Source/WebCore/css/CSSPageRule.idl
++++ b/Source/WebCore/css/CSSPageRule.idl
+@@ -22,10 +22,9 @@
+ 
+ typedef USVString CSSOMString;
+ 
+-// FIXME: This should inherit from CSSGroupRule.
+ [
+     Exposed=Window
+-] interface CSSPageRule : CSSRule {
++] interface CSSPageRule : CSSGroupingRule {
+     attribute CSSOMString selectorText;
+     [SameObject, PutForwards=cssText] readonly attribute CSSPageDescriptors style;
+ };
+diff --git a/Source/WebCore/css/StyleRule.cpp b/Source/WebCore/css/StyleRule.cpp
+index c6844453..4ab53e38 100644
+--- a/Source/WebCore/css/StyleRule.cpp
++++ b/Source/WebCore/css/StyleRule.cpp
+@@ -35,6 +35,7 @@
+ #include "CSSKeyframesRule.h"
+ #include "CSSLayerBlockRule.h"
+ #include "CSSLayerStatementRule.h"
++#include "CSSMarginRule.h"
+ #include "CSSMediaRule.h"
+ #include "CSSNamespaceRule.h"
+ #include "CSSNestedDeclarations.h"
+@@ -146,7 +147,7 @@ template<typename Visitor> constexpr decltype(auto) StyleRuleBase::visitDerived(
+     case StyleRuleType::FunctionDeclarations:
+         return std::invoke(std::forward<Visitor>(visitor), uncheckedDowncast<StyleRuleFunctionDeclarations>(*this));
+     case StyleRuleType::Margin:
+-        break;
++        return std::invoke(std::forward<Visitor>(visitor), uncheckedDowncast<StyleRuleMargin>(*this));
+     }
+     RELEASE_ASSERT_NOT_REACHED();
+ }
+@@ -251,6 +252,9 @@ Ref<CSSRule> StyleRuleBase::createCSSOMWrapper(CSSStyleSheet* parentSheet, CSSRu
+         [&](StyleRuleFunctionDeclarations& rule) -> Ref<CSSRule> {
+             return CSSFunctionDeclarations::create(rule, parentSheet);
+         },
++        [&](StyleRuleMargin& rule) -> Ref<CSSRule> {
++            return CSSMarginRule::create(rule, parentSheet);
++        },
+         [](StyleRuleCharset&) -> Ref<CSSRule> {
+             RELEASE_ASSERT_NOT_REACHED();
+         },
+@@ -413,15 +417,15 @@ StyleRuleWithNesting::StyleRuleWithNesting(Ref<StyleProperties>&& properties, bo
+     setType(StyleRuleType::StyleWithNesting);
+ }
+ 
+-StyleRulePage::StyleRulePage(Ref<StyleProperties>&& properties, CSSSelectorList&& selectors)
+-    : StyleRuleBase(StyleRuleType::Page)
++StyleRulePage::StyleRulePage(Ref<StyleProperties>&& properties, CSSSelectorList&& selectors, Vector<Ref<StyleRuleBase>>&& marginRules)
++    : StyleRuleGroup(StyleRuleType::Page, WTF::move(marginRules))
+     , m_properties(WTF::move(properties))
+     , m_selectorList(WTF::move(selectors))
+ {
+ }
+ 
+ StyleRulePage::StyleRulePage(const StyleRulePage& o)
+-    : StyleRuleBase(o)
++    : StyleRuleGroup(o)
+     , m_properties(protect(o.m_properties)->mutableCopy())
+     , m_selectorList(o.m_selectorList)
+ {
+@@ -440,9 +444,9 @@ String StyleRuleNestedDeclarations::debugDescription() const
+ 
+ StyleRulePage::~StyleRulePage() = default;
+ 
+-Ref<StyleRulePage> StyleRulePage::create(Ref<StyleProperties>&& properties, CSSSelectorList&& selectors)
++Ref<StyleRulePage> StyleRulePage::create(Ref<StyleProperties>&& properties, CSSSelectorList&& selectors, Vector<Ref<StyleRuleBase>>&& marginRules)
+ {
+-    return adoptRef(*new StyleRulePage(WTF::move(properties), WTF::move(selectors)));
++    return adoptRef(*new StyleRulePage(WTF::move(properties), WTF::move(selectors), WTF::move(marginRules)));
+ }
+ 
+ MutableStyleProperties& StyleRulePage::mutableProperties()
+@@ -452,6 +456,34 @@ MutableStyleProperties& StyleRulePage::mutableProperties()
+     return uncheckedDowncast<MutableStyleProperties>(m_properties.get());
+ }
+ 
++StyleRuleMargin::StyleRuleMargin(AtomString&& name, Ref<StyleProperties>&& properties)
++    : StyleRuleBase(StyleRuleType::Margin)
++    , m_name(WTF::move(name))
++    , m_properties(WTF::move(properties))
++{
++}
++
++StyleRuleMargin::StyleRuleMargin(const StyleRuleMargin& o)
++    : StyleRuleBase(o)
++    , m_name(o.m_name)
++    , m_properties(o.m_properties->mutableCopy())
++{
++}
++
++StyleRuleMargin::~StyleRuleMargin() = default;
++
++MutableStyleProperties& StyleRuleMargin::mutableProperties()
++{
++    if (!is<MutableStyleProperties>(m_properties))
++        m_properties = m_properties->mutableCopy();
++    return uncheckedDowncast<MutableStyleProperties>(m_properties.get());
++}
++
++String StyleRuleMargin::debugDescription() const
++{
++    return makeString('@', m_name, " { "_s, m_properties->asText(CSS::defaultSerializationContext()), " }"_s);
++}
++
+ StyleRuleFontFace::StyleRuleFontFace(Ref<StyleProperties>&& properties)
+     : StyleRuleBase(StyleRuleType::FontFace)
+     , m_properties(WTF::move(properties))
+diff --git a/Source/WebCore/css/StyleRule.h b/Source/WebCore/css/StyleRule.h
+index 236bfa7b..9d2105e0 100644
+--- a/Source/WebCore/css/StyleRule.h
++++ b/Source/WebCore/css/StyleRule.h
+@@ -68,6 +68,7 @@ public:
+     bool isNamespaceRule() const { return type() == StyleRuleType::Namespace; }
+     bool isMediaRule() const { return type() == StyleRuleType::Media; }
+     bool isPageRule() const { return type() == StyleRuleType::Page; }
++    bool isPageMarginRule() const { return type() == StyleRuleType::Margin; }
+     bool isStyleRule() const { return type() == StyleRuleType::Style || type() == StyleRuleType::StyleWithNesting || type() == StyleRuleType::NestedDeclarations; }
+     bool isStyleRuleWithNesting() const { return type() == StyleRuleType::StyleWithNesting; }
+     bool isNestedDeclarationsRule() const { return type() == StyleRuleType::NestedDeclarations; }
+@@ -284,9 +285,31 @@ private:
+     Ref<FontFeatureValues> m_value;
+ };
+ 
+-class StyleRulePage final : public StyleRuleBase {
++
++class StyleRuleGroup : public StyleRuleBase {
++public:
++    const Vector<Ref<StyleRuleBase>>& NODELETE childRules() const;
++
++    void wrapperInsertRule(unsigned, Ref<StyleRuleBase>&&);
++    void wrapperRemoveRule(unsigned);
++
++    friend class CSSGroupingRule;
++    friend class CSSStyleSheet;
++
++    String debugDescription() const;
++protected:
++    StyleRuleGroup(StyleRuleType, Vector<Ref<StyleRuleBase>>&&);
++    StyleRuleGroup(const StyleRuleGroup&);
++
++private:
++    mutable Vector<Ref<StyleRuleBase>> m_childRules;
++};
++
++// @page is a group rule: its child rules are the CSS Paged Media margin boxes
++// (@top-left { .. } etc.), one StyleRuleMargin per box.
++class StyleRulePage final : public StyleRuleGroup {
+ public:
+-    static Ref<StyleRulePage> create(Ref<StyleProperties>&&, CSSSelectorList&&);
++    static Ref<StyleRulePage> create(Ref<StyleProperties>&&, CSSSelectorList&&, Vector<Ref<StyleRuleBase>>&& = { });
+ 
+     ~StyleRulePage();
+ 
+@@ -299,30 +322,37 @@ public:
+     Ref<StyleRulePage> copy() const { return adoptRef(*new StyleRulePage(*this)); }
+ 
+ private:
+-    explicit StyleRulePage(Ref<StyleProperties>&&, CSSSelectorList&&);
++    explicit StyleRulePage(Ref<StyleProperties>&&, CSSSelectorList&&, Vector<Ref<StyleRuleBase>>&&);
+     StyleRulePage(const StyleRulePage&);
+-    
++
+     Ref<StyleProperties> m_properties;
+     CSSSelectorList m_selectorList;
+ };
+ 
+-class StyleRuleGroup : public StyleRuleBase {
++// A CSS Paged Media margin box (@top-left { .. } inside @page). Stored as a
++// child rule of StyleRulePage; exposed to the CSSOM as CSSMarginRule.
++class StyleRuleMargin final : public StyleRuleBase {
+ public:
+-    const Vector<Ref<StyleRuleBase>>& NODELETE childRules() const;
+-
+-    void wrapperInsertRule(unsigned, Ref<StyleRuleBase>&&);
+-    void wrapperRemoveRule(unsigned);
++    static Ref<StyleRuleMargin> create(AtomString&& name, Ref<StyleProperties>&& properties)
++    {
++        return adoptRef(*new StyleRuleMargin(WTF::move(name), WTF::move(properties)));
++    }
++    ~StyleRuleMargin();
+ 
+-    friend class CSSGroupingRule;
+-    friend class CSSStyleSheet;
++    const AtomString& name() const { return m_name; }
++    const StyleProperties& properties() const { return m_properties; }
++    MutableStyleProperties& mutableProperties();
+ 
+     String debugDescription() const;
+-protected:
+-    StyleRuleGroup(StyleRuleType, Vector<Ref<StyleRuleBase>>&&);
+-    StyleRuleGroup(const StyleRuleGroup&);
++
++    Ref<StyleRuleMargin> copy() const { return adoptRef(*new StyleRuleMargin(*this)); }
+ 
+ private:
+-    mutable Vector<Ref<StyleRuleBase>> m_childRules;
++    explicit StyleRuleMargin(AtomString&&, Ref<StyleProperties>&&);
++    StyleRuleMargin(const StyleRuleMargin&);
++
++    AtomString m_name;
++    Ref<StyleProperties> m_properties;
+ };
+ 
+ class StyleRuleMedia final : public StyleRuleGroup {
+@@ -555,6 +585,10 @@ SPECIALIZE_TYPE_TRAITS_BEGIN(WebCore::StyleRulePage)
+     static bool isType(const WebCore::StyleRuleBase& rule) { return rule.isPageRule(); }
+ SPECIALIZE_TYPE_TRAITS_END()
+ 
++SPECIALIZE_TYPE_TRAITS_BEGIN(WebCore::StyleRuleMargin)
++    static bool isType(const WebCore::StyleRuleBase& rule) { return rule.isPageMarginRule(); }
++SPECIALIZE_TYPE_TRAITS_END()
++
+ SPECIALIZE_TYPE_TRAITS_BEGIN(WebCore::StyleRuleSupports)
+     static bool isType(const WebCore::StyleRuleBase& rule) { return rule.isSupportsRule(); }
+ SPECIALIZE_TYPE_TRAITS_END()
+diff --git a/Source/WebCore/css/parser/CSSAtRuleID.cpp b/Source/WebCore/css/parser/CSSAtRuleID.cpp
+index d2de6cf4..16f9a220 100644
+--- a/Source/WebCore/css/parser/CSSAtRuleID.cpp
++++ b/Source/WebCore/css/parser/CSSAtRuleID.cpp
+@@ -39,6 +39,11 @@ CSSAtRuleID cssAtRuleID(StringView name)
+     static constexpr SortedArrayMap cssAtRules { WTF::toArray<std::pair<ComparableLettersLiteral, CSSAtRuleID>>({
+         { "-webkit-keyframes"_s,     CSSAtRuleWebkitKeyframes },
+         { "annotation"_s,            CSSAtRuleAnnotation },
++        { "bottom-center"_s,         CSSAtRuleBottomCenter },
++        { "bottom-left"_s,           CSSAtRuleBottomLeft },
++        { "bottom-left-corner"_s,    CSSAtRuleBottomLeftCorner },
++        { "bottom-right"_s,          CSSAtRuleBottomRight },
++        { "bottom-right-corner"_s,   CSSAtRuleBottomRightCorner },
+         { "character-variant"_s,     CSSAtRuleCharacterVariant },
+         { "charset"_s,               CSSAtRuleCharset },
+         { "container"_s,             CSSAtRuleContainer },
+@@ -50,18 +55,29 @@ CSSAtRuleID cssAtRuleID(StringView name)
+         { "import"_s,                CSSAtRuleImport },
+         { "keyframes"_s,             CSSAtRuleKeyframes },
+         { "layer"_s,                 CSSAtRuleLayer },
++        { "left-bottom"_s,           CSSAtRuleLeftBottom },
++        { "left-middle"_s,           CSSAtRuleLeftMiddle },
++        { "left-top"_s,              CSSAtRuleLeftTop },
+         { "media"_s,                 CSSAtRuleMedia },
+         { "namespace"_s,             CSSAtRuleNamespace },
+         { "ornaments"_s,             CSSAtRuleOrnaments },
+         { "page"_s,                  CSSAtRulePage },
+         { "position-try"_s,          CSSAtRulePositionTry },
+         { "property"_s,              CSSAtRuleProperty },
++        { "right-bottom"_s,          CSSAtRuleRightBottom },
++        { "right-middle"_s,          CSSAtRuleRightMiddle },
++        { "right-top"_s,             CSSAtRuleRightTop },
+         { "scope"_s,                 CSSAtRuleScope },
+         { "starting-style"_s,        CSSAtRuleStartingStyle },
+         { "styleset"_s,              CSSAtRuleStyleset },
+         { "stylistic"_s,             CSSAtRuleStylistic },
+         { "supports"_s,              CSSAtRuleSupports },
+         { "swash"_s,                 CSSAtRuleSwash },
++        { "top-center"_s,            CSSAtRuleTopCenter },
++        { "top-left"_s,              CSSAtRuleTopLeft },
++        { "top-left-corner"_s,       CSSAtRuleTopLeftCorner },
++        { "top-right"_s,             CSSAtRuleTopRight },
++        { "top-right-corner"_s,      CSSAtRuleTopRightCorner },
+         { "view-transition"_s,       CSSAtRuleViewTransition },
+     }) };
+     return cssAtRules.get(name, CSSAtRuleInvalid);
+diff --git a/Source/WebCore/css/parser/CSSAtRuleID.h b/Source/WebCore/css/parser/CSSAtRuleID.h
+index dba54dc1..1a686ae3 100644
+--- a/Source/WebCore/css/parser/CSSAtRuleID.h
++++ b/Source/WebCore/css/parser/CSSAtRuleID.h
+@@ -65,8 +65,31 @@ enum CSSAtRuleID : uint8_t {
+     CSSAtRuleScope,
+     CSSAtRuleStartingStyle,
+     CSSAtRuleFunction,
++
++    // CSS Paged Media margin boxes (@page { @top-left { .. } }).
++    CSSAtRuleTopLeftCorner,
++    CSSAtRuleTopLeft,
++    CSSAtRuleTopCenter,
++    CSSAtRuleTopRight,
++    CSSAtRuleTopRightCorner,
++    CSSAtRuleRightTop,
++    CSSAtRuleRightMiddle,
++    CSSAtRuleRightBottom,
++    CSSAtRuleBottomRightCorner,
++    CSSAtRuleBottomRight,
++    CSSAtRuleBottomCenter,
++    CSSAtRuleBottomLeft,
++    CSSAtRuleBottomLeftCorner,
++    CSSAtRuleLeftBottom,
++    CSSAtRuleLeftMiddle,
++    CSSAtRuleLeftTop,
+ };
+ 
++constexpr bool isPageMarginAtRule(CSSAtRuleID id)
++{
++    return id >= CSSAtRuleTopLeftCorner && id <= CSSAtRuleLeftTop;
++}
++
+ CSSAtRuleID cssAtRuleID(StringView name);
+ 
+ } // namespace WebCore
+diff --git a/Source/WebCore/css/parser/CSSParser.cpp b/Source/WebCore/css/parser/CSSParser.cpp
+index 9f009df3..3feb0b82 100644
+--- a/Source/WebCore/css/parser/CSSParser.cpp
++++ b/Source/WebCore/css/parser/CSSParser.cpp
+@@ -458,6 +458,13 @@ RefPtr<StyleRuleBase> CSSParser::consumeAtRule(CSSParserTokenRange& range, Allow
+         }
+     };
+ 
++    // CSS Paged Media margin boxes are only valid inside @page.
++    if (isPageMarginAtRule(id)) {
++        if (!isPageNestedContext())
++            return nullptr;
++        return consumePageMarginRule(id, block);
++    }
++
+     switch (id) {
+     case CSSAtRuleMedia:
+         return consumeMediaRule(prelude, block);
+@@ -1055,9 +1062,51 @@ RefPtr<StyleRulePage> CSSParser::consumePageRule(CSSParserTokenRange prelude, CS
+         observerWrapper->observer().endRuleHeader(endOffset);
+     }
+ 
+-    auto declarations = consumeDeclarationListInNewNestingContext(block, StyleRuleType::Page);
++    // Parse the page block as a declaration-rule-list: the page's own
++    // declarations plus nested margin-box at-rules (child rules).
++    ParsedPropertyVector declarations;
++    Vector<Ref<StyleRuleBase>> marginRules;
++    m_ancestorRuleTypeStack.append(CSSParserEnum::NestedContextType::Page);
++    runInNewNestingContext([&] {
++        consumeDeclarationRuleList(block, StyleRuleType::Page);
++        declarations = WTF::move(topContext().m_parsedProperties);
++        marginRules = WTF::move(topContext().m_parsedRules);
++    });
++    m_ancestorRuleTypeStack.removeLast();
++
++    return StyleRulePage::create(createStyleProperties(declarations, m_context.mode), WTF::move(selectorList), WTF::move(marginRules));
++}
++
++static AtomString pageMarginAtRuleName(CSSAtRuleID id)
++{
++    switch (id) {
++    case CSSAtRuleTopLeftCorner: return AtomString { "top-left-corner"_s };
++    case CSSAtRuleTopLeft: return AtomString { "top-left"_s };
++    case CSSAtRuleTopCenter: return AtomString { "top-center"_s };
++    case CSSAtRuleTopRight: return AtomString { "top-right"_s };
++    case CSSAtRuleTopRightCorner: return AtomString { "top-right-corner"_s };
++    case CSSAtRuleRightTop: return AtomString { "right-top"_s };
++    case CSSAtRuleRightMiddle: return AtomString { "right-middle"_s };
++    case CSSAtRuleRightBottom: return AtomString { "right-bottom"_s };
++    case CSSAtRuleBottomRightCorner: return AtomString { "bottom-right-corner"_s };
++    case CSSAtRuleBottomRight: return AtomString { "bottom-right"_s };
++    case CSSAtRuleBottomCenter: return AtomString { "bottom-center"_s };
++    case CSSAtRuleBottomLeft: return AtomString { "bottom-left"_s };
++    case CSSAtRuleBottomLeftCorner: return AtomString { "bottom-left-corner"_s };
++    case CSSAtRuleLeftBottom: return AtomString { "left-bottom"_s };
++    case CSSAtRuleLeftMiddle: return AtomString { "left-middle"_s };
++    case CSSAtRuleLeftTop: return AtomString { "left-top"_s };
++    default: return nullAtom();
++    }
++}
+ 
+-    return StyleRulePage::create(createStyleProperties(declarations, m_context.mode), WTF::move(selectorList));
++RefPtr<StyleRuleMargin> CSSParser::consumePageMarginRule(CSSAtRuleID id, CSSParserTokenRange block)
++{
++    auto name = pageMarginAtRuleName(id);
++    if (name.isNull())
++        return nullptr;
++    auto declarations = consumeDeclarationListInNewNestingContext(block, StyleRuleType::Margin);
++    return StyleRuleMargin::create(AtomString { name }, createStyleProperties(declarations, m_context.mode));
+ }
+ 
+ RefPtr<StyleRuleCounterStyle> CSSParser::consumeCounterStyleRule(CSSParserTokenRange prelude, CSSParserTokenRange block)
+diff --git a/Source/WebCore/css/parser/CSSParser.h b/Source/WebCore/css/parser/CSSParser.h
+index 6709a044..80814320 100644
+--- a/Source/WebCore/css/parser/CSSParser.h
++++ b/Source/WebCore/css/parser/CSSParser.h
+@@ -59,6 +59,7 @@ class StyleRuleFunction;
+ class StyleRuleImport;
+ class StyleRuleKeyframes;
+ class StyleRuleLayer;
++class StyleRuleMargin;
+ class StyleRuleMedia;
+ class StyleRuleNamespace;
+ class StyleRulePage;
+@@ -170,6 +171,7 @@ private:
+     RefPtr<StyleRuleFontPaletteValues> consumeFontPaletteValuesRule(CSSParserTokenRange prelude, CSSParserTokenRange block);
+     RefPtr<StyleRuleKeyframes> consumeKeyframesRule(CSSParserTokenRange prelude, CSSParserTokenRange block);
+     RefPtr<StyleRulePage> consumePageRule(CSSParserTokenRange prelude, CSSParserTokenRange block);
++    RefPtr<StyleRuleMargin> consumePageMarginRule(CSSAtRuleID, CSSParserTokenRange block);
+     RefPtr<StyleRuleCounterStyle> consumeCounterStyleRule(CSSParserTokenRange prelude, CSSParserTokenRange block);
+     RefPtr<StyleRuleLayer> consumeLayerRule(CSSParserTokenRange prelude, std::optional<CSSParserTokenRange> block);
+     RefPtr<StyleRuleContainer> consumeContainerRule(CSSParserTokenRange prelude, CSSParserTokenRange block);
+@@ -236,6 +238,11 @@ private:
+         return { };
+     }
+ 
++    bool isPageNestedContext() const
++    {
++        return !m_ancestorRuleTypeStack.isEmpty() && m_ancestorRuleTypeStack.last() == CSSParserEnum::NestedContextType::Page;
++    }
++
+     const CSSParserContext& m_context;
+ 
+     RefPtr<StyleSheetContents> m_styleSheet;
+diff --git a/Source/WebCore/css/parser/CSSParserEnum.h b/Source/WebCore/css/parser/CSSParserEnum.h
+index 579c8573..8a163d9f 100644
+--- a/Source/WebCore/css/parser/CSSParserEnum.h
++++ b/Source/WebCore/css/parser/CSSParserEnum.h
+@@ -38,6 +38,7 @@ enum class NestedContextType : uint8_t {
+     Style,
+     Scope,
+     Function,
++    Page,
+ };
+ 
+ using NestedContext = std::optional<NestedContextType>;
+diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
+index bb751e12..a5383a2c 100644
+--- a/Source/WebCore/page/PrintContext.cpp
++++ b/Source/WebCore/page/PrintContext.cpp
+@@ -32,8 +32,12 @@
+ #include "LocalFrame.h"
+ #include "LocalFrameInlines.h"
+ #include "LocalFrameView.h"
++#include "CSSPropertyNames.h"
+ #include "Logging.h"
+ #include "NodeDocument.h"
++#include "PageRuleCollector.h"
++#include "StyleProperties.h"
++#include "StyleRule.h"
+ #include "RenderView.h"
+ #include "Settings.h"
+ #include "StyleComputedStyle+GettersInlines.h"
+@@ -279,6 +283,92 @@ void PrintContext::spoolPage(GraphicsContext& ctx, int pageNumber, float width)
+     ctx.restore();
+ }
+ 
++static String marginContentText(const StyleRuleMargin& margin, int pageIndex, size_t totalPages)
++{
++    auto value = margin.properties().getPropertyValue(CSSPropertyContent);
++    if (value.isEmpty())
++        return { };
++    String text = value;
++    // Replace the longer token first so `counter(page)` does not match inside it.
++    text = makeStringByReplacingAll(text, "counter(pages)"_s, String::number(totalPages));
++    text = makeStringByReplacingAll(text, "counter(page)"_s, String::number(pageIndex + 1));
++
++    text = makeStringByReplacingAll(text, "\""_s, emptyString());
++    text = makeStringByReplacingAll(text, "'"_s, emptyString());
++    return text;
++}
++
++static float cssLengthToPx(const String& value)
++{
++    unsigned i = 0;
++    while (i < value.length() && (isASCIIDigit(value[i]) || value[i] == '.'))
++        ++i;
++    if (!i)
++        return 0;
++    double number = value.substring(0, i).toDouble();
++    auto unit = value.substring(i);
++    double factor = 0;
++    if (unit.startsWithIgnoringASCIICase("px"_s))
++        factor = 1.0;
++    else if (unit.startsWithIgnoringASCIICase("pt"_s))
++        factor = 96.0 / 72.0;
++    else if (unit.startsWithIgnoringASCIICase("mm"_s))
++        factor = 96.0 / 25.4;
++    else if (unit.startsWithIgnoringASCIICase("cm"_s))
++        factor = 96.0 / 2.54;
++    else if (unit.startsWithIgnoringASCIICase("in"_s))
++        factor = 96.0;
++    if (!factor)
++        return 0;
++    return static_cast<float>(number * factor);
++}
++
++static Color cssColorValue(const String& value)
++{
++    auto open = value.find('(');
++    auto close = value.reverseFind(')');
++    if (!value.startsWithIgnoringASCIICase("rgb"_s) || open == notFound || close == notFound || close <= open)
++        return { };
++    auto parts = value.substring(open + 1, close - open - 1).split(',');
++    if (parts.size() < 3)
++        return { };
++    return Color(SRGBA<uint8_t> {
++        static_cast<uint8_t>(parts[0].toDouble()),
++        static_cast<uint8_t>(parts[1].toDouble()),
++        static_cast<uint8_t>(parts[2].toDouble()) });
++}
++
++Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, size_t totalPages) const
++{
++    Vector<MarginBox> boxes;
++    RefPtr frame = this->frame();
++    if (!frame)
++        return boxes;
++    RefPtr document = frame->document();
++    if (!document)
++        return boxes;
++    RefPtr documentElement = document->documentElement();
++    if (!documentElement || !documentElement->renderStyle())
++        return boxes;
++
++    Style::PageRuleCollector collector(document->styleScope().resolver().ruleSets(), documentElement->renderStyle()->writingMode());
++    collector.matchAllPageRules(pageIndex);
++
++    for (auto& pageRule : collector.matchedPageRules()) {
++        for (auto& childRule : pageRule->childRules()) {
++            if (auto* margin = dynamicDowncast<StyleRuleMargin>(childRule.get())) {
++                MarginBox box;
++                box.name = margin->name();
++                box.text = marginContentText(*margin, pageIndex, totalPages);
++                box.fontSize = cssLengthToPx(margin->properties().getPropertyValue(CSSPropertyFontSize));
++                box.color = cssColorValue(margin->properties().getPropertyValue(CSSPropertyColor));
++                boxes.append(WTF::move(box));
++            }
++        }
++    }
++    return boxes;
++}
++
+ void PrintContext::spoolRect(GraphicsContext& ctx, const IntRect& rect)
+ {
+     if (!frame())
+diff --git a/Source/WebCore/page/PrintContext.h b/Source/WebCore/page/PrintContext.h
+index b51c509e..1228a9a3 100644
+--- a/Source/WebCore/page/PrintContext.h
++++ b/Source/WebCore/page/PrintContext.h
+@@ -21,6 +21,7 @@
+ #pragma once
+ 
+ #include <WebCore/BoxExtents.h>
++#include <WebCore/Color.h>
+ #include <WebCore/FrameDestructionObserver.h>
+ #include <wtf/Forward.h>
+ #include <wtf/HashMap.h>
+@@ -76,6 +77,16 @@ public:
+ 
+     WEBCORE_EXPORT void spoolRect(GraphicsContext& ctx, const IntRect&);
+ 
++    // WebPrint: CSS Paged Media margin boxes (@page { @top-left { .. } }) that
++    // match the given page, with `content` resolved (strings + counters).
++    struct MarginBox {
++        String name;
++        String text;
++        float fontSize; // CSS px; 0 = default
++        Color color;    // invalid = default
++    };
++    WEBCORE_EXPORT Vector<MarginBox> marginBoxesForPage(int pageIndex, size_t totalPages) const;
++
+     // Return to screen mode.
+     WEBCORE_EXPORT void end();
+ 
+diff --git a/Source/WebCore/style/PageRuleCollector.cpp b/Source/WebCore/style/PageRuleCollector.cpp
+index 7f4c47b3..2c913515 100644
+--- a/Source/WebCore/style/PageRuleCollector.cpp
++++ b/Source/WebCore/style/PageRuleCollector.cpp
+@@ -86,6 +86,8 @@ void PageRuleCollector::matchPageRules(RuleSet* rules, bool isLeftPage, bool isF
+ 
+     std::ranges::stable_sort(matchedPageRules, comparePageRules);
+ 
++    m_matchedPageRules.appendVector(matchedPageRules);
++
+     m_result->authorDeclarations.appendContainerWithMapping(matchedPageRules, [](auto& pageRule) {
+         return MatchedProperties { pageRule->properties() };
+     });
+diff --git a/Source/WebCore/style/PageRuleCollector.h b/Source/WebCore/style/PageRuleCollector.h
+index 4299affe..943c52fd 100644
+--- a/Source/WebCore/style/PageRuleCollector.h
++++ b/Source/WebCore/style/PageRuleCollector.h
+@@ -42,6 +42,8 @@ public:
+     void matchAllPageRules(int pageIndex);
+     const MatchResult& matchResult() const LIFETIME_BOUND { return m_result; }
+ 
++    const Vector<Ref<StyleRulePage>>& matchedPageRules() const { return m_matchedPageRules; }
++
+ private:
+     bool NODELETE isLeftPage(int pageIndex) const;
+     bool isRightPage(int pageIndex) const { return !isLeftPage(pageIndex); }
+@@ -54,6 +56,8 @@ private:
+     ScopeRuleSets& m_ruleSets;
+     WritingMode m_rootWritingMode;
+ 
++    Vector<Ref<StyleRulePage>> m_matchedPageRules;
++
+     const Ref<MatchResult> m_result;
+ };
+ 
+diff --git a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+index abf5caf8..7c45d064 100644
+--- a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
++++ b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+@@ -30,12 +30,16 @@
+ #include "WebPage.h"
+ #include "WebPageProxyMessages.h"
+ #include "WebProcess.h"
++#include <WebCore/Color.h>
+ #include <WebCore/Document.h>
+ #include <WebCore/DocumentLoader.h>
++#include <WebCore/FontCascade.h>
+ #include <WebCore/FrameDestructionObserverInlines.h>
+ #include <WebCore/FrameLoader.h>
+ #include <WebCore/GraphicsContextSkia.h>
++#include <WebCore/GraphicsContextStateSaver.h>
+ #include <WebCore/IntRect.h>
++#include <WebCore/TextRun.h>
+ #include <WebCore/LocalFrameInlines.h>
+ #include <WebCore/NotImplemented.h>
+ #include <WebCore/PrintContext.h>
+@@ -541,6 +545,96 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+     double pageWidth = gtk_page_setup_get_page_width(m_pageSetup.get(), GTK_UNIT_INCH) * m_xDPI;
+     WebCore::GraphicsContextSkia graphicsContext(*m_pageCanvas, WebCore::RenderingMode::Unaccelerated, WebCore::RenderingPurpose::Unspecified);
+     m_printContext->spoolPage(graphicsContext, pageNumber, pageWidth / m_scale);
++
++    // WebPrint M3: paint the page's CSS margin boxes (@page { @top-* .. }) into
++    // the page margins, driven by the parsed stylesheet (see PrintContext).
++    {
++        using namespace WebCore;
++        double marginLeftPx = gtk_page_setup_get_left_margin(m_pageSetup.get(), GTK_UNIT_INCH) * m_xDPI;
++        double marginTopPx = gtk_page_setup_get_top_margin(m_pageSetup.get(), GTK_UNIT_INCH) * m_yDPI;
++        double marginRightPx = gtk_page_setup_get_right_margin(m_pageSetup.get(), GTK_UNIT_INCH) * m_xDPI;
++        double marginBottomPx = gtk_page_setup_get_bottom_margin(m_pageSetup.get(), GTK_UNIT_INCH) * m_yDPI;
++        double paperWidthPx = gtk_page_setup_get_paper_width(m_pageSetup.get(), GTK_UNIT_INCH) * m_xDPI;
++        double paperHeightPx = gtk_page_setup_get_paper_height(m_pageSetup.get(), GTK_UNIT_INCH) * m_yDPI;
++
++        auto boxes = m_printContext->marginBoxesForPage(pageNumber, m_numberOfPagesToPrint);
++        if (!boxes.isEmpty()) {
++            GraphicsContextStateSaver stateSaver(graphicsContext);
++            graphicsContext.translate(-static_cast<float>(marginLeftPx), -static_cast<float>(marginTopPx));
++
++            const float contentTop = marginTopPx;
++            const float contentHeight = paperHeightPx - marginTopPx - marginBottomPx;
++            const float midTop = marginTopPx * 0.5f;
++            const float midBottom = paperHeightPx - marginBottomPx * 0.5f;
++            const float midLeft = marginLeftPx * 0.5f;
++            const float midRight = paperWidthPx - marginRightPx * 0.5f;
++            const float topRightCornerX = paperWidthPx - marginRightPx * 0.5f;
++
++            enum class Anchor { Left, Center, Right };
++            auto drawBox = [&](const String& text, float fontPx, const Color& color, float x, float y, Anchor anchor, float radians) {
++                if (text.isEmpty())
++                    return;
++                double fontSize = fontPx * m_yDPI / 96.0;
++                FontCascadeDescription description;
++                description.setOneFamily("Helvetica"_s);
++                description.setSpecifiedSize(fontSize);
++                description.setComputedSize(fontSize);
++                FontCascade font(WTF::move(description));
++                font.update(nullptr);
++                TextRun run(text);
++                float tw = font.width(run);
++                float originX = anchor == Anchor::Center ? -tw / 2.0f : (anchor == Anchor::Right ? -tw : 0.0f);
++                GraphicsContextStateSaver saver(graphicsContext);
++                graphicsContext.translate(x, y);
++                if (radians)
++                    graphicsContext.rotate(radians);
++                graphicsContext.setFillColor(color.isValid() ? color : Color::black);
++                font.drawText(graphicsContext, run, FloatPoint(originX, static_cast<float>(fontSize) * 0.35f));
++            };
++
++            for (auto& box : boxes) {
++                float fpx = box.fontSize > 0 ? box.fontSize : 12.0f; // CSS px (12px ~= 9pt)
++                const auto& name = box.name;
++                if (name == "top-left"_s)
++                    drawBox(box.text, fpx, box.color, marginLeftPx, midTop, Anchor::Left, 0);
++                else if (name == "top-center"_s)
++                    drawBox(box.text, fpx, box.color, paperWidthPx / 2.0f, midTop, Anchor::Center, 0);
++                else if (name == "top-right"_s)
++                    drawBox(box.text, fpx, box.color, paperWidthPx - marginRightPx, midTop, Anchor::Right, 0);
++                else if (name == "bottom-left"_s)
++                    drawBox(box.text, fpx, box.color, marginLeftPx, midBottom, Anchor::Left, 0);
++                else if (name == "bottom-center"_s)
++                    drawBox(box.text, fpx, box.color, paperWidthPx / 2.0f, midBottom, Anchor::Center, 0);
++                else if (name == "bottom-right"_s)
++                    drawBox(box.text, fpx, box.color, paperWidthPx - marginRightPx, midBottom, Anchor::Right, 0);
++                else if (name == "top-left-corner"_s)
++                    drawBox(box.text, fpx, box.color, midLeft, midTop, Anchor::Center, 0);
++                else if (name == "top-right-corner"_s)
++                    drawBox(box.text, fpx, box.color, topRightCornerX, midTop, Anchor::Center, 0);
++                else if (name == "bottom-left-corner"_s)
++                    drawBox(box.text, fpx, box.color, midLeft, midBottom, Anchor::Center, 0);
++                else if (name == "bottom-right-corner"_s)
++                    drawBox(box.text, fpx, box.color, topRightCornerX, midBottom, Anchor::Center, 0);
++                else if (name == "left-top"_s)
++                    drawBox(box.text, fpx, box.color, midLeft, contentTop + contentHeight / 6.0f, Anchor::Center, -1.5707963f);
++                else if (name == "left-middle"_s)
++                    drawBox(box.text, fpx, box.color, midLeft, contentTop + contentHeight / 2.0f, Anchor::Center, -1.5707963f);
++                else if (name == "left-bottom"_s)
++                    drawBox(box.text, fpx, box.color, midLeft, contentTop + contentHeight * 5.0f / 6.0f, Anchor::Center, -1.5707963f);
++                else if (name == "right-top"_s)
++                    drawBox(box.text, fpx, box.color, midRight, contentTop + contentHeight / 6.0f, Anchor::Center, 1.5707963f);
++                else if (name == "right-middle"_s)
++                    drawBox(box.text, fpx, box.color, midRight, contentTop + contentHeight / 2.0f, Anchor::Center, 1.5707963f);
++                else if (name == "right-bottom"_s)
++                    drawBox(box.text, fpx, box.color, midRight, contentTop + contentHeight * 5.0f / 6.0f, Anchor::Center, 1.5707963f);
++            }
++        }
++    }
++
++#if USE(CAIRO)
++    cairo_restore(m_cairoContext.get());
++    endPage(m_cairoContext.get());
++#elif USE(SKIA)
+     m_pageCanvas->restore();
+     endPage(recorder);
+ }

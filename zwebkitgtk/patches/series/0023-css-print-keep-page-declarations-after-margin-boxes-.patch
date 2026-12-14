@@ -1,0 +1,86 @@
+diff --git a/Source/WebCore/css/parser/CSSParser.cpp b/Source/WebCore/css/parser/CSSParser.cpp
+index 118ad4cd..7ffaf84e 100644
+--- a/Source/WebCore/css/parser/CSSParser.cpp
++++ b/Source/WebCore/css/parser/CSSParser.cpp
+@@ -1746,6 +1746,11 @@ void CSSParser::consumeBlockContent(CSSParserTokenRange range, StyleRuleType rul
+ 
+     std::unique_ptr<ParsedPropertyVector> initialDeclarationBlock;
+     auto storeDeclarations = [&] {
++        // Page declarations must accumulate across nested margin at-rules;
++        // wrapping them into StyleRuleNestedDeclarations would drop everything
++        // declared after the first margin box.
++        if (ruleType == StyleRuleType::Page)
++            return;
+         // We don't wrap the first declaration block, we store it until the end of the style rule.
+         // For @function we always use the declaration block.
+         if (!initialDeclarationBlock && ruleType != StyleRuleType::Function) {
+diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
+index 8e1938c3..fe5ef275 100644
+--- a/Source/WebCore/page/PrintContext.cpp
++++ b/Source/WebCore/page/PrintContext.cpp
+@@ -763,6 +763,9 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex,
+     // -> author and by ascending specificity (PageRuleCollector::matchPageRules),
+     // so the last box seen for a name is the winner. Painting every match would
+     // overprint e.g. `@page` and `@page :first` at the same position.
++    auto specifiedProperty = [](const StyleRuleMargin& margin, CSSPropertyID id) {
++        return !margin.properties().getPropertyValue(id).isEmpty();
++    };
+     HashMap<AtomString, size_t> boxIndexByName;
+     for (auto& pageRule : collector.matchedPageRules()) {
+         for (auto& childRule : pageRule->childRules()) {
+@@ -788,9 +791,39 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex,
+                     box.fontWeight = 700;
+                 else if (!fontWeightValue.isEmpty())
+                     box.fontWeight = fontWeightValue.toFloat();
+-                if (auto it = boxIndexByName.find(name); it != boxIndexByName.end())
+-                    boxes[it->value] = WTF::move(box);
+-                else {
++                if (auto it = boxIndexByName.find(name); it != boxIndexByName.end()) {
++                    // Cascade per property: a higher-priority rule only
++                    // overrides the properties it actually declares.
++                    auto& previous = boxes[it->value];
++                    if (specifiedProperty(*margin, CSSPropertyContent))
++                        previous.text = box.text;
++                    if (specifiedProperty(*margin, CSSPropertyFontSize))
++                        previous.fontSize = box.fontSize;
++                    if (specifiedProperty(*margin, CSSPropertyColor))
++                        previous.color = box.color;
++                    if (specifiedProperty(*margin, CSSPropertyFontFamily))
++                        previous.fontFamily = box.fontFamily;
++                    if (specifiedProperty(*margin, CSSPropertyFontStyle))
++                        previous.fontStyle = box.fontStyle;
++                    if (specifiedProperty(*margin, CSSPropertyFontWeight))
++                        previous.fontWeight = box.fontWeight;
++                    if (specifiedProperty(*margin, CSSPropertyVerticalAlign))
++                        previous.verticalAlign = box.verticalAlign;
++                    if (specifiedProperty(*margin, CSSPropertyTextAlign))
++                        previous.textAlign = box.textAlign;
++                    if (specifiedProperty(*margin, CSSPropertyWidth))
++                        previous.width = box.width;
++                    if (specifiedProperty(*margin, CSSPropertyHeight))
++                        previous.height = box.height;
++                    if (specifiedProperty(*margin, CSSPropertyMinWidth))
++                        previous.minWidth = box.minWidth;
++                    if (specifiedProperty(*margin, CSSPropertyMaxWidth))
++                        previous.maxWidth = box.maxWidth;
++                    if (specifiedProperty(*margin, CSSPropertyMinHeight))
++                        previous.minHeight = box.minHeight;
++                    if (specifiedProperty(*margin, CSSPropertyMaxHeight))
++                        previous.maxHeight = box.maxHeight;
++                } else {
+                     boxIndexByName.set(name, boxes.size());
+                     boxes.append(WTF::move(box));
+                 }
+diff --git a/Source/WebCore/rendering/updating/RenderTreeUpdaterGeneratedContent.cpp b/Source/WebCore/rendering/updating/RenderTreeUpdaterGeneratedContent.cpp
+index 9f3eeb3e..dbe59d3f 100644
+--- a/Source/WebCore/rendering/updating/RenderTreeUpdaterGeneratedContent.cpp
++++ b/Source/WebCore/rendering/updating/RenderTreeUpdaterGeneratedContent.cpp
+@@ -174,7 +174,7 @@ static RenderPtr<RenderObject> createContentRenderer(const Style::Content::Targe
+ {
+     // Phase 2 placeholder: renders empty until the page number is resolved in a
+     // later layout pass (Phase 3).
+-    auto contentRenderer = createRenderer<RenderTextFragment>(document, String { "0"_s });
++    auto contentRenderer = createRenderer<RenderTextFragment>(document, String { " "_s });
+     contentRenderer->setAltText(altText);
+     return contentRenderer;
+ }

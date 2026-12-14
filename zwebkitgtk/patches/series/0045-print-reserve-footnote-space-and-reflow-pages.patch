@@ -1,0 +1,192 @@
+diff --git a/Source/WebCore/css/parser/CSSParser.cpp b/Source/WebCore/css/parser/CSSParser.cpp
+index d31c4945..1a074fc2 100644
+--- a/Source/WebCore/css/parser/CSSParser.cpp
++++ b/Source/WebCore/css/parser/CSSParser.cpp
+@@ -2072,6 +2072,11 @@ bool CSSParser::consumeDeclaration(CSSParserTokenRange range, StyleRuleType rule
+         // renderer is retained for the footnote text and call position.
+         CSSParser::parseValue(temporary.get(), CSSPropertyPosition, "absolute"_s, important, m_context);
+         CSSParser::parseValue(temporary.get(), CSSPropertyVisibility, "hidden"_s, important, m_context);
++        // Lay the hidden note out at the footnote-area width so its height is
++        // the real wrapped height (used by the pagination solver). Pin both
++        // edges so a 100%-wide hidden box cannot widen the document.
++        CSSParser::parseValue(temporary.get(), CSSPropertyLeft, "0"_s, important, m_context);
++        CSSParser::parseValue(temporary.get(), CSSPropertyRight, "0"_s, important, m_context);
+         for (auto reference : temporary.get())
+             topContext().m_parsedProperties.append(reference.toCSSProperty());
+     }
+diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
+index 792e44e3..a55fbb43 100644
+--- a/Source/WebCore/page/PrintContext.cpp
++++ b/Source/WebCore/page/PrintContext.cpp
+@@ -76,6 +76,8 @@
+ 
+ namespace WebCore {
+ 
++static bool isFootnoteStyle(const Style::ComputedStyle&);
++
+ WTF_MAKE_TZONE_ALLOCATED_IMPL(PrintContext);
+ 
+ Ref<PrintContext> PrintContext::create(LocalFrame* frame)
+@@ -243,6 +245,87 @@ void PrintContext::computePageRectsWithPageSizeInternal(const FloatSize& pageSiz
+         }
+     }
+ 
++    // WebPrint: reserve space for footnotes and recompute page breaks until the
++    // call -> page mapping is stable. Horizontal, single-column only for now;
++    // other writing modes keep the uniform/margin path.
++    // Tiling is enabled by the GTK print path even for one column; only solve
++    // when it produced exactly one page rect per page.
++    if (isHorizontal && m_pageRects.size() == pageCount && blockDirectionEnd > blockDirectionStart) {
++        Vector<std::pair<int, float>> footnoteEntries; // document top, layout height
++        if (auto* renderView = view.get()) {
++            std::function<void(RenderObject&)> walk = [&](RenderObject& object) {
++                if (auto* renderElement = dynamicDowncast<RenderElement>(object)) {
++                    if (isFootnoteStyle(renderElement->style())) {
++                        auto rect = renderElement->absoluteBoundingBoxRect();
++                        footnoteEntries.append({ rect.y(), static_cast<float>(rect.height()) });
++                    }
++                }
++                for (auto* child = object.firstChildSlow(); child; child = child->nextSibling())
++                    walk(*child);
++            };
++            walk(*renderView);
++        }
++
++        if (!footnoteEntries.isEmpty()) {
++            struct Slice {
++                int top { 0 };
++                int height { 0 };
++            };
++            Vector<Slice> slices;
++            for (unsigned i = 0; i < pageCount; ++i)
++                slices.append({ blockDirectionStart + static_cast<int>(i) * pageLogicalHeight, pageLogicalHeight });
++
++            const int minimumPageHeight = std::max(1, pageLogicalHeight / 4);
++            const int separatorHeight = 6;
++            for (int pass = 0; pass < 4; ++pass) {
++                Vector<int> reserved(slices.size());
++                for (auto& [top, height] : footnoteEntries) {
++                    for (size_t p = 0; p < slices.size(); ++p) {
++                        if (top >= slices[p].top && top < slices[p].top + slices[p].height) {
++                            reserved[p] += static_cast<int>(ceilf(height)) + 2;
++                            break;
++                        }
++                    }
++                }
++                for (auto& value : reserved) {
++                    if (value > 0)
++                        value += separatorHeight;
++                    value = std::min(value, pageLogicalHeight - minimumPageHeight);
++                }
++
++                Vector<Slice> nextSlices;
++                int cursor = blockDirectionStart;
++                size_t p = 0;
++                while (cursor < blockDirectionEnd) {
++                    int height = pageLogicalHeight - (p < reserved.size() ? reserved[p] : 0);
++                    height = std::max(height, minimumPageHeight);
++                    nextSlices.append({ cursor, height });
++                    cursor += height;
++                    ++p;
++                }
++
++                bool stable = nextSlices.size() == slices.size();
++                if (stable) {
++                    for (size_t i = 0; i < slices.size(); ++i) {
++                        if (slices[i].top != nextSlices[i].top || slices[i].height != nextSlices[i].height) {
++                            stable = false;
++                            break;
++                        }
++                    }
++                }
++                slices = WTF::move(nextSlices);
++                if (stable)
++                    break;
++            }
++
++            m_pageRects.clear();
++            int pageLogicalLeft = inlineDirectionEnd > inlineDirectionStart
++                ? inlineDirectionStart : inlineDirectionStart - pageLogicalWidth;
++            for (auto& slice : slices)
++                m_pageRects.append(IntRect(pageLogicalLeft, slice.top, pageLogicalWidth, slice.height));
++        }
++    }
++
+     RELEASE_LOG(Printing, "Computed page rects with page size. Page rects count = %zu pageCount = %u", m_pageRects.size(), pageCount);
+ }
+ 
+@@ -936,6 +1019,7 @@ void PrintContext::computeFootnotes() const
+                 footnote.callY = rect.y() - pageRect.y();
+                 footnote.layoutPageWidth = pageRect.width();
+                 footnote.layoutPageHeight = pageRect.height();
++                footnote.height = rect.height();
+                 m_footnotes.append({ page, WTF::move(footnote) });
+             }
+         }
+diff --git a/Source/WebCore/page/PrintContext.h b/Source/WebCore/page/PrintContext.h
+index 46fd47e2..58e88200 100644
+--- a/Source/WebCore/page/PrintContext.h
++++ b/Source/WebCore/page/PrintContext.h
+@@ -164,6 +164,7 @@ public:
+         float callY { 0 };
+         float layoutPageWidth { 0 };
+         float layoutPageHeight { 0 };
++        float height { 0 }; // laid-out note height in layout px
+     };
+     WEBCORE_EXPORT Vector<Footnote> footnotesForPage(int pageIndex) const;
+ 
+diff --git a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+index e7865b18..0295946a 100644
+--- a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
++++ b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+@@ -1072,12 +1072,22 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+                         }
+                         return lines;
+                     };
+-                    // Footnotes live in the bottom margin (above the footer)
+-                    // and never change content pagination.
+-                    float bandBottom = static_cast<float>(paperHeightPx - marginBottomPx);
++                    // The pagination solver shortens the page rect and leaves
++                    // the footnote area in the freed content band. Without a
++                    // reserved band (e.g. vertical writing), fall back to the
++                    // bottom margin.
++                    const auto& layoutPageRect = m_printContext->pageRect(pageNumber);
++                    float layoutToDevice = layoutPageRect.width() > 0
++                        ? (contentRight - contentLeft) / layoutPageRect.width() : 1.0f;
++                    float contentBottom = static_cast<float>(paperHeightPx - marginBottomPx);
++                    float usableBottom = contentTop + layoutPageRect.height() * layoutToDevice;
++                    bool hasReservedBand = usableBottom < contentBottom - 1.0f;
++                    float bandBottom = hasReservedBand ? usableBottom : contentBottom;
+                     float startY = bandBottom;
+                     float footerTop = static_cast<float>(paperHeightPx - marginBottomPx * 0.5f) - 2.0f;
+-                    float available = std::max(lineH, footerTop - startY);
++                    float available = hasReservedBand
++                        ? std::max(lineH, contentBottom - bandBottom)
++                        : std::max(lineH, footerTop - startY);
+                     float shrink = 1.0f;
+                     for (int attempt = 0; attempt < 4; ++attempt) {
+                         float total = 0;
+@@ -1100,7 +1110,9 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+                     }
+                     float fy = totalHeight <= available
+                         ? startY
+-                        : std::max(contentTop, bandBottom - totalHeight);
++                        : (hasReservedBand
++                            ? std::max(startY, contentBottom - totalHeight)
++                            : std::max(contentTop, bandBottom - totalHeight));
+                     graphicsContext.drawLine(FloatPoint(contentLeft, fy - 4.0f), FloatPoint(contentRight, fy - 4.0f));
+                     for (auto& fn : footnotes) {
+                         PrintContext::MarginBox footnoteBox = fn.marker;
+@@ -1133,7 +1145,11 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+                     if (fn.layoutPageWidth <= 0 || fn.layoutPageHeight <= 0)
+                         continue;
+                     float sx = (contentRight - contentLeft) / fn.layoutPageWidth;
+-                    float sy = (static_cast<float>(paperHeightPx - marginBottomPx) - contentTop) / fn.layoutPageHeight;
++                    // The solver changes the usable page height, so use the
++                    // same layout-to-device scale on both axes.
++                    float sy = pageVertical
++                        ? (static_cast<float>(paperHeightPx - marginBottomPx) - contentTop) / fn.layoutPageHeight
++                        : sx;
+                     float mx = contentLeft + fn.callX * sx;
+                     float my = contentTop + fn.callY * sy;
+                     PrintContext::MarginBox marker = fn.call;

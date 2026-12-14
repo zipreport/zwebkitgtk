@@ -1,0 +1,194 @@
+diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
+index 5c863da7..460e9741 100644
+--- a/Source/WebCore/page/PrintContext.cpp
++++ b/Source/WebCore/page/PrintContext.cpp
+@@ -268,6 +268,14 @@ void PrintContext::computePageRectsWithPageSizeInternal(const FloatSize& pageSiz
+     // single-column, supported inline notes. Every other shape uses the
+     // painter's bottom-margin fallback.
+     if (footnoteReflowSupported()) {
++        // Bound the solver to the real content bottom, not the page-sized
++        // document rect. Keep the document bound when the measurement is not
++        // usable so the solver can never emit zero page slices.
++        int solverContentEnd = blockDirectionEnd;
++        int measuredContentEnd = measuredContentBlockEnd(*view);
++        if (measuredContentEnd > blockDirectionStart)
++            solverContentEnd = std::min(blockDirectionEnd, measuredContentEnd);
++
+         Vector<std::pair<int, float>> footnoteEntries; // document top, measured height
+         for (auto& entry : m_footnotes)
+             footnoteEntries.append({ static_cast<int>(entry.second.callY), entry.second.reservedHeight });
+@@ -307,7 +315,7 @@ void PrintContext::computePageRectsWithPageSizeInternal(const FloatSize& pageSiz
+                 Vector<Slice> nextSlices;
+                 int cursor = blockDirectionStart;
+                 size_t p = 0;
+-                while (cursor < blockDirectionEnd) {
++                while (cursor < solverContentEnd) {
+                     int height = pageLogicalHeight - (p < reserved.size() ? reserved[p] : 0);
+                     height = std::max(height, minimumPageHeight);
+                     nextSlices.append({ cursor, height });
+@@ -850,6 +858,51 @@ static bool isFootnoteStyle(const Style::ComputedStyle& style)
+     return false;
+ }
+ 
++int PrintContext::measuredContentBlockEnd(RenderView& view) const
++{
++    // documentRect() is page-sized in print, so it cannot bound the pagination
++    // solver: using it emits an empty slice after the last real page. Walk the
++    // render tree instead. Normal flow, floats and positioned boxes are all
++    // content (a float may legitimately sit on a later page) and their text is
++    // covered by the box/line-box rects; the hidden footnote renderers are not.
++    const int viewportBottom = view.documentRect().maxY();
++    int measured = std::numeric_limits<int>::min();
++    bool found = false;
++
++    std::function<void(RenderObject&)> walk = [&](RenderObject& object) {
++        if (is<RenderView>(object)) {
++            // The root itself spans the page; inspect its descendants only.
++        } else if (auto* renderElement = dynamicDowncast<RenderElement>(object)) {
++            if (isFootnoteStyle(renderElement->style()))
++                return;
++            auto rect = object.absoluteBoundingBoxRect();
++            // Print stretches the html/body containers towards the page height,
++            // so their own rect is not content. Their content is still measured
++            // through the descendant boxes/line boxes walked below.
++            bool pageContainer = false;
++            if (auto* element = renderElement->element())
++                pageContainer = element->hasTagName(HTMLNames::htmlTag) || element->hasTagName(HTMLNames::bodyTag);
++            if (!pageContainer) {
++                measured = std::max(measured, rect.maxY());
++                found = true;
++            }
++        } else {
++            auto rect = object.absoluteBoundingBoxRect();
++            if (!rect.isEmpty()) {
++                measured = std::max(measured, rect.maxY());
++                found = true;
++            }
++        }
++        for (auto* child = object.firstChildSlow(); child; child = child->nextSibling())
++            walk(*child);
++    };
++    walk(view);
++
++    if (!found)
++        return viewportBottom;
++    return measured;
++}
++
+ static void collectRunningTextRuns(Node& node, const Style::ComputedStyle& style, Vector<PrintContext::RunningTextRun>& runs)
+ {
+     if (auto* text = dynamicDowncast<Text>(node)) {
+@@ -1180,6 +1233,8 @@ void PrintContext::computeFootnotes() const
+                     ? static_cast<size_t>(remaining / footnote.lineSpacing) : 0;
+                 if (fits < footnote.lines.size())
+                     footnote.lines.shrink(fits);
++                if (footnote.lines.isEmpty())
++                    footnote.dropped = true;
+                 height = footnote.lines.size() * footnote.lineSpacing;
+             }
+             RELEASE_LOG(Printing, "WebPrint footnote %u shrunk to %.0f%% (%zu lines)", footnote.number, scale * 100.0f, footnote.lines.size());
+@@ -1194,6 +1249,9 @@ void PrintContext::computeFootnotes() const
+ 
+     // Debug dump for tests/inspection: `page reserved lineSpacing lines text`.
+     // Truncate once per print job, then append one record per page with notes.
++    // Operator-controlled debug sink, equivalent to WEBPRINT_TARGET_PAGES_FILE:
++    // test-only, read from the process environment, and must never be exposed
++    // to or influenced by untrusted document input.
+     if (const char* dumpPath = getenv("WEBPRINT_FOOTNOTE_DUMP")) {
+         if (FILE* file = fopen(dumpPath, "w")) {
+             for (size_t pageIndex = 0; pageIndex < pageRects().size(); ++pageIndex) {
+diff --git a/Source/WebCore/page/PrintContext.h b/Source/WebCore/page/PrintContext.h
+index 881990e2..969657dc 100644
+--- a/Source/WebCore/page/PrintContext.h
++++ b/Source/WebCore/page/PrintContext.h
+@@ -45,6 +45,7 @@ class LocalFrame;
+ class Node;
+ 
+ class RenderBox;
++class RenderView;
+ 
+ class PrintContext : public FrameDestructionObserver, public RefCounted<PrintContext> {
+     WTF_MAKE_TZONE_ALLOCATED_EXPORT(PrintContext, WEBCORE_EXPORT);
+@@ -165,6 +166,9 @@ public:
+         float layoutPageWidth { 0 };
+         float layoutPageHeight { 0 };
+         float height { 0 }; // laid-out note height in layout px
++        // Set when truncation leaves no line: the note is dropped from both the
++        // footnote area and its call marker.
++        bool dropped { false };
+         // One line model shared by the reservation solver and the painter.
+         Vector<String> lines;
+         float lineSpacing { 0 };   // layout px
+@@ -255,6 +259,7 @@ private:
+     void collectFootnoteData(float contentWidth);
+     void measureFootnoteLines(Footnote&, float contentWidthCssPx) const;
+     bool footnoteReflowSupported() const;
++    int measuredContentBlockEnd(RenderView&) const;
+     // Captured while computing page rects; reset in begin() before reuse.
+     float m_basePageHeight { 0 }; // layout px
+     bool m_oneTilePerPage { false };
+diff --git a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+index 4c84055a..1f345d8b 100644
+--- a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
++++ b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+@@ -1061,11 +1061,24 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+                     for (auto& fn : footnotes)
+                         totalHeight += fn.lines.size() * fn.lineSpacing * layoutToDevice;
+                     float startY = usableBottom;
++                    float footnoteScale = 1.0f;
+                     if (fallback) {
++                        // Fallback: the available band is contentBottom..footerTop
++                        // (the bottom margin). Shrink the stored line model to fit
++                        // instead of growing upwards past the content box: scale
++                        // the font and the line advance together so the note keeps
++                        // its line breaks. Below 0.5 it cannot fit legibly; clamp
++                        // at 0.5 and accept that the tail may enter the footer
++                        // margin.
+                         float footerTop = static_cast<float>(paperHeightPx - marginBottomPx * 0.5f) - 2.0f;
+                         float available = std::max(lineH, footerTop - contentBottom);
+-                        if (totalHeight > available)
+-                            startY = std::max(contentTop, contentBottom - totalHeight);
++                        if (totalHeight > available) {
++                            float needed = available / totalHeight;
++                            footnoteScale = std::max(0.5f, needed);
++                            if (needed < 0.5f)
++                                RELEASE_LOG(Printing, "WebPrint footnote fallback: needs %.0f%% of the margin band, clamped at 50%%", needed * 100.0f);
++                            startY = contentBottom;
++                        }
+                     }
+                     graphicsContext.drawLine(FloatPoint(contentLeft, startY - 4.0f),
+                         FloatPoint(contentRight, startY - 4.0f));
+@@ -1076,8 +1089,8 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+                     for (auto& fn : footnotes) {
+                         if (fn.lines.isEmpty())
+                             continue;
+-                        float cssSize = fn.paintFontSize > 0 ? fn.paintFontSize
+-                            : (fn.marker.fontSize > 0 ? fn.marker.fontSize : 12.0f);
++                        float cssSize = (fn.paintFontSize > 0 ? fn.paintFontSize
++                            : (fn.marker.fontSize > 0 ? fn.marker.fontSize : 12.0f)) * footnoteScale;
+                         FontCascade font = makeFont(cssSize * layoutToDevice * 96.0f / m_yDPI,
+                             fn.marker.fontFamily, fn.marker.fontWeight, fn.marker.fontStyle);
+                         float ascent = font.metricsOfPrimaryFont().ascent();
+@@ -1085,9 +1098,9 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+                         graphicsContext.setFillColor(fn.marker.color.isValid() ? fn.marker.color : Color::black);
+                         for (auto& line : fn.lines) {
+                             font.drawText(graphicsContext, TextRun(line), FloatPoint(contentLeft, y));
+-                            y += fn.lineSpacing * layoutToDevice;
++                            y += fn.lineSpacing * footnoteScale * layoutToDevice;
+                         }
+-                        startY += fn.lines.size() * fn.lineSpacing * layoutToDevice;
++                        startY += fn.lines.size() * fn.lineSpacing * footnoteScale * layoutToDevice;
+                     }
+                 } else {
+                     // Vertical writing: the footnote area is the block-end
+@@ -1109,6 +1122,10 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+ 
+                 // Superscript call marker at each footnote's reference point.
+                 for (auto& fn : footnotes) {
++                    // A note truncated to zero lines is dropped entirely: it
++                    // must not leave a call marker pointing at nothing.
++                    if (fn.dropped || fn.lines.isEmpty())
++                        continue;
+                     if (fn.layoutPageWidth <= 0 || fn.layoutPageHeight <= 0)
+                         continue;
+                     float sx = (contentRight - contentLeft) / fn.layoutPageWidth;
