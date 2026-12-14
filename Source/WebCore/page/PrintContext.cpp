@@ -47,6 +47,7 @@
 #include "PageRuleCollector.h"
 #include "PseudoElementIdentifier.h"
 #include "RenderElement.h"
+#include "RenderImage.h"
 #include "RenderObject.h"
 #include "StyleProperties.h"
 #include "StyleRule.h"
@@ -805,12 +806,27 @@ static void collectRunningTextRuns(Node& node, const Style::ComputedStyle& style
     }
     for (auto* child = node.firstChild(); child; child = child->nextSibling()) {
         const Style::ComputedStyle* childStyle = &style;
+        bool handledImage = false;
         if (auto* element = dynamicDowncast<Element>(*child)) {
             if (auto* renderStyle = element->renderStyle())
                 childStyle = renderStyle;
+            if (auto* renderImage = dynamicDowncast<RenderImage>(element->renderer())) {
+                if (auto* cachedImage = renderImage->cachedImage()) {
+                    if (auto* image = cachedImage->image()) {
+                        auto rect = renderImage->replacedContentRect();
+                        PrintContext::RunningTextRun run;
+                        run.image = image;
+                        run.imageWidth = rect.width();
+                        run.imageHeight = rect.height();
+                        runs.append(WTF::move(run));
+                        handledImage = true;
+                    }
+                }
+            }
         }
         auto before = runs.size();
-        collectRunningTextRuns(*child, *childStyle, runs);
+        if (!handledImage)
+            collectRunningTextRuns(*child, *childStyle, runs);
         if (runs.size() > before && child->isElementNode()) {
             PrintContext::RunningTextRun space;
             space.text = " "_s;

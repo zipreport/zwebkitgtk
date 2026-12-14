@@ -699,6 +699,8 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                     // keeping each segment's font and colour.
                     struct Segment {
                         String text;
+                        RefPtr<Image> image;
+                        float imageHeight { 0 };
                         unsigned fontIndex { 0 };
                         Color color;
                         float x { 0 };
@@ -729,6 +731,24 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                                 wordStart = i + 1;
                             }
                         }
+                        if (run.image) {
+                            float scale = static_cast<float>(m_xDPI) / 96.0f;
+                            float imageWidth = std::max(1.0f, run.imageWidth * scale);
+                            float imageHeight = std::max(1.0f, run.imageHeight * scale);
+                            float spaceWidth = lineHasContent ? static_cast<float>(runSizes[fi]) * 0.25f : 0;
+                            if (lineHasContent && maxLength > 0 && currentLine.width + spaceWidth + imageWidth > maxLength) {
+                                lines.append(WTF::move(currentLine));
+                                currentLine = Line { };
+                                lineHasContent = false;
+                                spaceWidth = 0;
+                            }
+                            float x = currentLine.width + spaceWidth;
+                            currentLine.segments.append(Segment { String { }, run.image, imageHeight, fi, Color { }, x, imageWidth });
+                            currentLine.width = x + imageWidth;
+                            currentLine.maxFontSize = std::max(currentLine.maxFontSize, std::max(imageHeight, runSizes[fi]));
+                            lineHasContent = true;
+                            continue;
+                        }
                         for (auto& word : words) {
                             float wordWidth = runFonts[fi].width(TextRun(word));
                             float spaceWidth = lineHasContent ? runFonts[fi].width(TextRun(String { " "_s })) : 0;
@@ -739,7 +759,7 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                                 spaceWidth = 0;
                             }
                             float x = currentLine.width + spaceWidth;
-                            currentLine.segments.append(Segment { word, fi, run.color, x, wordWidth });
+                            currentLine.segments.append(Segment { word, nullptr, 0, fi, run.color, x, wordWidth });
                             currentLine.width = x + wordWidth;
                             currentLine.maxFontSize = std::max(currentLine.maxFontSize, runSizes[fi]);
                             lineHasContent = true;
@@ -766,6 +786,11 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                         float originX = anchor == Anchor::Center ? -line.width / 2.0f
                             : (anchor == Anchor::Right ? -line.width : 0.0f);
                         for (auto& segment : line.segments) {
+                            if (segment.image) {
+                                graphicsContext.drawImage(*segment.image,
+                                    FloatRect(originX + segment.x, yCursor - segment.imageHeight, segment.width, segment.imageHeight));
+                                continue;
+                            }
                             graphicsContext.setFillColor(segment.color.isValid() ? segment.color : Color::black);
                             runFonts[segment.fontIndex].drawText(graphicsContext, TextRun(segment.text),
                                 FloatPoint(originX + segment.x, yCursor));

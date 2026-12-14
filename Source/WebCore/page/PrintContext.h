@@ -21,6 +21,7 @@
 #pragma once
 
 #include <WebCore/BoxExtents.h>
+#include <WebCore/Image.h>
 #include <WebCore/WritingMode.h>
 #include <WebCore/Color.h>
 #include <WebCore/FrameDestructionObserver.h>
@@ -83,6 +84,9 @@ public:
     // A styled text segment of a running element (`content: element()`).
     struct RunningTextRun {
         String text;
+        RefPtr<Image> image;   // inline image in a running element
+        float imageWidth { 0 };
+        float imageHeight { 0 };
         float fontSize { 0 };
         float fontWeight { 0 };
         String family;
