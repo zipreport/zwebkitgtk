@@ -362,6 +362,7 @@ void PrintContext::computePageRectsWithPageSizeInternal(const FloatSize& pageSiz
                 else
                     m_pageRects = basePageRects;
                 m_footnoteReflowFallback = true;
+                m_nonconverged = true;
                 RELEASE_LOG(Printing, "WebPrint footnotes: pagination did not converge; using %zu bounded slices", m_pageRects.size());
             } else {
                 m_pageRects.clear();
@@ -398,6 +399,8 @@ void PrintContext::begin(float width, float height)
     m_pageInlineFlipped = false;
     m_allFootnotesSupported = false;
     m_footnoteReflowFallback = true;
+    m_nonconverged = false;
+    m_pointsPerLayoutUnit = 0;
     if (!frame())
         return;
 
@@ -897,9 +900,43 @@ int PrintContext::measuredContentInkEnd(RenderView& view) const
         if (is<RenderView>(object)) {
             // The root itself spans the page; inspect its descendants only.
         } else if (auto* renderElement = dynamicDowncast<RenderElement>(object)) {
-            if (isFootnoteStyle(renderElement->style()))
+            if (isFootnoteStyle(renderElement->style())) {
+                // The note body is hidden/excluded from the document flow, but
+                // its call sits on a reference line. If the call is the only
+                // content on the final line, that line is still ink: include
+                // the reference line-height (not the note body, which is out of
+                // flow) so the call stays on its page.
+                auto rect = renderElement->absoluteBoundingBoxRect();
+                if (!rect.isEmpty())
+                    consider(static_cast<int>(ceilf(rect.y() + renderElement->style().computedLineHeight())));
+                else {
+                    // An out-of-flow note with no inline anchor (the call is
+                    // the only content on its line) has an empty box. Use the
+                    // containing block's last line so a call-only final line is
+                    // still ink and stays on its page.
+                    for (auto* ancestor = renderElement->parent(); ancestor; ancestor = ancestor->parent()) {
+                        auto* flow = dynamicDowncast<RenderBlockFlow>(ancestor);
+                        if (!flow)
+                            continue;
+                        if (auto* lineLayout = flow->inlineLayout()) {
+                            if (auto* content = lineLayout->inlineContent()) {
+                                const auto& lines = content->displayContent().lines;
+                                if (!lines.isEmpty()) {
+                                    auto origin = flow->localToAbsolute(FloatPoint(flow->contentBoxRect().x(), flow->contentBoxRect().y()));
+                                    consider(static_cast<int>(ceilf(origin.y() + lines.last().lineBoxBottom())));
+                                }
+                            }
+                        }
+                        break;
+                    }
+                }
                 return;
+            }
         }
+        // Hidden content (visibility:hidden) occupies a box but paints nothing;
+        // it must not extend the measured ink bound.
+        if (object.style().visibility() != Visibility::Visible)
+            return;
 
         // Exact print-layout text positions: the inline display boxes carry
         // line rects. Reuse the conversion used by the positioned-run walk in
@@ -1290,6 +1327,11 @@ void PrintContext::computeFootnotes() const
     // to or influenced by untrusted document input.
     if (const char* dumpPath = getenv("WEBPRINT_FOOTNOTE_DUMP")) {
         if (FILE* file = fopen(dumpPath, "w")) {
+            // Metadata records start with `meta <key> <value>`; read_dump()
+            // skips them when building the per-page records.
+            if (m_nonconverged)
+                fprintf(file, "meta nonconverged 1\n");
+            fprintf(file, "meta points_per_layout_unit %.4f\n", m_pointsPerLayoutUnit);
             for (size_t pageIndex = 0; pageIndex < pageRects().size(); ++pageIndex) {
                 unsigned page = pageIndex + 1;
                 size_t lineCount = 0;

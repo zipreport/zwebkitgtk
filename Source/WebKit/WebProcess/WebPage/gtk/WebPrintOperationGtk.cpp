@@ -586,6 +586,16 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
         double marginBottomPx = gtk_page_setup_get_bottom_margin(m_pageSetup.get(), GTK_UNIT_INCH) * m_yDPI;
         double paperWidthPx = gtk_page_setup_get_paper_width(m_pageSetup.get(), GTK_UNIT_INCH) * m_xDPI;
         double paperHeightPx = gtk_page_setup_get_paper_height(m_pageSetup.get(), GTK_UNIT_INCH) * m_yDPI;
+        // Supply the painter's exact points-per-layout-unit so the test dump can
+        // check pitch in the same units the note was drawn in. Do it before
+        // footnotesForPage(), which emits the dump on its first call.
+        if (m_printContext->pageCount() > 0) {
+            const auto& layoutPageRect = m_printContext->pageRect(pageNumber);
+            if (layoutPageRect.width() > 0 && m_yDPI > 0) {
+                float layoutToDevice = static_cast<float>((paperWidthPx - marginLeftPx - marginRightPx) / layoutPageRect.width());
+                m_printContext->setPointsPerLayoutUnit(layoutToDevice * static_cast<float>(72.0 / m_yDPI));
+            }
+        }
         // `counter(pages)` is the total number of pages in the document, not the
         // size of the selected print range.
         auto boxes = m_printContext->marginBoxesForPage(pageNumber, m_printContext->pageCount());
@@ -1074,13 +1084,45 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                         // the font and the line advance together so the note keeps
                         // its line breaks. There is no minimum scale: a very long
                         // unsupported-shape note may be tiny, but it stays on the
-                        // page and all its words remain. A tiny scale would be
-                        // unreadable; log it so the limitation is visible.
-                        float available = std::max(lineH, footerTop - contentBottom);
-                        if (totalHeight > available) {
+                        // page and its words remain for supported bottom margins
+                        // (>= 8.5 mm). Below that the first line is scaled into
+                        // the real band and the tail is truncated at footerTop.
+                        // A tiny scale would be unreadable; log it so the
+                        // limitation is visible.
+                        float marginBottomPt = static_cast<float>(marginBottomPx * 72.0 / m_yDPI);
+                        // Tolerate float rounding in the CSS mm -> device -> pt
+                        // round trip so an exact 8.5 mm margin counts as supported.
+                        bool supportedMargin = marginBottomPt + 0.01f >= 8.5f * 72.0f / 25.4f;
+                        float band = footerTop - contentBottom;
+                        if (!supportedMargin)
+                            RELEASE_LOG(Printing, "WebPrint footnote fallback: bottom margin %.1fpt is below the supported 8.5mm; the note tail will be truncated", marginBottomPt);
+                        // For a supported margin the note is scaled to the real
+                        // band. Flooring `available` at lineH here would leave a
+                        // single-line note unscaled, so the footerTop check below
+                        // would drop its only line at exactly 8.5 mm. The floor is
+                        // only needed below the supported margin, where the tail is
+                        // truncated; it must not drop the first line as well.
+                        float available = supportedMargin ? band : std::max(lineH, band);
+                        if (available > 0 && totalHeight > available) {
                             footnoteScale = std::min(1.0f, available / totalHeight);
                             RELEASE_LOG(Printing, "WebPrint footnote fallback: scaling note to %.2f (%.0f%% of the margin band)", footnoteScale, footnoteScale * 100.0f);
                             startY = contentBottom;
+                        }
+                        if (!supportedMargin && band > 0) {
+                            // The floor above bounds the truncation point, but a
+                            // short note scaled only to lineH can still fail the
+                            // footerTop check and disappear entirely. Scale the
+                            // first line down to the real band so the note keeps
+                            // at least one line; later lines still truncate.
+                            float firstLine = 0;
+                            for (auto& fn : footnotes) {
+                                if (!fn.lines.isEmpty()) {
+                                    firstLine = fn.lineSpacing * layoutToDevice;
+                                    break;
+                                }
+                            }
+                            if (firstLine > 0)
+                                footnoteScale = std::min(footnoteScale, band / firstLine);
                         }
                     }
                     graphicsContext.drawLine(FloatPoint(contentLeft, startY - 4.0f),
@@ -1092,6 +1134,7 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                     else
                         graphicsContext.clip(FloatRect(contentLeft, 0,
                             contentRight - contentLeft, footerTop + 1.0f));
+                    bool loggedTruncation = false;
                     for (auto& fn : footnotes) {
                         if (fn.lines.isEmpty())
                             continue;
@@ -1100,13 +1143,28 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                         FontCascade font = makeFont(cssSize * layoutToDevice * 96.0f / m_yDPI,
                             fn.marker.fontFamily, fn.marker.fontWeight, fn.marker.fontStyle);
                         float ascent = font.metricsOfPrimaryFont().ascent();
-                        float y = startY + ascent;
+                        float lineAdvance = fn.lineSpacing * footnoteScale * layoutToDevice;
                         graphicsContext.setFillColor(fn.marker.color.isValid() ? fn.marker.color : Color::black);
+                        float lineTop = startY;
+                        bool truncated = false;
                         for (auto& line : fn.lines) {
-                            font.drawText(graphicsContext, TextRun(line), FloatPoint(contentLeft, y));
-                            y += fn.lineSpacing * footnoteScale * layoutToDevice;
+                            // pdftotext ignores clip paths, so a graphics clip
+                            // cannot hide a tail below footerTop. Drop the
+                            // trailing lines from the painted model instead.
+                            if (fallback && lineTop + lineAdvance > footerTop + 0.01f) {
+                                truncated = true;
+                                break;
+                            }
+                            font.drawText(graphicsContext, TextRun(line), FloatPoint(contentLeft, lineTop + ascent));
+                            lineTop += lineAdvance;
                         }
-                        startY += fn.lines.size() * fn.lineSpacing * footnoteScale * layoutToDevice;
+                        startY = lineTop;
+                        if (truncated && !loggedTruncation) {
+                            // Keep going: a later note with a smaller line
+                            // advance may still fit above footerTop.
+                            RELEASE_LOG(Printing, "WebPrint footnote fallback: truncated note tail at the footer (bottom margin below 8.5 mm)");
+                            loggedTruncation = true;
+                        }
                     }
                 } else {
                     // Vertical writing: the footnote area is the block-end

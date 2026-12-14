@@ -182,6 +182,15 @@ public:
     // bottom-margin fallback. Captured while computing page rects.
     bool footnoteReflowFallback() const { return m_footnoteReflowFallback; }
 
+    // WebPrint: true only when the call -> page solver exhausted its passes
+    // without a stable slice set. Distinct from footnoteReflowFallback(), which
+    // is also set for unsupported document shapes.
+    bool footnoteNonConverged() const { return m_nonconverged; }
+
+    // WebPrint: PDF points per layout unit, supplied by the painter from the
+    // selected paper/margins. Test-only dump metadata; 0 until set.
+    void setPointsPerLayoutUnit(float value) { m_pointsPerLayoutUnit = value; }
+
     // WebPrint: element id -> 1-based page, the basis for target-counter
     // (cross-references). Computed from the laid-out page rects.
     WEBCORE_EXPORT const HashMap<String, unsigned>& targetPages() const;
@@ -268,6 +277,8 @@ private:
     bool m_pageInlineFlipped { false };
     bool m_allFootnotesSupported { false };
     bool m_footnoteReflowFallback { true };
+    bool m_nonconverged { false };
+    float m_pointsPerLayoutUnit { 0 };
 };
 
 } // namespace WebCore
