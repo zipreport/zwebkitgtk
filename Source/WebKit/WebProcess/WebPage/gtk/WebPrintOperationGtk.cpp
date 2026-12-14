@@ -684,17 +684,16 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                         targetWidth = box.maxWidth;
                     if (box.minWidth > 0 && targetWidth < box.minWidth)
                         targetWidth = box.minWidth;
-                    const PrintContext::RunningLayout* below = nullptr;
-                    const PrintContext::RunningLayout* above = nullptr;
+                    const PrintContext::RunningLayout* chosen = nullptr;
+                    float bestDistance = std::numeric_limits<float>::max();
                     for (auto& layout : box.layouts) {
-                        if (layout.width <= targetWidth + 0.5f
-                            && (!below || layout.width > below->width))
-                            below = &layout;
-                        if (layout.width >= targetWidth - 0.5f
-                            && (!above || layout.width < above->width))
-                            above = &layout;
+                        float distance = std::abs(layout.width - targetWidth);
+                        if (distance < bestDistance
+                            || (distance == bestDistance && layout.width <= targetWidth)) {
+                            chosen = &layout;
+                            bestDistance = distance;
+                        }
                     }
-                    const PrintContext::RunningLayout* chosen = below ? below : above;
                     if (!chosen)
                         chosen = &box.layouts.last();
                     if (chosen) {
@@ -718,7 +717,7 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                         usedW = box.minWidth * cssToDeviceX;
                     // Place the (sized) box using the box type's alignment, then
                     // let text-align position the text within it.
-                    if (usedW > 0 && usedW < (right - left)) {
+                    if (usedW > 0) {
                         if (fallback == Anchor::Right)
                             left = right - usedW;
                         else if (fallback == Anchor::Center) {
@@ -727,6 +726,8 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                             right = center + usedW / 2.0f;
                         } else
                             right = left + usedW;
+                        // The declared width is also the wrap length.
+                        maxLength = usedW;
                     }
                 }
                 float x = anchor == Anchor::Left ? left : (anchor == Anchor::Right ? right : (left + right) / 2.0f);

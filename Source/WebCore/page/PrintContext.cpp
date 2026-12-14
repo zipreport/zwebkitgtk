@@ -61,8 +61,10 @@
 #include "RenderObject.h"
 #include "RenderReplaced.h"
 #include "RenderText.h"
+#include "RuleSet.h"
 #include "StyleProperties.h"
 #include "StyleRule.h"
+#include "StyleScopeRuleSets.h"
 #include "TextRun.h"
 #include <cstdio>
 #include <cstdlib>
@@ -421,6 +423,8 @@ static bool runningElementNeedsSubtreeLayout(RenderBox& root)
     return hasNestedBlock(root);
 }
 
+static void addRunningWidthCandidates(Document&, float pageWidth, float pageHeight, Vector<float>& widths);
+
 void PrintContext::restoreRunningElementStyles()
 {
     for (auto& entry : m_runningElementStyles) {
@@ -481,6 +485,12 @@ void PrintContext::begin(float width, float height)
     restoreRunningElementStyles();
     if (m_runningElementWidth > 0) {
         if (auto* document = frame->document()) {
+            // Plan 012: include per-rule width/min/max candidates so a margin
+            // rule's width override gets its own capture.
+            addRunningWidthCandidates(*document, width * (96.0f / 72.0f),
+                height * (96.0f / 72.0f), m_runningElementWidths);
+        }
+        if (auto* document = frame->document()) {
             Vector<std::pair<RefPtr<Element>, String>> cloneSources;
             std::function<void(Element&)> constrain = [&](Element& element) {
                 if (auto* renderStyle = element.renderStyle()) {
@@ -533,7 +543,8 @@ void PrintContext::begin(float width, float height)
                     RefPtr<Element> clone = dynamicDowncast<Element>(cloneNode.get());
                     if (!clone)
                         continue;
-                    clone->removeAttribute(HTMLNames::idAttr);
+                    // Keep the id so id-scoped styles apply to the clone; the
+                    // duplicate is print-only and not queried by id.
                     String original = clone->getAttribute(HTMLNames::styleAttr);
                     StringBuilder style;
                     style.append(original);
@@ -968,6 +979,52 @@ static Vector<std::pair<CSSPropertyID, String>> expandFontShorthand(const String
 }
 
 } // namespace
+
+// Plan 012: include width/min/max overrides declared on margin rules that use
+// `content: element(name)` as per-box layout candidates.
+static void addRunningWidthCandidates(Document& document, float pageWidth, float pageHeight, Vector<float>& widths)
+{
+    float rootFontSize = 16.0f;
+    if (auto* documentElement = document.documentElement()) {
+        if (auto* style = documentElement->renderStyle())
+            rootFontSize = style->fontCascade().size();
+    }
+    auto add = [&](float value) {
+        if (value <= 0)
+            return;
+        for (float existing : widths) {
+            if (std::abs(existing - value) < 0.5f)
+                return;
+        }
+        widths.append(value);
+    };
+    auto scan = [&](Style::RuleSet* rules) {
+        if (!rules)
+            return;
+        for (auto& pageRule : rules->pageRules()) {
+            for (auto& child : pageRule->childRules()) {
+                auto* margin = dynamicDowncast<StyleRuleMargin>(child.ptr());
+                if (!margin)
+                    continue;
+                String content = margin->properties().getPropertyValue(CSSPropertyContent);
+                if (!content.contains("element("_s))
+                    continue;
+                auto addLength = [&](CSSPropertyID property, float base) {
+                    if (auto value = marginLengthValue(margin->properties().getPropertyValue(property),
+                            12.0f, rootFontSize, pageWidth, pageHeight, base))
+                        add(*value);
+                };
+                addLength(CSSPropertyWidth, pageWidth);
+                addLength(CSSPropertyMinWidth, pageWidth);
+                addLength(CSSPropertyMaxWidth, pageWidth);
+            }
+        }
+    };
+    const auto& ruleSets = document.styleScope().resolver().ruleSets();
+    scan(&ruleSets.authorStyle());
+    scan(ruleSets.userStyle());
+}
+
 
 const HashMap<String, unsigned>& PrintContext::targetPages() const
 {
