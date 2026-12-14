@@ -41,6 +41,8 @@
 #include "RenderObject.h"
 #include "StyleProperties.h"
 #include "StyleRule.h"
+#include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <limits>
 #include <wtf/ASCIICType.h>
@@ -221,6 +223,61 @@ void PrintContext::computePageRectsWithPageSizeInternal(const FloatSize& pageSiz
             if (!isHorizontal)
                 pageRect = pageRect.transposedRect();
             m_pageRects.append(pageRect);
+        }
+    }
+
+    // WebPrint: reserve space at the bottom of each page for footnotes by
+    // shrinking that page's content height (variable-height pagination). Gated
+    // to horizontal, non-tiled, footnote-bearing documents.
+    if (isHorizontal) {
+        if (!m_footnoteCallsComputed)
+            collectFootnoteCalls();
+        int docTop = blockDirectionStart;
+        int docBottom = blockDirectionEnd;
+        // Single-column only (skip when horizontal tiling produced >1 column).
+        if (!m_footnoteCallYs.isEmpty() && docBottom > docTop && m_pageRects.size() == pageCount) {
+            const int footnoteLineHeight = 16; // layout px per footnote line
+            Vector<int> ys;
+            Vector<int> hs;
+            for (unsigned p = 0; p < pageCount; ++p) {
+                ys.append(docTop + static_cast<int>(p) * pageLogicalHeight);
+                hs.append(pageLogicalHeight);
+            }
+            auto reserved = [&](const Vector<int>& pageYs, const Vector<int>& pageHs) {
+                Vector<int> r(pageYs.size());
+                for (int callY : m_footnoteCallYs) {
+                    for (size_t p = 0; p < pageYs.size(); ++p) {
+                        if (callY >= pageYs[p] && callY < pageYs[p] + pageHs[p]) {
+                            r[p] += footnoteLineHeight;
+                            break;
+                        }
+                    }
+                }
+                return r;
+            };
+            for (int iter = 0; iter < 3; ++iter) {
+                auto r = reserved(ys, hs);
+                Vector<int> nextYs;
+                Vector<int> nextHs;
+                int cursor = docTop;
+                size_t p = 0;
+                int minH = pageLogicalHeight / 4;
+                while (cursor < docBottom) {
+                    int h = pageLogicalHeight - (p < r.size() ? r[p] : 0);
+                    if (h < minH)
+                        h = minH;
+                    nextYs.append(cursor);
+                    nextHs.append(h);
+                    cursor += h;
+                    ++p;
+                }
+                ys = WTF::move(nextYs);
+                hs = WTF::move(nextHs);
+            }
+            m_pageRects.clear();
+            int pageLogicalLeft = inlineDirectionEnd > inlineDirectionStart ? inlineDirectionStart : inlineDirectionStart - pageLogicalWidth;
+            for (size_t p = 0; p < ys.size(); ++p)
+                m_pageRects.append(IntRect(pageLogicalLeft, ys[p], pageLogicalWidth, hs[p]));
         }
     }
 
@@ -475,6 +532,42 @@ void PrintContext::computeTargetPages() const
     walk(*renderView);
 }
 
+static bool isFootnoteStyle(const Style::ComputedStyle& style)
+{
+    auto& stringSet = style.stringSet();
+    if (stringSet.isNone())
+        return false;
+    for (auto& entry : stringSet.values()) {
+        if (entry.name == AtomString("wpfootnote"_s))
+            return true;
+    }
+    return false;
+}
+
+void PrintContext::collectFootnoteCalls() const
+{
+    m_footnoteCallsComputed = true;
+    RefPtr frame = this->frame();
+    if (!frame)
+        return;
+    RefPtr document = frame->document();
+    if (!document)
+        return;
+    auto* renderView = document->renderView();
+    if (!renderView)
+        return;
+
+    std::function<void(RenderObject&)> walk = [&](RenderObject& object) {
+        if (auto* renderElement = dynamicDowncast<RenderElement>(object)) {
+            if (isFootnoteStyle(renderElement->style()))
+                m_footnoteCallYs.append(renderElement->absoluteBoundingBoxRect().y());
+        }
+        for (auto* child = object.firstChildSlow(); child; child = child->nextSibling())
+            walk(*child);
+    };
+    walk(*renderView);
+}
+
 Vector<PrintContext::Footnote> PrintContext::footnotesForPage(int pageIndex) const
 {
     if (!m_footnotesComputed)
@@ -500,21 +593,10 @@ void PrintContext::computeFootnotes() const
     if (!renderView)
         return;
 
-    auto isFootnote = [](const Style::ComputedStyle& style) {
-        auto& stringSet = style.stringSet();
-        if (stringSet.isNone())
-            return false;
-        for (auto& entry : stringSet.values()) {
-            if (entry.name == AtomString("wpfootnote"_s))
-                return true;
-        }
-        return false;
-    };
-
     unsigned number = 0;
     std::function<void(RenderObject&)> walk = [&](RenderObject& object) {
         if (auto* renderElement = dynamicDowncast<RenderElement>(object)) {
-            if (isFootnote(renderElement->style())) {
+            if (isFootnoteStyle(renderElement->style())) {
                 ++number;
                 auto rect = renderElement->absoluteBoundingBoxRect();
                 int top = rect.y();
