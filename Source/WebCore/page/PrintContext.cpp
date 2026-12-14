@@ -42,6 +42,7 @@
 #include "CSSPropertyNames.h"
 #include "Logging.h"
 #include "Node.h"
+#include "Text.h"
 #include "NodeDocument.h"
 #include "PageRuleCollector.h"
 #include "PseudoElementIdentifier.h"
@@ -785,6 +786,26 @@ static bool isFootnoteStyle(const Style::ComputedStyle& style)
     return false;
 }
 
+static String elementTextForStringSet(Element& element)
+{
+    // textContent() joins block children without separators and innerText()
+    // is empty for hidden/out-of-flow running boxes; walk the DOM instead.
+    StringBuilder out;
+    std::function<void(const Node&)> visit = [&](const Node& node) {
+        if (auto* text = dynamicDowncast<Text>(node)) {
+            out.append(text->data());
+            return;
+        }
+        for (auto* child = node.firstChild(); child; child = child->nextSibling()) {
+            visit(*child);
+            if (child->isElementNode())
+                out.append(' ');
+        }
+    };
+    visit(element);
+    return out.toString().simplifyWhiteSpace(deprecatedIsSpaceOrNewline);
+}
+
 void PrintContext::collectFootnoteCalls() const
 {
     m_footnoteCallsComputed = true;
@@ -947,11 +968,24 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
                             String value = entry.literal;
                             if (entry.usesContent) {
                                 if (!contentResolved) {
+                                    // innerText preserves block boundaries; the
+                                    // margin painter is single-line, so collapse
+                                    // the whitespace.
                                     if (auto* element = renderElement->element())
-                                        content = element->textContent();
+                                        content = elementTextForStringSet(*element);
                                     contentResolved = true;
                                 }
                                 value = content;
+                            }
+                            if (!m_runningStringStyles.contains(entry.name)) {
+                                RunningStyle runningStyle;
+                                runningStyle.fontSize = style.fontCascade().size();
+                                runningStyle.fontWeight = static_cast<float>(style.fontDescription().weight());
+                                runningStyle.family = style.fontDescription().firstFamily().name;
+                                if (auto slope = style.fontDescription().fontStyleSlope(); slope && *slope)
+                                    runningStyle.fontStyle = "italic"_s;
+                                runningStyle.color = style.color();
+                                m_runningStringStyles.set(entry.name, WTF::move(runningStyle));
                             }
                             m_runningStringEntries.append({ entry.name, renderElement->absoluteBoundingBoxRect().y(), value });
                         }
@@ -1101,8 +1135,8 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
 
                 MarginBox box;
                 box.name = name;
-                box.text = marginContentText(*margin, pageIndex, totalPages, firstValues, startValues, lastValues,
-                    resolveMarginVariables(margin->properties().getPropertyValue(CSSPropertyContent), context));
+                auto rawContent = resolveMarginVariables(margin->properties().getPropertyValue(CSSPropertyContent), context);
+                box.text = marginContentText(*margin, pageIndex, totalPages, firstValues, startValues, lastValues, rawContent);
                 float fontSize = marginFontSize(propertyValue(CSSPropertyFontSize), rootFontSize, rootFontSize, pageWidth, pageHeight);
                 if (!fontSize)
                     fontSize = rootFontSize;
@@ -1125,6 +1159,29 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
                     box.fontWeight = 0;
                 else if (!fontWeightValue.isEmpty())
                     box.fontWeight = fontWeightValue.toFloat();
+
+                // `content: element(name)` adopts the running element's text
+                // style unless the margin rule overrides it.
+                if (rawContent.contains("element("_s)) {
+                    auto open = rawContent.find("element("_s);
+                    auto close = rawContent.find(')', open);
+                    if (open != notFound && close != notFound) {
+                        auto runningName = rawContent.substring(open + 8, close - open - 8).simplifyWhiteSpace(deprecatedIsSpaceOrNewline);
+                        if (auto it = m_runningStringStyles.find(AtomString { runningName }); it != m_runningStringStyles.end()) {
+                            auto& runningStyle = it->value;
+                            if (!isSpecified(CSSPropertyFontSize) && runningStyle.fontSize > 0)
+                                box.fontSize = runningStyle.fontSize;
+                            if (!isSpecified(CSSPropertyFontFamily) && !runningStyle.family.isEmpty())
+                                box.fontFamily = runningStyle.family;
+                            if (!isSpecified(CSSPropertyFontStyle) && !runningStyle.fontStyle.isEmpty())
+                                box.fontStyle = runningStyle.fontStyle;
+                            if (!isSpecified(CSSPropertyFontWeight) && runningStyle.fontWeight > 0)
+                                box.fontWeight = runningStyle.fontWeight;
+                            if (!isSpecified(CSSPropertyColor) && runningStyle.color.isValid())
+                                box.color = runningStyle.color;
+                        }
+                    }
+                }
                 if (auto it = boxIndexByName.find(name); it != boxIndexByName.end()) {
                     // Cascade per property: a higher-priority rule only
                     // overrides the properties it actually declares.

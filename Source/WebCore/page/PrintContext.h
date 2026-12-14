@@ -168,6 +168,14 @@ private:
     // instead of re-walking the render tree for every page.
     mutable bool m_runningStringsComputed { false };
     mutable Vector<std::tuple<AtomString, int, String>> m_runningStringEntries;
+    struct RunningStyle {
+        float fontSize { 0 };
+        float fontWeight { 0 };
+        String family;
+        String fontStyle;
+        Color color;
+    };
+    mutable HashMap<AtomString, RunningStyle> m_runningStringStyles;
     // WebPrint: per-page blankness (for `@page :blank`), computed once.
     mutable bool m_pageBlankComputed { false };
     mutable Vector<bool> m_pageBlank;
