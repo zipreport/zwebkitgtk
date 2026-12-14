@@ -1,9 +1,12 @@
 # ZWebKitGTK tooling
 
 This directory is the source-of-truth tooling for **ZWebKitGTK**, the patched
-WebKitGTK 6.0 fork with native CSS Paged Media (margin boxes, running content,
-target-counter page map, footnotes, vertical writing) consumed by the WebPrint
-engine in `zipreport/webprint` (`engine/webkit.lock` pins the artifact).
+WebKitGTK 6.0 **library fork** with native CSS Paged Media (margin boxes, running
+content, target-counter page map, footnotes, vertical writing). ZWebKitGTK is
+just the library fork; consumers use it through the separate Python bindings
+project [`zipreport/pyzwebkitgtk`](https://github.com/zipreport/pyzwebkitgtk)
+(the WebPrint engine in `zipreport/webprint` pins the artifact via
+`engine/webkit.lock`).
 
 The rest of this repository is the WebKitGTK source snapshot history: each
 `webkitgtk-<version>` tag is a pristine upstream tarball snapshot, and the
