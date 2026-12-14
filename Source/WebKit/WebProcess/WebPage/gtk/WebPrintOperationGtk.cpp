@@ -635,7 +635,7 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
             const float contentRight = paperWidthPx - marginRightPx;
             const float third = (contentRight - contentLeft) / 3.0f;
 
-            auto drawBox = [&](const PrintContext::MarginBox& box, float left, float right, float y, Anchor fallback, float radians, bool clipRegion) {
+            auto drawBox = [&](const PrintContext::MarginBox& box, float left, float right, float y, Anchor fallback, float radians, bool clipRegion, float maxLength) {
                 if (box.text.isEmpty())
                     return;
                 Anchor anchor = resolveAnchor(box, fallback);
@@ -681,9 +681,51 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                 description.setComputedSize(fontSize);
                 FontCascade font(WTF::move(description));
                 font.update(nullptr);
-                TextRun run(box.text);
-                float tw = font.width(run);
-                float originX = anchor == Anchor::Center ? -tw / 2.0f : (anchor == Anchor::Right ? -tw : 0.0f);
+
+                // Greedy line breaking within the band's inline extent. A
+                // rotated band advances its lines along the rotated y axis, so
+                // the same code wraps vertical margin boxes too.
+                struct Line {
+                    String text;
+                    float width { 0 };
+                };
+                Vector<Line> lines;
+                if (maxLength > 0 && !box.text.isEmpty()) {
+                    Vector<String> words;
+                    unsigned wordStart = 0;
+                    for (unsigned i = 0; i <= box.text.length(); ++i) {
+                        if (i == box.text.length() || isASCIIWhitespace(box.text[i])) {
+                            if (i > wordStart)
+                                words.append(box.text.substring(wordStart, i - wordStart));
+                            wordStart = i + 1;
+                        }
+                    }
+                    String current;
+                    float currentWidth = 0;
+                    float spaceWidth = font.width(TextRun(String { " "_s }));
+                    for (auto& word : words) {
+                        float wordWidth = font.width(TextRun(word));
+                        if (current.isEmpty()) {
+                            current = word;
+                            currentWidth = wordWidth;
+                        } else if (currentWidth + spaceWidth + wordWidth <= maxLength) {
+                            current = makeString(current, ' ', word);
+                            currentWidth += spaceWidth + wordWidth;
+                        } else {
+                            lines.append(Line { current, currentWidth });
+                            current = word;
+                            currentWidth = wordWidth;
+                        }
+                    }
+                    if (!current.isEmpty())
+                        lines.append(Line { current, currentWidth });
+                }
+                if (lines.isEmpty())
+                    lines.append(Line { box.text, font.width(TextRun(box.text)) });
+
+                float lineHeight = static_cast<float>(fontSize) * 1.2f;
+                float startBaseline = static_cast<float>(fontSize) * 0.35f
+                    - static_cast<float>(lines.size() - 1) * lineHeight / 2.0f;
                 GraphicsContextStateSaver saver(graphicsContext);
                 if (clipRegion)
                     graphicsContext.clip(FloatRect(left - 1.0f, -10000.0f, (right - left) + 2.0f, paperHeightPx + 20000.0f));
@@ -691,40 +733,46 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                 if (radians)
                     graphicsContext.rotate(radians);
                 graphicsContext.setFillColor(box.color.isValid() ? box.color : Color::black);
-                font.drawText(graphicsContext, run, FloatPoint(originX, static_cast<float>(fontSize) * 0.35f));
+                for (unsigned lineIndex = 0; lineIndex < lines.size(); ++lineIndex) {
+                    auto& line = lines[lineIndex];
+                    float originX = anchor == Anchor::Center ? -line.width / 2.0f
+                        : (anchor == Anchor::Right ? -line.width : 0.0f);
+                    font.drawText(graphicsContext, TextRun(line.text),
+                        FloatPoint(originX, startBaseline + static_cast<float>(lineIndex) * lineHeight));
+                }
             };
 
             for (auto& box : boxes) {
                 const auto& name = box.name;
                 if (name.endsWith("-left"_s)) {
                     bool bottom = name.startsWith("bottom"_s);
-                    drawBox(box, contentLeft, contentLeft + third, bottom ? bottomBandY(box) : topBandY(box), Anchor::Left, bandRadians, true);
+                    drawBox(box, contentLeft, contentLeft + third, bottom ? bottomBandY(box) : topBandY(box), Anchor::Left, bandRadians, true, third);
                 } else if (name.endsWith("-center"_s)) {
                     bool bottom = name.startsWith("bottom"_s);
-                    drawBox(box, contentLeft + third, contentLeft + 2.0f * third, bottom ? bottomBandY(box) : topBandY(box), Anchor::Center, bandRadians, true);
+                    drawBox(box, contentLeft + third, contentLeft + 2.0f * third, bottom ? bottomBandY(box) : topBandY(box), Anchor::Center, bandRadians, true, third);
                 } else if (name.endsWith("-right"_s)) {
                     bool bottom = name.startsWith("bottom"_s);
-                    drawBox(box, contentLeft + 2.0f * third, contentRight, bottom ? bottomBandY(box) : topBandY(box), Anchor::Right, bandRadians, true);
+                    drawBox(box, contentLeft + 2.0f * third, contentRight, bottom ? bottomBandY(box) : topBandY(box), Anchor::Right, bandRadians, true, third);
                 } else if (name == "top-left-corner"_s)
-                    drawBox(box, midLeft, midLeft, topBandY(box), Anchor::Center, bandRadians, false);
+                    drawBox(box, midLeft, midLeft, topBandY(box), Anchor::Center, bandRadians, false, marginLeftPx);
                 else if (name == "top-right-corner"_s)
-                    drawBox(box, topRightCornerX, topRightCornerX, topBandY(box), Anchor::Center, bandRadians, false);
+                    drawBox(box, topRightCornerX, topRightCornerX, topBandY(box), Anchor::Center, bandRadians, false, marginRightPx);
                 else if (name == "bottom-left-corner"_s)
-                    drawBox(box, midLeft, midLeft, bottomBandY(box), Anchor::Center, bandRadians, false);
+                    drawBox(box, midLeft, midLeft, bottomBandY(box), Anchor::Center, bandRadians, false, marginLeftPx);
                 else if (name == "bottom-right-corner"_s)
-                    drawBox(box, topRightCornerX, topRightCornerX, bottomBandY(box), Anchor::Center, bandRadians, false);
+                    drawBox(box, topRightCornerX, topRightCornerX, bottomBandY(box), Anchor::Center, bandRadians, false, marginRightPx);
                 else if (name == "left-top"_s)
-                    drawBox(box, midLeft, midLeft, contentTop + contentHeight / 6.0f, Anchor::Center, -1.5707963f, false);
+                    drawBox(box, midLeft, midLeft, contentTop + contentHeight / 6.0f, Anchor::Center, -1.5707963f, false, contentHeight);
                 else if (name == "left-middle"_s)
-                    drawBox(box, midLeft, midLeft, contentTop + contentHeight / 2.0f, Anchor::Center, -1.5707963f, false);
+                    drawBox(box, midLeft, midLeft, contentTop + contentHeight / 2.0f, Anchor::Center, -1.5707963f, false, contentHeight);
                 else if (name == "left-bottom"_s)
-                    drawBox(box, midLeft, midLeft, contentTop + contentHeight * 5.0f / 6.0f, Anchor::Center, -1.5707963f, false);
+                    drawBox(box, midLeft, midLeft, contentTop + contentHeight * 5.0f / 6.0f, Anchor::Center, -1.5707963f, false, contentHeight);
                 else if (name == "right-top"_s)
-                    drawBox(box, midRight, midRight, contentTop + contentHeight / 6.0f, Anchor::Center, 1.5707963f, false);
+                    drawBox(box, midRight, midRight, contentTop + contentHeight / 6.0f, Anchor::Center, 1.5707963f, false, contentHeight);
                 else if (name == "right-middle"_s)
-                    drawBox(box, midRight, midRight, contentTop + contentHeight / 2.0f, Anchor::Center, 1.5707963f, false);
+                    drawBox(box, midRight, midRight, contentTop + contentHeight / 2.0f, Anchor::Center, 1.5707963f, false, contentHeight);
                 else if (name == "right-bottom"_s)
-                    drawBox(box, midRight, midRight, contentTop + contentHeight * 5.0f / 6.0f, Anchor::Center, 1.5707963f, false);
+                    drawBox(box, midRight, midRight, contentTop + contentHeight * 5.0f / 6.0f, Anchor::Center, 1.5707963f, false, contentHeight);
             }
 
             // WebPrint: footnotes (`float: footnote`) at the bottom of the page.
@@ -738,7 +786,7 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                     for (auto& fn : footnotes) {
                         PrintContext::MarginBox footnoteBox = fn.marker;
                         footnoteBox.text = makeString(footnoteBox.text, fn.text);
-                        drawBox(footnoteBox, contentLeft, contentRight, fy, Anchor::Left, 0, true);
+                        drawBox(footnoteBox, contentLeft, contentRight, fy, Anchor::Left, 0, true, contentRight - contentLeft);
                         fy += lineH;
                     }
                 } else {
@@ -754,7 +802,7 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                         footnoteBox.text = makeString(footnoteBox.text, fn.text);
                         float lineX = verticalRl ? contentLeft - (index + 1) * lineH
                                                  : contentRight + (index + 1) * lineH;
-                        drawBox(footnoteBox, lineX, lineX, contentTop, Anchor::Left, 1.5707963f, false);
+                        drawBox(footnoteBox, lineX, lineX, contentTop, Anchor::Left, 1.5707963f, false, contentHeight);
                         ++index;
                     }
                 }
@@ -772,7 +820,7 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                         marker.text = String::number(fn.number);
                     if (!marker.fontSize)
                         marker.fontSize = 9;
-                    drawBox(marker, mx, mx, my - 3.0f, Anchor::Left, pageVertical ? 1.5707963f : 0, false);
+                    drawBox(marker, mx, mx, my - 3.0f, Anchor::Left, pageVertical ? 1.5707963f : 0, false, 0);
                 }
             }
         }
