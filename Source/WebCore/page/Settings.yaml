@@ -496,6 +496,12 @@ WebGLErrorsToConsoleEnabled:
     WebCore:
       default: true
 
+WebPrintPagedMedia:
+  type: bool
+  defaultValue:
+    WebCore:
+      default: true
+
 WebRTCEncryptionEnabled:
   type: bool
   defaultValue:
