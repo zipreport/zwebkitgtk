@@ -615,6 +615,12 @@ RefPtr<StyleRuleBase> CSSParser::consumeAtRule(CSSParserTokenRange& range, Allow
     if (isPageMarginAtRule(id)) {
         if (!isPageNestedContext())
             return nullptr;
+        // A margin at-rule is `@<name> { ... }` and takes no prelude. Without
+        // this check `@top-left corner { ... }` and `@top-left, @top-right
+        // { ... }` were accepted and painted as @top-left, silently ignoring
+        // the extra tokens.
+        if (!prelude.atEnd())
+            return nullptr;
         return consumePageMarginRule(id, block);
     }
 
