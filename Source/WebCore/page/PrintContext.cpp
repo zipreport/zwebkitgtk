@@ -1411,8 +1411,15 @@ void PrintContext::measureFootnoteLines(Footnote& footnote, float contentWidthCs
                 tokens.append(WTF::move(forcedBreak));
                 continue;
             }
-            if (run.image)
-                continue; // plan 013 P2c: inline images in notes are not painted yet
+            if (run.image) {
+                // Plan 013 P2c: an image is an atom in the wrap. It is sized
+                // against the line box at wrap time so the reservation (fixed
+                // lineSpacing) cannot disagree with the painted height.
+                RunningTextRun imageToken = run;
+                imageToken.lineBreak = false;
+                tokens.append(WTF::move(imageToken));
+                continue;
+            }
             String value = run.text;
             unsigned start = 0;
             for (unsigned i = 0; i <= value.length(); ++i) {
@@ -1442,6 +1449,31 @@ void PrintContext::measureFootnoteLines(Footnote& footnote, float contentWidthCs
     for (auto& token : tokens) {
         if (token.lineBreak) {
             flush();
+            continue;
+        }
+        if (token.image) {
+            float maxHeight = std::max(1.0f, footnote.lineSpacing);
+            if (token.imageHeight > maxHeight) {
+                float scale = maxHeight / token.imageHeight;
+                token.imageWidth *= scale;
+                token.imageHeight = maxHeight;
+            }
+            float imageWidth = token.imageWidth;
+            float spaceWidth = footnoteRunFont(token, cssSize).width(TextRun(String { " "_s }));
+            if (line.isEmpty()) {
+                token.width = imageWidth;
+                currentWidth = imageWidth;
+                line.append(token);
+            } else if (currentWidth + spaceWidth + imageWidth <= wrapWidth) {
+                token.width = spaceWidth + imageWidth;
+                currentWidth += spaceWidth + imageWidth;
+                line.append(token);
+            } else {
+                flush();
+                token.width = imageWidth;
+                currentWidth = imageWidth;
+                line.append(token);
+            }
             continue;
         }
         FontCascade wordFont = footnoteRunFont(token, cssSize);

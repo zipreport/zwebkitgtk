@@ -1251,10 +1251,13 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                             float x = contentLeft + fn.insetLeft * layoutToDevice;
                             for (auto& run : line) {
                                 if (run.image) {
-                                    // Inline images in notes are not painted yet
-                                    // (plan 013 P2c); advance past the reserved
-                                    // width so later runs keep their positions.
-                                    x += run.imageWidth * layoutToDevice * footnoteScale;
+                                    // Plan 013 P2c: the wrap sized the image to
+                                    // the line box; draw it on the baseline.
+                                    float imageW = run.imageWidth * layoutToDevice * footnoteScale;
+                                    float imageH = run.imageHeight * layoutToDevice * footnoteScale;
+                                    graphicsContext.drawImage(*run.image,
+                                        FloatRect(x, lineTop + ascent - imageH, imageW, imageH));
+                                    x += run.width * layoutToDevice * footnoteScale;
                                     continue;
                                 }
                                 float runSize = (run.fontSize > 0 ? run.fontSize : cssSize / footnoteScale)
