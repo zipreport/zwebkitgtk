@@ -1194,6 +1194,7 @@ static void collectRunningTextRuns(Node& node, const Style::ComputedStyle& style
             return;
         PrintContext::RunningTextRun run;
         run.text = value;
+        run.rtl = style.writingMode().isInlineFlipped();
         run.fontSize = style.fontCascade().size();
         run.fontWeight = static_cast<float>(style.fontDescription().weight());
         run.family = style.fontDescription().firstFamily().name;
@@ -1213,6 +1214,7 @@ static void collectRunningTextRuns(Node& node, const Style::ComputedStyle& style
             if (element->hasTagName(HTMLNames::brTag)) {
                 PrintContext::RunningTextRun lineBreak;
                 lineBreak.lineBreak = true;
+                lineBreak.rtl = childStyle->writingMode().isInlineFlipped();
                 lineBreak.fontSize = childStyle->fontCascade().size();
                 lineBreak.fontWeight = static_cast<float>(childStyle->fontDescription().weight());
                 lineBreak.family = childStyle->fontDescription().firstFamily().name;
@@ -1721,6 +1723,7 @@ void PrintContext::collectFootnoteData(float contentWidth)
                 // edge of the note box; in RTL that is the box's right edge.
                 footnote.callWidth = rect.width();
                 footnote.callRtl = writingMode.isHorizontal() && writingMode.isInlineFlipped();
+                footnote.rtl = writingMode.isHorizontal() && writingMode.isInlineFlipped();
                 footnote.policy = style.footnotePolicy();
 
                 // Plan 013 P2b: author left/right insets are supported (they

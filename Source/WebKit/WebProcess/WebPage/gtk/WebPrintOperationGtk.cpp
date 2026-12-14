@@ -1248,8 +1248,18 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                             // note keeps inline bold/italic/colour. Widths come
                             // from the same wrap, never re-measured here.
                             // P2b: author left inset offsets the line start.
-                            float x = contentLeft + fn.insetLeft * layoutToDevice;
+                            // Plan 013 RTL: a right-to-left note starts at the
+                            // note area's inline-end edge and places each run
+                            // leftwards, so the first logical word is rightmost.
+                            // Mixed-direction notes keep logical order (gap).
+                            bool noteRtl = fn.rtl;
+                            float x = noteRtl
+                                ? contentRight - fn.insetRight * layoutToDevice
+                                : contentLeft + fn.insetLeft * layoutToDevice;
                             for (auto& run : line) {
+                                float advance = run.width * layoutToDevice * footnoteScale;
+                                if (noteRtl)
+                                    x -= advance;
                                 if (run.image) {
                                     // Plan 013 P2c: the wrap sized the image to
                                     // the line box; draw it on the baseline.
@@ -1257,7 +1267,8 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                                     float imageH = run.imageHeight * layoutToDevice * footnoteScale;
                                     graphicsContext.drawImage(*run.image,
                                         FloatRect(x, lineTop + ascent - imageH, imageW, imageH));
-                                    x += run.width * layoutToDevice * footnoteScale;
+                                    if (!noteRtl)
+                                        x += advance;
                                     continue;
                                 }
                                 float runSize = (run.fontSize > 0 ? run.fontSize : cssSize / footnoteScale)
@@ -1266,8 +1277,12 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                                     run.family.isEmpty() ? fn.marker.fontFamily : run.family,
                                     run.fontWeight, run.fontStyle);
                                 graphicsContext.setFillColor(run.color.isValid() ? run.color : Color::black);
-                                runFont.drawText(graphicsContext, TextRun(run.text), FloatPoint(x, lineTop + ascent));
-                                x += run.width * layoutToDevice * footnoteScale;
+                                runFont.drawText(graphicsContext,
+                                    TextRun(run.text, 0, 0, ExpansionBehavior::defaultBehavior(),
+                                        run.rtl ? TextDirection::RTL : TextDirection::LTR),
+                                    FloatPoint(x, lineTop + ascent));
+                                if (!noteRtl)
+                                    x += advance;
                             }
                             lineTop += lineAdvance;
                         }

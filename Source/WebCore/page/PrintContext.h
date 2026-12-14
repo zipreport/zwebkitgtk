@@ -92,6 +92,7 @@ public:
         float imageHeight { 0 };
         bool positioned { false }; // x/y are relative to the element's border box
         bool lineBreak { false };
+        bool rtl { false }; // this run's text is right-to-left
         float x { 0 };
         float y { 0 };
         float width { 0 };
@@ -204,6 +205,9 @@ public:
         // the call's line with the note; `Block` is parsed but treated as Auto
         // until the flow rework lands (documented in plans/013).
         FootnotePolicy policy { FootnotePolicy::Auto };
+        // Plan 013: the note body's inline direction (pure-RTL notes are laid
+        // out right-to-left; mixed direction needs bidi levels).
+        bool rtl { false };
         // The note element, so a dropped note can hide its generated call.
         RefPtr<Element> element;
         // Set when truncation leaves no line: the note is dropped from both the
