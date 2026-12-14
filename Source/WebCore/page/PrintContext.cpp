@@ -28,6 +28,10 @@
 #include "DocumentView.h"
 #include "ElementTraversal.h"
 #include "ElementInlines.h"
+#include "FontCascade.h"
+#include "FontCascadeDescription.h"
+#include "FontCascadeInlines.h"
+#include "FontMetrics.h"
 #include "FrameDestructionObserverInlines.h"
 #include "GraphicsContext.h"
 #include "LocalFrame.h"
@@ -56,6 +60,7 @@
 #include "RenderObject.h"
 #include "StyleProperties.h"
 #include "StyleRule.h"
+#include "TextRun.h"
 #include <cstdio>
 #include <cstdlib>
 #include <algorithm>
@@ -245,40 +250,46 @@ void PrintContext::computePageRectsWithPageSizeInternal(const FloatSize& pageSiz
         }
     }
 
+    // WebPrint: capture the supported-shape predicate and the base page height
+    // before the solver mutates m_pageRects. m_oneTilePerPage is the tile count
+    // from the slicing loop above; after the solver m_pageRects.size() is the
+    // slice count, which is a different number.
+    m_oneTilePerPage = m_pageRects.size() == pageCount;
+    m_pageHorizontal = isHorizontal;
+    m_pageBlockFlipped = view->writingMode().isBlockFlipped();
+    m_pageInlineFlipped = view->writingMode().isInlineFlipped();
+    m_basePageHeight = pageLogicalHeight;
+    m_allFootnotesSupported = true;
+    collectFootnoteData(static_cast<float>(pageLogicalWidth));
+    m_footnoteReflowFallback = !footnoteReflowSupported();
+
     // WebPrint: reserve space for footnotes and recompute page breaks until the
-    // call -> page mapping is stable. Horizontal, single-column only for now;
-    // other writing modes keep the uniform/margin path.
-    // Tiling is enabled by the GTK print path even for one column; only solve
-    // when it produced exactly one page rect per page.
-    if (isHorizontal && m_pageRects.size() == pageCount && blockDirectionEnd > blockDirectionStart) {
-        Vector<std::pair<int, float>> footnoteEntries; // document top, layout height
-        if (auto* renderView = view.get()) {
-            std::function<void(RenderObject&)> walk = [&](RenderObject& object) {
-                if (auto* renderElement = dynamicDowncast<RenderElement>(object)) {
-                    if (isFootnoteStyle(renderElement->style())) {
-                        auto rect = renderElement->absoluteBoundingBoxRect();
-                        footnoteEntries.append({ rect.y(), static_cast<float>(rect.height()) });
-                    }
-                }
-                for (auto* child = object.firstChildSlow(); child; child = child->nextSibling())
-                    walk(*child);
-            };
-            walk(*renderView);
-        }
+    // call -> page mapping is stable. Approximation only: horizontal,
+    // single-column, supported inline notes. Every other shape uses the
+    // painter's bottom-margin fallback.
+    if (footnoteReflowSupported()) {
+        Vector<std::pair<int, float>> footnoteEntries; // document top, measured height
+        for (auto& entry : m_footnotes)
+            footnoteEntries.append({ static_cast<int>(entry.second.callY), entry.second.reservedHeight });
 
         if (!footnoteEntries.isEmpty()) {
             struct Slice {
                 int top { 0 };
                 int height { 0 };
             };
+            const Vector<IntRect> basePageRects = m_pageRects;
             Vector<Slice> slices;
             for (unsigned i = 0; i < pageCount; ++i)
                 slices.append({ blockDirectionStart + static_cast<int>(i) * pageLogicalHeight, pageLogicalHeight });
 
             const int minimumPageHeight = std::max(1, pageLogicalHeight / 4);
             const int separatorHeight = 6;
+            bool converged = false;
             for (int pass = 0; pass < 4; ++pass) {
-                Vector<int> reserved(slices.size());
+                // Vector(size) deliberately leaves POD elements uninitialised;
+                // these accumulators must start at zero or pagination becomes
+                // nondeterministic.
+                auto reserved = Vector<int>(FillWith { }, slices.size(), 0);
                 for (auto& [top, height] : footnoteEntries) {
                     for (size_t p = 0; p < slices.size(); ++p) {
                         if (top >= slices[p].top && top < slices[p].top + slices[p].height) {
@@ -314,15 +325,25 @@ void PrintContext::computePageRectsWithPageSizeInternal(const FloatSize& pageSiz
                     }
                 }
                 slices = WTF::move(nextSlices);
-                if (stable)
+                if (stable) {
+                    converged = true;
                     break;
+                }
             }
 
-            m_pageRects.clear();
-            int pageLogicalLeft = inlineDirectionEnd > inlineDirectionStart
-                ? inlineDirectionStart : inlineDirectionStart - pageLogicalWidth;
-            for (auto& slice : slices)
-                m_pageRects.append(IntRect(pageLogicalLeft, slice.top, pageLogicalWidth, slice.height));
+            if (!converged) {
+                // Restore the base slices (not the last unstable pass) so the
+                // page count cannot drift; the painter uses the margin fallback.
+                m_pageRects = basePageRects;
+                m_footnoteReflowFallback = true;
+                RELEASE_LOG(Printing, "WebPrint footnotes: pagination did not converge");
+            } else {
+                m_pageRects.clear();
+                int pageLogicalLeft = inlineDirectionEnd > inlineDirectionStart
+                    ? inlineDirectionStart : inlineDirectionStart - pageLogicalWidth;
+                for (auto& slice : slices)
+                    m_pageRects.append(IntRect(pageLogicalLeft, slice.top, pageLogicalWidth, slice.height));
+            }
         }
     }
 
@@ -341,8 +362,16 @@ void PrintContext::begin(float width, float height)
     m_targetPages.clear();
     m_footnotesComputed = false;
     m_footnotes.clear();
-    m_footnoteCallsComputed = false;
-    m_footnoteCallYs.clear();
+    // Conservative defaults: until computePageRects captures them again, treat
+    // the document as unsupported so a reused PrintContext cannot inherit the
+    // previous document's predicate.
+    m_basePageHeight = 0;
+    m_oneTilePerPage = false;
+    m_pageHorizontal = false;
+    m_pageBlockFlipped = false;
+    m_pageInlineFlipped = false;
+    m_allFootnotesSupported = false;
+    m_footnoteReflowFallback = true;
     if (!frame())
         return;
 
@@ -904,30 +933,6 @@ static String elementTextForStringSet(Element& element)
     return out.toString().simplifyWhiteSpace(deprecatedIsSpaceOrNewline);
 }
 
-void PrintContext::collectFootnoteCalls() const
-{
-    m_footnoteCallsComputed = true;
-    RefPtr frame = this->frame();
-    if (!frame)
-        return;
-    RefPtr document = frame->document();
-    if (!document)
-        return;
-    auto* renderView = document->renderView();
-    if (!renderView)
-        return;
-
-    std::function<void(RenderObject&)> walk = [&](RenderObject& object) {
-        if (auto* renderElement = dynamicDowncast<RenderElement>(object)) {
-            if (isFootnoteStyle(renderElement->style()))
-                m_footnoteCallYs.append(renderElement->absoluteBoundingBoxRect().y());
-        }
-        for (auto* child = object.firstChildSlow(); child; child = child->nextSibling())
-            walk(*child);
-    };
-    walk(*renderView);
-}
-
 Vector<PrintContext::Footnote> PrintContext::footnotesForPage(int pageIndex) const
 {
     if (!m_footnotesComputed)
@@ -976,9 +981,77 @@ static void applyFootnotePseudo(Element& element, PseudoElementType type, PrintC
         box.fontStyle = "italic"_s;
 }
 
-void PrintContext::computeFootnotes() const
+void PrintContext::measureFootnoteLines(Footnote& footnote, float contentWidthCssPx) const
 {
-    m_footnotesComputed = true;
+    // Marker font in CSS/layout px. The same values drive the painter, so
+    // reservation and paint cannot disagree about wrapping or line count.
+    float cssSize = footnote.marker.fontSize > 0 ? footnote.marker.fontSize : 12.0f;
+    String family = footnote.marker.fontFamily;
+    if (auto comma = family.find(','); comma != notFound)
+        family = family.left(comma);
+    family = family.trim(isASCIIWhitespace<UChar>);
+    if (family.length() >= 2 && (family[0] == '"' || family[0] == '\'') && family[family.length() - 1] == family[0])
+        family = family.substring(1, family.length() - 2);
+
+    FontCascadeDescription description;
+    description.setOneFamily(family.isEmpty() ? AtomString("Helvetica"_s) : AtomString(family));
+    if (footnote.marker.fontWeight > 0)
+        description.setWeight(FontSelectionValue(footnote.marker.fontWeight));
+    if (footnote.marker.fontStyle.startsWithIgnoringASCIICase("italic"_s)
+        || footnote.marker.fontStyle.startsWithIgnoringASCIICase("oblique"_s))
+        description.setIsItalic(true);
+    description.setSpecifiedSize(cssSize);
+    description.setComputedSize(cssSize);
+    FontCascade font(WTF::move(description));
+    font.update(nullptr);
+
+    footnote.paintFontSize = cssSize;
+    footnote.lineSpacing = font.metricsOfPrimaryFont().lineSpacing();
+    footnote.lines.clear();
+
+    String content = makeString(footnote.marker.text, footnote.text);
+    Vector<String> words;
+    unsigned start = 0;
+    for (unsigned i = 0; i <= content.length(); ++i) {
+        if (i == content.length() || isASCIIWhitespace(content[i])) {
+            if (i > start)
+                words.append(content.substring(start, i - start));
+            start = i + 1;
+        }
+    }
+
+    const float wrapWidth = std::max(1.0f, contentWidthCssPx);
+    float spaceWidth = font.width(TextRun(String { " "_s }));
+    String current;
+    float currentWidth = 0;
+    for (auto& word : words) {
+        float wordWidth = font.width(TextRun(word));
+        if (current.isEmpty()) {
+            current = word;
+            currentWidth = wordWidth;
+        } else if (currentWidth + spaceWidth + wordWidth <= wrapWidth) {
+            current = makeString(current, ' ', word);
+            currentWidth += spaceWidth + wordWidth;
+        } else {
+            footnote.lines.append(current);
+            current = word;
+            currentWidth = wordWidth;
+        }
+    }
+    if (!current.isEmpty())
+        footnote.lines.append(current);
+
+    footnote.reservedHeight = footnote.lines.size() * footnote.lineSpacing;
+}
+
+void PrintContext::collectFootnoteData(float contentWidth)
+{
+    // Called once per page-rect computation, before the solver. Populates the
+    // candidate notes and their measured heights; computeFootnotes() later only
+    // assigns pages and truncates.
+    m_footnotes.clear();
+    m_footnotesComputed = false;
+    m_allFootnotesSupported = true;
     RefPtr frame = this->frame();
     if (!frame)
         return;
@@ -995,38 +1068,162 @@ void PrintContext::computeFootnotes() const
             if (isFootnoteStyle(renderElement->style())) {
                 ++number;
                 auto rect = renderElement->absoluteBoundingBoxRect();
-                int top = rect.y();
-                unsigned page = 1;
-                for (size_t p = 0; p < pageRects().size(); ++p) {
-                    if (pageRects()[p].y() <= top)
-                        page = p + 1;
-                    else
-                        break;
-                }
-                String text;
-                if (auto* element = renderElement->element())
-                    text = element->textContent();
-                const auto& pageRect = pageRects()[page - 1];
                 Footnote footnote;
-                footnote.text = text;
                 footnote.number = number;
+                // Document coordinates until computeFootnotes() assigns a page.
+                footnote.callX = rect.x();
+                footnote.callY = rect.y();
+                footnote.height = rect.height();
                 if (auto* element = renderElement->element()) {
+                    footnote.text = element->textContent();
                     applyFootnotePseudo(*element, PseudoElementType::FootnoteCall, footnote.call, number, String::number(number));
                     applyFootnotePseudo(*element, PseudoElementType::FootnoteMarker, footnote.marker, number,
                         makeString(String::number(number), ". "_s));
                 }
-                footnote.callX = rect.x() - pageRect.x();
-                footnote.callY = rect.y() - pageRect.y();
-                footnote.layoutPageWidth = pageRect.width();
-                footnote.layoutPageHeight = pageRect.height();
-                footnote.height = rect.height();
-                m_footnotes.append({ page, WTF::move(footnote) });
+                measureFootnoteLines(footnote, contentWidth);
+
+                auto& style = renderElement->style();
+                auto writingMode = style.writingMode();
+                auto hasBorder = [](BorderStyle borderStyle, const auto& width) {
+                    return borderStyle != BorderStyle::None && borderStyle != BorderStyle::Hidden
+                        && !width.isZero();
+                };
+                if (!style.originalDisplay().isInlineType()
+                    || style.position() != PositionType::Absolute
+                    || style.visibility() != Visibility::Hidden
+                    || !style.left().isAuto()
+                    || !style.right().isAuto()
+                    || !style.marginTop().isKnownZero()
+                    || !style.marginRight().isKnownZero()
+                    || !style.marginBottom().isKnownZero()
+                    || !style.marginLeft().isKnownZero()
+                    || hasBorder(style.borderTopStyle(), style.borderTopWidth())
+                    || hasBorder(style.borderRightStyle(), style.borderRightWidth())
+                    || hasBorder(style.borderBottomStyle(), style.borderBottomWidth())
+                    || hasBorder(style.borderLeftStyle(), style.borderLeftWidth())
+                    || !writingMode.isHorizontal()
+                    || writingMode.isInlineFlipped())
+                    m_allFootnotesSupported = false;
+
+                // Page 0 is a placeholder; computeFootnotes() assigns the page.
+                m_footnotes.append({ 0, WTF::move(footnote) });
             }
         }
         for (auto* child = object.firstChildSlow(); child; child = child->nextSibling())
             walk(*child);
     };
     walk(*renderView);
+}
+
+bool PrintContext::footnoteReflowSupported() const
+{
+    // Multi-column is not checked: print forces one column. Tiled documents are
+    // rejected by m_oneTilePerPage (captured after slicing, before the solver).
+    return m_pageHorizontal && !m_pageBlockFlipped && !m_pageInlineFlipped
+        && m_oneTilePerPage && m_allFootnotesSupported;
+}
+
+void PrintContext::computeFootnotes() const
+{
+    m_footnotesComputed = true;
+    if (pageRects().isEmpty())
+        return;
+
+    // Assign pages from the final page rects and make call coordinates
+    // page-local. Measurement is already done: do not measure again here.
+    for (auto& entry : m_footnotes) {
+        auto& footnote = entry.second;
+        int top = static_cast<int>(footnote.callY);
+        unsigned page = 1;
+        for (size_t p = 0; p < pageRects().size(); ++p) {
+            if (pageRects()[p].y() <= top)
+                page = p + 1;
+            else
+                break;
+        }
+        entry.first = page;
+        const auto& pageRect = pageRects()[page - 1];
+        footnote.callX -= pageRect.x();
+        footnote.callY -= pageRect.y();
+        footnote.layoutPageWidth = pageRect.width();
+        footnote.layoutPageHeight = pageRect.height();
+    }
+
+    // The reserved band is the uniform layout page height minus this page's
+    // reduced slice. Only the supported path truncates; the margin fallback
+    // keeps the measured lines untouched.
+    HashMap<unsigned, float> remainingByPage;
+    for (auto& entry : m_footnotes) {
+        auto& footnote = entry.second;
+        unsigned page = entry.first;
+        const auto& pageRect = pageRects()[page - 1];
+        float reserved = m_basePageHeight > 0
+            ? std::max(0.0f, m_basePageHeight - pageRect.height()) : 0.0f;
+        float baseSize = footnote.marker.fontSize > 0 ? footnote.marker.fontSize : 12.0f;
+
+        if (m_footnoteReflowFallback || reserved <= 0) {
+            footnote.paintFontSize = baseSize;
+            footnote.reservedHeight = footnote.lines.size() * footnote.lineSpacing;
+            continue;
+        }
+
+        auto it = remainingByPage.find(page);
+        float remaining = it == remainingByPage.end() ? reserved : it->value;
+        float height = footnote.lines.size() * footnote.lineSpacing;
+        float scale = 1.0f;
+        if (height > remaining) {
+            scale = remaining > 0 ? std::max(0.5f, remaining / height) : 0.5f;
+            footnote.lineSpacing *= scale;
+            height = footnote.lines.size() * footnote.lineSpacing;
+            if (height > remaining) {
+                size_t fits = footnote.lineSpacing > 0
+                    ? static_cast<size_t>(remaining / footnote.lineSpacing) : 0;
+                if (fits < footnote.lines.size())
+                    footnote.lines.shrink(fits);
+                height = footnote.lines.size() * footnote.lineSpacing;
+            }
+            RELEASE_LOG(Printing, "WebPrint footnote %u shrunk to %.0f%% (%zu lines)", footnote.number, scale * 100.0f, footnote.lines.size());
+        }
+        if (footnote.lines.isEmpty())
+            RELEASE_LOG(Printing, "WebPrint footnote %u skipped: no line fits the reserved band", footnote.number);
+
+        footnote.paintFontSize = baseSize * scale;
+        footnote.reservedHeight = height;
+        remainingByPage.set(page, remaining - height);
+    }
+
+    // Debug dump for tests/inspection: `page reserved lineSpacing lines text`.
+    // Truncate once per print job, then append one record per page with notes.
+    if (const char* dumpPath = getenv("WEBPRINT_FOOTNOTE_DUMP")) {
+        if (FILE* file = fopen(dumpPath, "w")) {
+            for (size_t pageIndex = 0; pageIndex < pageRects().size(); ++pageIndex) {
+                unsigned page = pageIndex + 1;
+                size_t lineCount = 0;
+                float lineSpacing = 0;
+                StringBuilder text;
+                for (auto& entry : m_footnotes) {
+                    if (entry.first != page)
+                        continue;
+                    auto& footnote = entry.second;
+                    lineCount += footnote.lines.size();
+                    if (!lineSpacing)
+                        lineSpacing = footnote.lineSpacing;
+                    for (auto& line : footnote.lines) {
+                        if (!text.isEmpty())
+                            text.append(' ');
+                        text.append(line);
+                    }
+                }
+                if (!lineCount)
+                    continue;
+                float reserved = m_basePageHeight > 0
+                    ? std::max(0.0f, m_basePageHeight - pageRects()[pageIndex].height()) : 0.0f;
+                fprintf(file, "%u %.2f %.2f %zu %s\n", page, reserved, lineSpacing,
+                    lineCount, text.toString().utf8().data());
+            }
+            fclose(file);
+        }
+    }
 }
 
 WritingMode PrintContext::pageWritingMode() const

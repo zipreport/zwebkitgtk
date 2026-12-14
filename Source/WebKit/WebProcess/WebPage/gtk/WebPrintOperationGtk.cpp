@@ -35,6 +35,7 @@
 #include <WebCore/Document.h>
 #include <WebCore/DocumentLoader.h>
 #include <WebCore/FontCascade.h>
+#include <WebCore/FontCascadeInlines.h>
 #include <WebCore/FontSelector.h>
 #include <cstdio>
 #include <cstdlib>
@@ -1043,84 +1044,50 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                 graphicsContext.setStrokeColor(Color::black);
                 graphicsContext.setStrokeThickness(0.5f);
                 if (!pageVertical) {
-                    // Count wrapped lines so long footnotes grow upwards instead
-                    // of overlapping; shrink the font if the margin is exhausted.
-                    float maxFootnoteWidth = contentRight - contentLeft;
-                    auto countLines = [&](const PrintContext::MarginBox& box) -> unsigned {
-                        if (maxFootnoteWidth <= 0 || box.text.isEmpty())
-                            return 1;
-                        FontCascade font = makeFont(box.fontSize, box.fontFamily, box.fontWeight, box.fontStyle);
-                        Vector<String> words;
-                        unsigned start = 0;
-                        for (unsigned i = 0; i <= box.text.length(); ++i) {
-                            if (i == box.text.length() || isASCIIWhitespace(box.text[i])) {
-                                if (i > start)
-                                    words.append(box.text.substring(start, i - start));
-                                start = i + 1;
-                            }
-                        }
-                        float space = font.width(TextRun(String { " "_s }));
-                        float lineWidth = 0;
-                        unsigned lines = 1;
-                        for (auto& word : words) {
-                            float w = font.width(TextRun(word));
-                            if (lineWidth > 0 && lineWidth + space + w > maxFootnoteWidth) {
-                                ++lines;
-                                lineWidth = w;
-                            } else
-                                lineWidth += (lineWidth > 0 ? space : 0) + w;
-                        }
-                        return lines;
-                    };
-                    // The pagination solver shortens the page rect and leaves
-                    // the footnote area in the freed content band. Without a
-                    // reserved band (e.g. vertical writing), fall back to the
-                    // bottom margin.
+                    // Paint the same stored lines the solver measured. The
+                    // painter must not re-wrap or re-truncate: changing the
+                    // line model here would desynchronise reservation and ink.
                     const auto& layoutPageRect = m_printContext->pageRect(pageNumber);
                     float layoutToDevice = layoutPageRect.width() > 0
                         ? (contentRight - contentLeft) / layoutPageRect.width() : 1.0f;
                     float contentBottom = static_cast<float>(paperHeightPx - marginBottomPx);
-                    float usableBottom = contentTop + layoutPageRect.height() * layoutToDevice;
-                    bool hasReservedBand = usableBottom < contentBottom - 1.0f;
-                    float bandBottom = hasReservedBand ? usableBottom : contentBottom;
-                    float startY = bandBottom;
-                    float footerTop = static_cast<float>(paperHeightPx - marginBottomPx * 0.5f) - 2.0f;
-                    float available = hasReservedBand
-                        ? std::max(lineH, contentBottom - bandBottom)
-                        : std::max(lineH, footerTop - startY);
-                    float shrink = 1.0f;
-                    for (int attempt = 0; attempt < 4; ++attempt) {
-                        float total = 0;
-                        for (auto& fn : footnotes) {
-                            PrintContext::MarginBox footnoteBox = fn.marker;
-                            footnoteBox.text = makeString(footnoteBox.text, fn.text);
-                            footnoteBox.fontSize = (footnoteBox.fontSize > 0 ? footnoteBox.fontSize : 12.0f) * shrink;
-                            total += countLines(footnoteBox) * lineH;
-                        }
-                        if (total <= available)
-                            break;
-                        shrink = std::max(0.5f, shrink * available / total);
-                    }
+                    bool fallback = m_printContext->footnoteReflowFallback();
+                    // Supported path: start in the reserved band left by the
+                    // shortened page rect. Fallback: use the bottom margin.
+                    float usableBottom = fallback
+                        ? contentBottom
+                        : contentTop + layoutPageRect.height() * layoutToDevice;
                     float totalHeight = 0;
-                    for (auto& fn : footnotes) {
-                        PrintContext::MarginBox footnoteBox = fn.marker;
-                        footnoteBox.text = makeString(footnoteBox.text, fn.text);
-                        footnoteBox.fontSize = (footnoteBox.fontSize > 0 ? footnoteBox.fontSize : 12.0f) * shrink;
-                        totalHeight += countLines(footnoteBox) * lineH;
+                    for (auto& fn : footnotes)
+                        totalHeight += fn.lines.size() * fn.lineSpacing * layoutToDevice;
+                    float startY = usableBottom;
+                    if (fallback) {
+                        float footerTop = static_cast<float>(paperHeightPx - marginBottomPx * 0.5f) - 2.0f;
+                        float available = std::max(lineH, footerTop - contentBottom);
+                        if (totalHeight > available)
+                            startY = std::max(contentTop, contentBottom - totalHeight);
                     }
-                    float fy = totalHeight <= available
-                        ? startY
-                        : (hasReservedBand
-                            ? std::max(startY, contentBottom - totalHeight)
-                            : std::max(contentTop, bandBottom - totalHeight));
-                    graphicsContext.drawLine(FloatPoint(contentLeft, fy - 4.0f), FloatPoint(contentRight, fy - 4.0f));
+                    graphicsContext.drawLine(FloatPoint(contentLeft, startY - 4.0f),
+                        FloatPoint(contentRight, startY - 4.0f));
+                    GraphicsContextStateSaver saver(graphicsContext);
+                    if (!fallback)
+                        graphicsContext.clip(FloatRect(contentLeft, usableBottom,
+                            contentRight - contentLeft, std::max(0.0f, contentBottom - usableBottom)));
                     for (auto& fn : footnotes) {
-                        PrintContext::MarginBox footnoteBox = fn.marker;
-                        footnoteBox.text = makeString(footnoteBox.text, fn.text);
-                        footnoteBox.fontSize = (footnoteBox.fontSize > 0 ? footnoteBox.fontSize : 12.0f) * shrink;
-                        unsigned lines = countLines(footnoteBox);
-                        drawBox(footnoteBox, contentLeft, contentRight, fy, Anchor::Left, 0, true, maxFootnoteWidth);
-                        fy += lines * lineH;
+                        if (fn.lines.isEmpty())
+                            continue;
+                        float cssSize = fn.paintFontSize > 0 ? fn.paintFontSize
+                            : (fn.marker.fontSize > 0 ? fn.marker.fontSize : 12.0f);
+                        FontCascade font = makeFont(cssSize * layoutToDevice * 96.0f / m_yDPI,
+                            fn.marker.fontFamily, fn.marker.fontWeight, fn.marker.fontStyle);
+                        float ascent = font.metricsOfPrimaryFont().ascent();
+                        float y = startY + ascent;
+                        graphicsContext.setFillColor(fn.marker.color.isValid() ? fn.marker.color : Color::black);
+                        for (auto& line : fn.lines) {
+                            font.drawText(graphicsContext, TextRun(line), FloatPoint(contentLeft, y));
+                            y += fn.lineSpacing * layoutToDevice;
+                        }
+                        startY += fn.lines.size() * fn.lineSpacing * layoutToDevice;
                     }
                 } else {
                     // Vertical writing: the footnote area is the block-end

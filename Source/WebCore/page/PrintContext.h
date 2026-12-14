@@ -165,8 +165,18 @@ public:
         float layoutPageWidth { 0 };
         float layoutPageHeight { 0 };
         float height { 0 }; // laid-out note height in layout px
+        // One line model shared by the reservation solver and the painter.
+        Vector<String> lines;
+        float lineSpacing { 0 };   // layout px
+        float paintFontSize { 0 }; // CSS px after shrink
+        float reservedHeight { 0 }; // layout px actually reserved for this note
     };
     WEBCORE_EXPORT Vector<Footnote> footnotesForPage(int pageIndex) const;
+
+    // WebPrint: true when pagination/measurement can no longer be trusted for
+    // the supported horizontal single-column shape and the painter must use the
+    // bottom-margin fallback. Captured while computing page rects.
+    bool footnoteReflowFallback() const { return m_footnoteReflowFallback; }
 
     // WebPrint: element id -> 1-based page, the basis for target-counter
     // (cross-references). Computed from the laid-out page rects.
@@ -241,10 +251,18 @@ private:
     mutable Vector<String> m_pageNames;
     mutable bool m_footnotesComputed { false };
     mutable Vector<std::pair<unsigned, Footnote>> m_footnotes; // (page, footnote)
-    mutable bool m_footnoteCallsComputed { false };
-    mutable Vector<int> m_footnoteCallYs; // document-layout y of each call
     void computeFootnotes() const;
-    void collectFootnoteCalls() const;
+    void collectFootnoteData(float contentWidth);
+    void measureFootnoteLines(Footnote&, float contentWidthCssPx) const;
+    bool footnoteReflowSupported() const;
+    // Captured while computing page rects; reset in begin() before reuse.
+    float m_basePageHeight { 0 }; // layout px
+    bool m_oneTilePerPage { false };
+    bool m_pageHorizontal { false };
+    bool m_pageBlockFlipped { false };
+    bool m_pageInlineFlipped { false };
+    bool m_allFootnotesSupported { false };
+    bool m_footnoteReflowFallback { true };
 };
 
 } // namespace WebCore

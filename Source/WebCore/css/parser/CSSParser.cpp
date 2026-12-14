@@ -2072,11 +2072,9 @@ bool CSSParser::consumeDeclaration(CSSParserTokenRange range, StyleRuleType rule
         // renderer is retained for the footnote text and call position.
         CSSParser::parseValue(temporary.get(), CSSPropertyPosition, "absolute"_s, important, m_context);
         CSSParser::parseValue(temporary.get(), CSSPropertyVisibility, "hidden"_s, important, m_context);
-        // Lay the hidden note out at the footnote-area width so its height is
-        // the real wrapped height (used by the pagination solver). Pin both
-        // edges so a 100%-wide hidden box cannot widen the document.
-        CSSParser::parseValue(temporary.get(), CSSPropertyLeft, "0"_s, important, m_context);
-        CSSParser::parseValue(temporary.get(), CSSPropertyRight, "0"_s, important, m_context);
+        // Do not pin left/right: an absolutely positioned inline-level note
+        // keeps the static inline position after the preceding content, which
+        // is the call x. Block-level notes still fall back to the line start.
         for (auto reference : temporary.get())
             topContext().m_parsedProperties.append(reference.toCSSProperty());
     }
