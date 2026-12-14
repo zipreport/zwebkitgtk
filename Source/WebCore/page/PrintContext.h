@@ -197,7 +197,11 @@ public:
         // One line model shared by the reservation solver and the painter.
         // Continuation parts carry a subset of `lines`; only part 0 draws the
         // call marker and owns the page-local call coordinates.
-        Vector<String> lines;
+        // Each line is a list of styled runs so the painter can keep inline
+        // bold/italic/colour instead of flattening the note to one font.
+        Vector<Vector<RunningTextRun>> lines;
+        // Source runs (marker + the note's inline content) before wrapping.
+        Vector<RunningTextRun> runs;
         float lineSpacing { 0 };   // layout px
         float paintFontSize { 0 }; // CSS px after shrink
         float reservedHeight { 0 }; // layout px actually reserved for this note

@@ -1244,7 +1244,27 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                                 truncated = true;
                                 break;
                             }
-                            font.drawText(graphicsContext, TextRun(line), FloatPoint(contentLeft, lineTop + ascent));
+                            // Plan 013 P2: draw the measured styled runs, so the
+                            // note keeps inline bold/italic/colour. Widths come
+                            // from the same wrap, never re-measured here.
+                            float x = contentLeft;
+                            for (auto& run : line) {
+                                if (run.image) {
+                                    // Inline images in notes are not painted yet
+                                    // (plan 013 P2c); advance past the reserved
+                                    // width so later runs keep their positions.
+                                    x += run.imageWidth * layoutToDevice * footnoteScale;
+                                    continue;
+                                }
+                                float runSize = (run.fontSize > 0 ? run.fontSize : cssSize / footnoteScale)
+                                    * footnoteScale * layoutToDevice * 96.0f / m_yDPI;
+                                FontCascade runFont = makeFont(runSize,
+                                    run.family.isEmpty() ? fn.marker.fontFamily : run.family,
+                                    run.fontWeight, run.fontStyle);
+                                graphicsContext.setFillColor(run.color.isValid() ? run.color : Color::black);
+                                runFont.drawText(graphicsContext, TextRun(run.text), FloatPoint(x, lineTop + ascent));
+                                x += run.width * layoutToDevice * footnoteScale;
+                            }
                             lineTop += lineAdvance;
                         }
                         startY = lineTop;
