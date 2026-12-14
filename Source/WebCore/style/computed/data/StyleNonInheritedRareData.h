@@ -45,6 +45,7 @@
 #include <WebCore/StyleMaximumLines.h>
 #include <WebCore/StyleNameScope.h>
 #include <WebCore/StyleNamedStrings.h>
+#include <WebCore/StylePageName.h>
 #include <WebCore/StyleOffsetAnchor.h>
 #include <WebCore/StyleOffsetDistance.h>
 #include <WebCore/StyleOffsetPath.h>
@@ -215,6 +216,7 @@ public:
 
     BlockStepSize blockStepSize;
     NamedStrings stringSet;
+    PageName page;
     PREFERRED_TYPE(BlockStepAlign) unsigned blockStepAlign : 2;
     PREFERRED_TYPE(BlockStepInsert) unsigned blockStepInsert : 2;
     PREFERRED_TYPE(BlockStepRound) unsigned blockStepRound : 2;
