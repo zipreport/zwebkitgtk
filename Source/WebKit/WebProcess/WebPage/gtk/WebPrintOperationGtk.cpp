@@ -565,6 +565,15 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
     WebCore::GraphicsContextSkia graphicsContext(*m_pageCanvas, WebCore::RenderingMode::Unaccelerated, WebCore::RenderingPurpose::Unspecified);
     m_printContext->spoolPage(graphicsContext, pageNumber, pageWidth / m_scale);
 
+    // Paint margin boxes/footnotes in page-device coordinates, unaffected by
+    // the content's print scale (the legacy transform path is kept for
+    // rotation/N-up, which the engine does not use).
+    bool useIdentityMarginSpace = m_numberUp < 2 && !m_needsRotation;
+    if (useIdentityMarginSpace) {
+        m_pageCanvas->save();
+        m_pageCanvas->resetMatrix();
+    }
+
     // WebPrint M3: paint the page's CSS margin boxes (@page { @top-* .. }) into
     // the page margins, driven by the parsed stylesheet (see PrintContext).
     if (m_printContext->frame() && m_printContext->frame()->settings().webPrintPagedMedia()) {
@@ -575,26 +584,14 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
         double marginBottomPx = gtk_page_setup_get_bottom_margin(m_pageSetup.get(), GTK_UNIT_INCH) * m_yDPI;
         double paperWidthPx = gtk_page_setup_get_paper_width(m_pageSetup.get(), GTK_UNIT_INCH) * m_xDPI;
         double paperHeightPx = gtk_page_setup_get_paper_height(m_pageSetup.get(), GTK_UNIT_INCH) * m_yDPI;
-        // prepareContextToDraw already scaled the canvas by m_scale; the margin
-        // geometry is in device px, so undo the scale for fixed placement
-        // (no-op at the default scale of 1).
-        if (m_scale != 0.0 && m_scale != 1.0) {
-            double inv = 1.0 / m_scale;
-            marginLeftPx *= inv;
-            marginTopPx *= inv;
-            marginRightPx *= inv;
-            marginBottomPx *= inv;
-            paperWidthPx *= inv;
-            paperHeightPx *= inv;
-        }
-
         // `counter(pages)` is the total number of pages in the document, not the
         // size of the selected print range.
         auto boxes = m_printContext->marginBoxesForPage(pageNumber, m_printContext->pageCount());
         auto footnotes = m_printContext->footnotesForPage(pageNumber);
         if (!boxes.isEmpty() || !footnotes.isEmpty()) {
             GraphicsContextStateSaver stateSaver(graphicsContext);
-            graphicsContext.translate(-static_cast<float>(marginLeftPx), -static_cast<float>(marginTopPx));
+            if (!useIdentityMarginSpace)
+                graphicsContext.translate(-static_cast<float>(marginLeftPx), -static_cast<float>(marginTopPx));
 
             const float contentTop = marginTopPx;
             const float contentHeight = paperHeightPx - marginTopPx - marginBottomPx;
@@ -754,6 +751,9 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
             }
         }
     }
+
+    if (useIdentityMarginSpace)
+        m_pageCanvas->restore();
 
     m_pageCanvas->restore();
     endPage(recorder);
