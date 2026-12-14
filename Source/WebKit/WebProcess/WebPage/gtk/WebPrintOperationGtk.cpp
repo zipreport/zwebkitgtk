@@ -781,14 +781,32 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                     graphicsContext.translate(x, y);
                     if (radians)
                         graphicsContext.rotate(radians);
-                    if (box.background.isValid() && box.background.isVisible()
-                        && box.backgroundWidth > 0 && box.backgroundHeight > 0) {
-                        float backgroundWidth = box.backgroundWidth * static_cast<float>(m_xDPI) / 96.0f;
-                        float backgroundHeight = box.backgroundHeight * static_cast<float>(m_yDPI) / 96.0f;
-                        float backgroundLeft = anchor == Anchor::Center ? -backgroundWidth / 2.0f
-                            : (anchor == Anchor::Right ? -backgroundWidth : 0.0f);
-                        graphicsContext.fillRect(FloatRect(backgroundLeft, -backgroundHeight / 2.0f,
-                            backgroundWidth, backgroundHeight), box.background);
+                    float scaleX = static_cast<float>(m_xDPI) / 96.0f;
+                    float scaleY = static_cast<float>(m_yDPI) / 96.0f;
+                    float rootWidth = box.backgroundWidth * scaleX;
+                    float rootHeight = box.backgroundHeight * scaleY;
+                    float rootLeft = anchor == Anchor::Center ? -rootWidth / 2.0f
+                        : (anchor == Anchor::Right ? -rootWidth : 0.0f);
+                    float rootTop = -rootHeight / 2.0f;
+                    for (auto& nested : box.nestedBoxes) {
+                        float boxLeft = rootLeft + nested.x * scaleX;
+                        float boxTop = rootTop + nested.y * scaleY;
+                        float boxWidth = nested.width * scaleX;
+                        float boxHeight = nested.height * scaleY;
+                        if (nested.background.isValid() && nested.background.isVisible())
+                            graphicsContext.fillRect(FloatRect(boxLeft, boxTop, boxWidth, boxHeight), nested.background);
+                        auto fillBorder = [&](float bx, float by, float bw, float bh, const Color& color) {
+                            if (color.isValid() && bw > 0 && bh > 0)
+                                graphicsContext.fillRect(FloatRect(bx, by, bw, bh), color);
+                        };
+                        float top = nested.borderTop * scaleY;
+                        float bottom = nested.borderBottom * scaleY;
+                        float leftBorder = nested.borderLeft * scaleX;
+                        float rightBorder = nested.borderRight * scaleX;
+                        fillBorder(boxLeft, boxTop, boxWidth, top, nested.borderTopColor);
+                        fillBorder(boxLeft, boxTop + boxHeight - bottom, boxWidth, bottom, nested.borderBottomColor);
+                        fillBorder(boxLeft, boxTop, leftBorder, boxHeight, nested.borderLeftColor);
+                        fillBorder(boxLeft + boxWidth - rightBorder, boxTop, rightBorder, boxHeight, nested.borderRightColor);
                     }
                     float yCursor = startBaseline;
                     for (auto& line : lines) {

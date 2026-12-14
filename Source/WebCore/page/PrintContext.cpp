@@ -1050,11 +1050,52 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
                                 if (auto* renderBox = dynamicDowncast<RenderBox>(*renderElement)) {
                                     Style::ColorResolver colorResolver { style };
                                     auto background = colorResolver.colorResolvingCurrentColor(style.backgroundColor());
-                                    if (background.isValid() && background.isVisible()) {
+                                    runningStyle.backgroundWidth = renderBox->borderBoxWidth().toFloat();
+                                    runningStyle.backgroundHeight = renderBox->borderBoxHeight().toFloat();
+                                    if (background.isValid() && background.isVisible())
                                         runningStyle.background = background;
-                                        runningStyle.backgroundWidth = renderBox->borderBoxWidth().toFloat();
-                                        runningStyle.backgroundHeight = renderBox->borderBoxHeight().toFloat();
-                                    }
+                                    // Nested blocks keep their background boxes so a
+                                    // card-like running element looks like itself.
+                                    auto rootRect = renderBox->absoluteBoundingBoxRect();
+                                    std::function<void(RenderObject&)> collectBoxes = [&](RenderObject& object) {
+                                        if (auto* box = dynamicDowncast<RenderBox>(object)) {
+                                            Style::ColorResolver nestedResolver { box->style() };
+                                            auto nestedBackground = nestedResolver.colorResolvingCurrentColor(box->style().backgroundColor());
+                                            auto rect = box->absoluteBoundingBoxRect();
+                                            RunningBox nested;
+                                            nested.x = static_cast<float>(rect.x() - rootRect.x());
+                                            nested.y = static_cast<float>(rect.y() - rootRect.y());
+                                            nested.width = static_cast<float>(rect.width());
+                                            nested.height = static_cast<float>(rect.height());
+                                            if (nestedBackground.isValid() && nestedBackground.isVisible())
+                                                nested.background = nestedBackground;
+                                            auto& nestedStyle = box->style();
+                                            if (nestedStyle.borderTopStyle() != BorderStyle::None && box->borderTop() > 0) {
+                                                nested.borderTop = box->borderTop().toFloat();
+                                                nested.borderTopColor = nestedStyle.borderTopColorResolvingCurrentColor();
+                                            }
+                                            if (nestedStyle.borderRightStyle() != BorderStyle::None && box->borderRight() > 0) {
+                                                nested.borderRight = box->borderRight().toFloat();
+                                                nested.borderRightColor = nestedStyle.borderRightColorResolvingCurrentColor();
+                                            }
+                                            if (nestedStyle.borderBottomStyle() != BorderStyle::None && box->borderBottom() > 0) {
+                                                nested.borderBottom = box->borderBottom().toFloat();
+                                                nested.borderBottomColor = nestedStyle.borderBottomColorResolvingCurrentColor();
+                                            }
+                                            if (nestedStyle.borderLeftStyle() != BorderStyle::None && box->borderLeft() > 0) {
+                                                nested.borderLeft = box->borderLeft().toFloat();
+                                                nested.borderLeftColor = nestedStyle.borderLeftColorResolvingCurrentColor();
+                                            }
+                                            bool hasBox = nested.background.isValid()
+                                                || nested.borderTop > 0 || nested.borderRight > 0
+                                                || nested.borderBottom > 0 || nested.borderLeft > 0;
+                                            if (hasBox && nested.width > 0 && nested.height > 0)
+                                                runningStyle.nestedBoxes.append(WTF::move(nested));
+                                        }
+                                        for (auto* child = object.firstChildSlow(); child; child = child->nextSibling())
+                                            collectBoxes(*child);
+                                    };
+                                    collectBoxes(*renderBox);
                                 }
                                 m_runningStringStyles.set(entry.name, WTF::move(runningStyle));
                             }
@@ -1249,10 +1290,12 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
                                 box.fontWeight = runningStyle.fontWeight;
                             if (!isSpecified(CSSPropertyColor) && runningStyle.color.isValid())
                                 box.color = runningStyle.color;
-                            if (!isSpecified(CSSPropertyBackgroundColor) && runningStyle.background.isValid()) {
-                                box.background = runningStyle.background;
+                            if (!isSpecified(CSSPropertyBackgroundColor)) {
+                                if (runningStyle.background.isValid())
+                                    box.background = runningStyle.background;
                                 box.backgroundWidth = runningStyle.backgroundWidth;
                                 box.backgroundHeight = runningStyle.backgroundHeight;
+                                box.nestedBoxes = runningStyle.nestedBoxes;
                             }
                         }
                         if (auto runsIt = m_runningStringRuns.find(AtomString { runningName }); runsIt != m_runningStringRuns.end())
@@ -1269,6 +1312,7 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
                         previous.background = box.background;
                         previous.backgroundWidth = box.backgroundWidth;
                         previous.backgroundHeight = box.backgroundHeight;
+                        previous.nestedBoxes = box.nestedBoxes;
                     }
                     if (isSpecified(CSSPropertyFontSize))
                         previous.fontSize = box.fontSize;

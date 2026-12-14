@@ -94,6 +94,22 @@ public:
         Color color;
     };
 
+    struct RunningBox {
+        float x { 0 };
+        float y { 0 };
+        float width { 0 };
+        float height { 0 };
+        Color background;
+        float borderTop { 0 };
+        float borderRight { 0 };
+        float borderBottom { 0 };
+        float borderLeft { 0 };
+        Color borderTopColor;
+        Color borderRightColor;
+        Color borderBottomColor;
+        Color borderLeftColor;
+    };
+
     // WebPrint: CSS Paged Media margin boxes (@page { @top-left { .. } }) that
     // match the given page, with `content` resolved (strings + counters).
     struct MarginBox {
@@ -119,6 +135,7 @@ public:
         Color background;
         float backgroundWidth { 0 };
         float backgroundHeight { 0 };
+        Vector<RunningBox> nestedBoxes;
     };
     WEBCORE_EXPORT Vector<MarginBox> marginBoxesForPage(int pageIndex, size_t totalPages) const;
     WEBCORE_EXPORT WritingMode pageWritingMode() const;
@@ -197,6 +214,7 @@ private:
         Color background;
         float backgroundWidth { 0 };
         float backgroundHeight { 0 };
+        Vector<RunningBox> nestedBoxes;
     };
     mutable HashMap<AtomString, RunningStyle> m_runningStringStyles;
     mutable HashMap<AtomString, Vector<RunningTextRun>> m_runningStringRuns;
