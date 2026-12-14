@@ -718,6 +718,21 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                 float fitScale = 1.0f;
                 if (maxLength > 0 && contentWidth > maxLength + 1.0f)
                     fitScale = maxLength / contentWidth;
+                // Plan 010: a reflowed subtree can be taller than the margin
+                // band; scale it down to fit rather than spilling into the page
+                // content. Corners are excluded (their band is a side margin).
+                float bandHeight = 0;
+                if (!box.name.contains("-corner"_s)) {
+                    if (box.name.startsWith("top"_s))
+                        bandHeight = marginTopPx;
+                    else if (box.name.startsWith("bottom"_s))
+                        bandHeight = marginBottomPx;
+                }
+                if (bandHeight > 0) {
+                    float fullHeight = std::max(box.backgroundHeight, box.contentHeight) * scaleY;
+                    if (fullHeight > bandHeight)
+                        fitScale = std::min(fitScale, bandHeight / fullHeight);
+                }
                 if (!box.runs.isEmpty() && !box.nestedBoxes.isEmpty()) {
                     float rootLeft = anchor == Anchor::Center ? -rootWidth / 2.0f
                         : (anchor == Anchor::Right ? -rootWidth : 0.0f);
@@ -780,6 +795,8 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                     if (fitScale != 1.0f)
                         graphicsContext.scale(fitScale);
                     graphicsContext.translate(rootLeft, rootTop);
+                    // The renderer paints in CSS px; convert to device px.
+                    graphicsContext.scale(FloatSize(scaleX, scaleY));
                     auto absoluteRect = box.renderer->absoluteBoundingBoxRect();
                     auto paintOffset = LayoutPoint(-absoluteRect.x(), -absoluteRect.y());
                     PaintInfo backgroundInfo(graphicsContext, LayoutRect::infiniteRect(), PaintPhase::BlockBackground,

@@ -202,6 +202,11 @@ public:
     // selected paper/margins. Test-only dump metadata; 0 until set.
     void setPointsPerLayoutUnit(float value) { m_pointsPerLayoutUnit = value; }
 
+    // WebPrint: constrain wide running elements to the margin-box width before
+    // print layout so their subtrees reflow instead of being scaled. CSS px;
+    // 0 disables the pass. Originals are restored in end().
+    void setRunningElementWidth(float cssPx) { m_runningElementWidth = cssPx; }
+
     // WebPrint: element id -> 1-based page, the basis for target-counter
     // (cross-references). Computed from the laid-out page rects.
     WEBCORE_EXPORT const HashMap<String, unsigned>& targetPages() const;
@@ -268,6 +273,14 @@ private:
     mutable HashMap<AtomString, RunningStyle> m_runningStringStyles;
     mutable HashMap<AtomString, Vector<RunningTextRun>> m_runningStringRuns;
     mutable HashMap<AtomString, Vector<RunningTextRun>> m_runningStringFlowRuns;
+    struct RunningElementStyle {
+        RefPtr<Element> element;
+        String originalStyle;
+        bool hadStyle { false };
+    };
+    Vector<RunningElementStyle> m_runningElementStyles;
+    float m_runningElementWidth { 0 }; // CSS px; 0 = disabled
+    void restoreRunningElementStyles();
     // WebPrint: per-page blankness (for `@page :blank`), computed once.
     mutable bool m_pageBlankComputed { false };
     mutable Vector<bool> m_pageBlank;

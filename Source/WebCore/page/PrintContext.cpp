@@ -34,6 +34,7 @@
 #include "FontMetrics.h"
 #include "FrameDestructionObserverInlines.h"
 #include "GraphicsContext.h"
+#include "HTMLNames.h"
 #include "LocalFrame.h"
 #include "LocalFrameInlines.h"
 #include "LocalFrameView.h"
@@ -385,6 +386,54 @@ void PrintContext::computePageRectsWithPageSizeInternal(const FloatSize& pageSiz
     RELEASE_LOG(Printing, "Computed page rects with page size. Page rects count = %zu pageCount = %u", m_pageRects.size(), pageCount);
 }
 
+// Plan 010: only content that plan 009 cannot reflow needs a width-constrained
+// subtree layout. Plain text/images with a solid background stay on 009's flow
+// path; nested blocks and fidelity features take the exact layout.
+static bool runningElementNeedsSubtreeLayout(RenderBox& root)
+{
+    auto& style = root.style();
+    if (!style.writingMode().isHorizontal()
+        || Style::hasImageInAnyLayer(style.backgroundLayers())
+        || style.hasTransformRelatedProperty()
+        || !style.filter().isNone()
+        || !style.clipPath().isNone()
+        || !style.boxShadow().isNone()
+        || style.border().hasBorderRadius()
+        || root.borderTop().toFloat() != 0.0f
+        || root.borderRight().toFloat() != 0.0f
+        || root.borderBottom().toFloat() != 0.0f
+        || root.borderLeft().toFloat() != 0.0f
+        || root.paddingTop().toFloat() != 0.0f
+        || root.paddingRight().toFloat() != 0.0f
+        || root.paddingBottom().toFloat() != 0.0f
+        || root.paddingLeft().toFloat() != 0.0f)
+        return true;
+
+    std::function<bool(RenderObject&)> hasNestedBlock = [&](RenderObject& object) {
+        if (auto* block = dynamicDowncast<RenderBlock>(object); block && block != &root)
+            return true;
+        for (auto* child = object.firstChildSlow(); child; child = child->nextSibling()) {
+            if (hasNestedBlock(*child))
+                return true;
+        }
+        return false;
+    };
+    return hasNestedBlock(root);
+}
+
+void PrintContext::restoreRunningElementStyles()
+{
+    for (auto& entry : m_runningElementStyles) {
+        if (!entry.element)
+            continue;
+        if (entry.hadStyle)
+            entry.element->setAttribute(HTMLNames::styleAttr, AtomString(entry.originalStyle));
+        else
+            entry.element->removeAttribute(HTMLNames::styleAttr);
+    }
+    m_runningElementStyles.clear();
+}
+
 void PrintContext::begin(float width, float height)
 {
     // Print parameters can change on reuse: drop per-print caches.
@@ -419,6 +468,44 @@ void PrintContext::begin(float width, float height)
 
     FloatSize originalPageSize = FloatSize(width, height);
     FloatSize minLayoutSize = frame->resizePageRectsKeepingRatio(originalPageSize, FloatSize(width * minimumShrinkFactor(), height * minimumShrinkFactor()));
+
+    // Plan 010: wide running elements were painted at their natural width and
+    // scaled. Constrain them to the margin-box width before print layout so
+    // their subtrees reflow. Only elements wider than the box are touched;
+    // narrower author content keeps its width. Styles are restored in end().
+    restoreRunningElementStyles();
+    if (m_runningElementWidth > 0) {
+        if (auto* document = frame->document()) {
+            std::function<void(Element&)> constrain = [&](Element& element) {
+                if (auto* renderStyle = element.renderStyle()) {
+                    auto left = renderStyle->left().tryFixed();
+                    if (renderStyle->position() == PositionType::Absolute
+                        && left && left->unresolvedValue() < -99999) {
+                        if (auto* renderBox = dynamicDowncast<RenderBox>(element.renderer())) {
+                            if (renderBox->borderBoxWidth().toFloat() > m_runningElementWidth
+                                && runningElementNeedsSubtreeLayout(*renderBox)) {
+                                bool hadStyle = element.hasAttribute(HTMLNames::styleAttr);
+                                String original = element.getAttribute(HTMLNames::styleAttr);
+                                StringBuilder updated;
+                                updated.append(original);
+                                if (!original.isEmpty())
+                                    updated.append(';');
+                                updated.append("width:"_s);
+                                updated.append(String::number(m_runningElementWidth));
+                                updated.append("px"_s);
+                                element.setAttribute(HTMLNames::styleAttr, AtomString(updated.toString()));
+                                m_runningElementStyles.append({ &element, original, hadStyle });
+                            }
+                        }
+                    }
+                }
+                for (auto* child = element.firstElementChild(); child; child = child->nextElementSibling())
+                    constrain(*child);
+            };
+            if (auto* root = document->documentElement())
+                constrain(*root);
+        }
+    }
 
     // This changes layout, so callers need to make sure that they don't paint to screen while in printing mode.
     frame->setPrinting(true, minLayoutSize, originalPageSize, maximumShrinkFactor() / minimumShrinkFactor(), AdjustViewSize::Yes);
@@ -2014,6 +2101,7 @@ void PrintContext::end()
     ASSERT(m_isPrinting);
     m_isPrinting = false;
     frame->setPrinting(false, FloatSize(), FloatSize(), 0, AdjustViewSize::Yes);
+    restoreRunningElementStyles();
     m_linkedDestinations = nullptr;
 }
 

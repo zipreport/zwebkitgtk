@@ -7003,6 +7003,9 @@ void WebPage::beginPrinting(FrameIdentifier frameID, const PrintInfo& printInfo)
 
     auto computedPageSize = printContext->computedPageSize(FloatSize(printInfo.availablePaperWidth, printInfo.availablePaperHeight), printInfo.margin);
 
+    // Plan 010: the usable width is in points; the margin-box third (top-left/
+    // center/right) in CSS px is (availablePaperWidth * 96/72) / 3.
+    printContext->setRunningElementWidth(printInfo.availablePaperWidth * (96.0f / 72.0f) / 3.0f);
     printContext->begin(computedPageSize.width(), computedPageSize.height());
 
     // PrintContext::begin() performed a synchronous layout which might have executed a
