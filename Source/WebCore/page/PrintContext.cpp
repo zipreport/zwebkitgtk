@@ -1189,6 +1189,22 @@ int PrintContext::measuredContentInkEnd(RenderView& view) const
 // Plan 013: a run's shaping direction follows its *text*, not the inherited
 // `direction`. Latin inside an RTL note must stay left-to-right, or its glyphs
 // are drawn reversed.
+// Plan 013 (Unicode bidi P2/P3): a note's base direction is the first strong
+// character of its text, falling back to the CSS `direction` when it has none.
+// Without this, a note starting with a Latin word inside an RTL paragraph is
+// laid out from the right, which is not what bidi dictates.
+static std::optional<bool> firstStrongIsRtl(const String& text)
+{
+    for (unsigned i = 0; i < text.length(); ++i) {
+        UChar c = text[i];
+        if ((c >= 0x0590 && c <= 0x08FF) || (c >= 0xFB1D && c <= 0xFDFF) || (c >= 0xFE70 && c <= 0xFEFF))
+            return true;
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= 0x00C0 && c <= 0x024F))
+            return false;
+    }
+    return std::nullopt;
+}
+
 static bool textIsRtl(const String& text)
 {
     for (unsigned i = 0; i < text.length(); ++i) {
@@ -1763,7 +1779,12 @@ void PrintContext::collectFootnoteData(float contentWidth)
                 // edge of the note box; in RTL that is the box's right edge.
                 footnote.callWidth = rect.width();
                 footnote.callRtl = writingMode.isHorizontal() && writingMode.isInlineFlipped();
-                footnote.rtl = writingMode.isHorizontal() && writingMode.isInlineFlipped();
+                // Base direction from the note's own text (bidi P2/P3); CSS
+                // `direction` only decides when the text has no strong character.
+                if (auto strongRtl = firstStrongIsRtl(footnote.text))
+                    footnote.rtl = *strongRtl;
+                else
+                    footnote.rtl = writingMode.isHorizontal() && writingMode.isInlineFlipped();
                 footnote.policy = style.footnotePolicy();
 
                 // Plan 013 P2b: author left/right insets are supported (they
@@ -2053,6 +2074,7 @@ void PrintContext::computeFootnotes() const
                 fprintf(file, "meta call%u_w %.2f\n", note.number, note.callWidth);
                 fprintf(file, "meta call%u_rtl %d\n", note.number, note.callRtl ? 1 : 0);
                 fprintf(file, "meta call%u_policy %d\n", note.number, static_cast<int>(note.policy));
+                fprintf(file, "meta note%u_rtl %d\n", note.number, note.rtl ? 1 : 0);
             }
             fprintf(file, "meta points_per_layout_unit %.4f\n", m_pointsPerLayoutUnit);
             for (size_t pageIndex = 0; pageIndex < pageRects().size(); ++pageIndex) {
