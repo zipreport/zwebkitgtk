@@ -278,11 +278,7 @@ void PrintContext::computePageRectsWithPageSizeInternal(const FloatSize& pageSiz
         if (measuredInkEnd > blockDirectionStart)
             solverContentEnd = std::min(blockDirectionEnd, measuredInkEnd);
 
-        Vector<std::pair<int, float>> footnoteEntries; // document top, measured height
-        for (auto& entry : m_footnotes)
-            footnoteEntries.append({ static_cast<int>(entry.second.callY), entry.second.reservedHeight });
-
-        if (!footnoteEntries.isEmpty()) {
+        if (!m_footnotes.isEmpty()) {
             struct Slice {
                 int top { 0 };
                 int height { 0 };
@@ -295,37 +291,42 @@ void PrintContext::computePageRectsWithPageSizeInternal(const FloatSize& pageSiz
             const int minimumPageHeight = std::max(1, pageLogicalHeight / 4);
             const int separatorHeight = 6;
             bool converged = false;
+            Vector<int> previousReserved;
+            Vector<std::pair<unsigned, Footnote>> finalParts;
             for (int pass = 0; pass < 4; ++pass) {
-                // Vector(size) deliberately leaves POD elements uninitialised;
-                // these accumulators must start at zero or pagination becomes
-                // nondeterministic.
-                auto reserved = Vector<int>(FillWith { }, slices.size(), 0);
-                for (auto& [top, height] : footnoteEntries) {
-                    for (size_t p = 0; p < slices.size(); ++p) {
-                        if (top >= slices[p].top && top < slices[p].top + slices[p].height) {
-                            reserved[p] += static_cast<int>(ceilf(height)) + 2;
-                            break;
-                        }
-                    }
-                }
-                for (auto& value : reserved) {
-                    if (value > 0)
-                        value += separatorHeight;
-                    value = std::min(value, pageLogicalHeight - minimumPageHeight);
-                }
+                Vector<IntRect> passRects;
+                passRects.reserveCapacity(slices.size());
+                for (auto& slice : slices)
+                    passRects.append(IntRect(0, slice.top, pageLogicalWidth, slice.height));
+                Vector<int> reserved;
+                auto parts = allocateFootnoteParts(passRects, pageLogicalHeight,
+                    minimumPageHeight, separatorHeight, reserved);
 
                 Vector<Slice> nextSlices;
                 int cursor = blockDirectionStart;
                 size_t p = 0;
-                while (cursor < solverContentEnd) {
+                while (cursor < solverContentEnd || p < reserved.size()) {
+                    if (p >= reserved.size() && cursor >= solverContentEnd)
+                        break;
                     int height = pageLogicalHeight - (p < reserved.size() ? reserved[p] : 0);
                     height = std::max(height, minimumPageHeight);
                     nextSlices.append({ cursor, height });
                     cursor += height;
                     ++p;
                 }
+                // Drop trailing base pages that only exist because the document
+                // rect is page-rounded: keep a page when it carries reserved
+                // footnote space or the body ink reaches it.
+                while (nextSlices.size() > 1) {
+                    size_t lastIndex = nextSlices.size() - 1;
+                    int lastReserved = lastIndex < reserved.size() ? reserved[lastIndex] : 0;
+                    if (lastReserved <= 0 && nextSlices[lastIndex].top >= solverContentEnd)
+                        nextSlices.removeLast();
+                    else
+                        break;
+                }
 
-                bool stable = nextSlices.size() == slices.size();
+                bool stable = nextSlices.size() == slices.size() && reserved == previousReserved;
                 if (stable) {
                     for (size_t i = 0; i < slices.size(); ++i) {
                         if (slices[i].top != nextSlices[i].top || slices[i].height != nextSlices[i].height) {
@@ -335,8 +336,10 @@ void PrintContext::computePageRectsWithPageSizeInternal(const FloatSize& pageSiz
                     }
                 }
                 slices = WTF::move(nextSlices);
+                previousReserved = reserved;
                 if (stable) {
                     converged = true;
+                    finalParts = WTF::move(parts);
                     break;
                 }
             }
@@ -363,6 +366,8 @@ void PrintContext::computePageRectsWithPageSizeInternal(const FloatSize& pageSiz
                     m_pageRects = basePageRects;
                 m_footnoteReflowFallback = true;
                 m_nonconverged = true;
+                m_footnoteParts.clear();
+                m_footnotePartsValid = false;
                 RELEASE_LOG(Printing, "WebPrint footnotes: pagination did not converge; using %zu bounded slices", m_pageRects.size());
             } else {
                 m_pageRects.clear();
@@ -370,6 +375,8 @@ void PrintContext::computePageRectsWithPageSizeInternal(const FloatSize& pageSiz
                     ? inlineDirectionStart : inlineDirectionStart - pageLogicalWidth;
                 for (auto& slice : slices)
                     m_pageRects.append(IntRect(pageLogicalLeft, slice.top, pageLogicalWidth, slice.height));
+                m_footnoteParts = WTF::move(finalParts);
+                m_footnotePartsValid = true;
             }
         }
     }
@@ -1064,6 +1071,13 @@ Vector<PrintContext::Footnote> PrintContext::footnotesForPage(int pageIndex) con
     if (!m_footnotesComputed)
         computeFootnotes();
     Vector<Footnote> result;
+    if (m_footnotePartsValid) {
+        for (auto& entry : m_footnoteParts) {
+            if (static_cast<int>(entry.first) == pageIndex + 1)
+                result.append(entry.second);
+        }
+        return result;
+    }
     for (auto& entry : m_footnotes) {
         if (static_cast<int>(entry.first) == pageIndex + 1)
             result.append(entry.second);
@@ -1176,6 +1190,8 @@ void PrintContext::collectFootnoteData(float contentWidth)
     // candidate notes and their measured heights; computeFootnotes() later only
     // assigns pages and truncates.
     m_footnotes.clear();
+    m_footnoteParts.clear();
+    m_footnotePartsValid = false;
     m_footnotesComputed = false;
     m_allFootnotesSupported = true;
     RefPtr frame = this->frame();
@@ -1249,12 +1265,140 @@ bool PrintContext::footnoteReflowSupported() const
         && m_oneTilePerPage && m_allFootnotesSupported;
 }
 
+Vector<std::pair<unsigned, PrintContext::Footnote>> PrintContext::allocateFootnoteParts(
+    const Vector<IntRect>& pageRects, int pageLogicalHeight, int minimumPageHeight,
+    int separatorHeight, Vector<int>& reserved) const
+{
+    // Split each note's measured line model at page boundaries. The first part
+    // stays on the call page; the remainder spills to later pages as
+    // continuation parts. The reserved vector feeds the slice solver so a
+    // destination page really makes room. `reserved` is 0-based; part pages are
+    // 1-based.
+    reserved.clear();
+    Vector<std::pair<unsigned, Footnote>> parts;
+    size_t noteCount = m_footnotes.size();
+    if (!noteCount)
+        return parts;
+
+    Vector<size_t> totalLines(FillWith { }, noteCount, 0);
+    Vector<size_t> allocated(FillWith { }, noteCount, 0);
+    Vector<unsigned> partCount(FillWith { }, noteCount, 0);
+    Vector<unsigned> callPage(FillWith { }, noteCount, 1);
+    for (size_t i = 0; i < noteCount; ++i) {
+        totalLines[i] = m_footnotes[i].second.lines.size();
+        int top = static_cast<int>(m_footnotes[i].second.callY);
+        unsigned page = 1;
+        for (size_t p = 0; p < pageRects.size(); ++p) {
+            if (pageRects[p].y() <= top)
+                page = p + 1;
+            else
+                break;
+        }
+        callPage[i] = page;
+    }
+
+    const float band = std::max(0.0f, static_cast<float>(pageLogicalHeight - minimumPageHeight - separatorHeight));
+    // Bound the pathological note: first part plus at most four continuation
+    // parts. On overflow the tail is truncated and logged, never looped
+    // forever.
+    const unsigned maxParts = 5;
+    Vector<unsigned> carry;
+    unsigned pageIndex = 0;
+    while (true) {
+        if (pageIndex >= pageRects.size() && carry.isEmpty())
+            break;
+
+        Vector<unsigned> pageNotes = carry;
+        carry.clear();
+        for (size_t i = 0; i < noteCount; ++i) {
+            if (callPage[i] == pageIndex + 1 && totalLines[i] > 0 && allocated[i] == 0)
+                pageNotes.append(static_cast<unsigned>(i));
+        }
+
+        float used = 0;
+        bool any = false;
+        for (unsigned index : pageNotes) {
+            const auto& canonical = m_footnotes[index].second;
+            size_t remaining = totalLines[index] - allocated[index];
+            if (!remaining)
+                continue;
+            if (partCount[index] >= maxParts) {
+                RELEASE_LOG(Printing, "WebPrint footnotes: continuation cap reached for note %u; truncating tail", canonical.number);
+                continue;
+            }
+            float lineHeight = canonical.lineSpacing;
+            size_t fits = lineHeight > 0 ? static_cast<size_t>((band - used) / lineHeight) : 0;
+            if (!fits && !any && band > 0) {
+                // Progress guard for a band narrower than one line: keep one
+                // line on this page instead of carrying it forever.
+                fits = 1;
+            }
+            fits = std::min(fits, remaining);
+            if (!fits) {
+                carry.append(index);
+                continue;
+            }
+
+            Footnote part = canonical;
+            part.part = partCount[index]++;
+            part.continued = part.part > 0;
+            part.lines.clear();
+            for (size_t line = 0; line < fits; ++line)
+                part.lines.append(canonical.lines[allocated[index] + line]);
+            part.reservedHeight = fits * lineHeight;
+            parts.append({ pageIndex + 1, WTF::move(part) });
+
+            allocated[index] += fits;
+            used += fits * lineHeight + 2.0f;
+            any = true;
+            if (allocated[index] < totalLines[index])
+                carry.append(index);
+        }
+
+        float pageReserved = any
+            ? std::min(used + separatorHeight, static_cast<float>(pageLogicalHeight - minimumPageHeight))
+            : 0.0f;
+        reserved.append(static_cast<int>(ceilf(pageReserved)));
+        ++pageIndex;
+    }
+
+    return parts;
+}
+
 void PrintContext::computeFootnotes() const
 {
     m_footnotesComputed = true;
     if (pageRects().isEmpty())
         return;
 
+    if (m_footnotePartsValid) {
+        // The solver already split the notes. Make each first part's call
+        // coordinates page-local; continuation parts carry no call geometry.
+        HashMap<unsigned, unsigned> firstPageByNumber;
+        for (auto& entry : m_footnoteParts) {
+            auto& part = entry.second;
+            unsigned page = entry.first;
+            if (!part.continued) {
+                firstPageByNumber.set(part.number, page);
+                if (page >= 1 && page <= pageRects().size()) {
+                    const auto& pageRect = pageRects()[page - 1];
+                    part.callX -= pageRect.x();
+                    part.callY -= pageRect.y();
+                    part.layoutPageWidth = pageRect.width();
+                    part.layoutPageHeight = pageRect.height();
+                }
+            } else {
+                part.callX = 0;
+                part.callY = 0;
+                part.layoutPageWidth = 0;
+                part.layoutPageHeight = 0;
+            }
+        }
+        for (auto& entry : m_footnotes) {
+            auto it = firstPageByNumber.find(entry.second.number);
+            entry.first = it != firstPageByNumber.end() ? it->value : 1;
+        }
+    } else {
     // Assign pages from the final page rects and make call coordinates
     // page-local. Measurement is already done: do not measure again here.
     for (auto& entry : m_footnotes) {
@@ -1318,6 +1462,7 @@ void PrintContext::computeFootnotes() const
         footnote.paintFontSize = baseSize * scale;
         footnote.reservedHeight = height;
         remainingByPage.set(page, remaining - height);
+    }
     }
 
     // Debug dump for tests/inspection: `page reserved lineSpacing lines text`.

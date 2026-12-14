@@ -170,10 +170,14 @@ public:
         // footnote area and its call marker.
         bool dropped { false };
         // One line model shared by the reservation solver and the painter.
+        // Continuation parts carry a subset of `lines`; only part 0 draws the
+        // call marker and owns the page-local call coordinates.
         Vector<String> lines;
         float lineSpacing { 0 };   // layout px
         float paintFontSize { 0 }; // CSS px after shrink
         float reservedHeight { 0 }; // layout px actually reserved for this note
+        unsigned part { 0 };       // 0 = first part, 1.. = continuation
+        bool continued { false };  // true for parts after the first
     };
     WEBCORE_EXPORT Vector<Footnote> footnotesForPage(int pageIndex) const;
 
@@ -264,6 +268,13 @@ private:
     mutable Vector<String> m_pageNames;
     mutable bool m_footnotesComputed { false };
     mutable Vector<std::pair<unsigned, Footnote>> m_footnotes; // (page, footnote)
+    // Converged continuation split used by the painter; empty when the
+    // fallback/non-converged path owns painting.
+    mutable Vector<std::pair<unsigned, Footnote>> m_footnoteParts; // (page, part)
+    mutable bool m_footnotePartsValid { false };
+    Vector<std::pair<unsigned, Footnote>> allocateFootnoteParts(
+        const Vector<IntRect>& pageRects, int pageLogicalHeight,
+        int minimumPageHeight, int separatorHeight, Vector<int>& reserved) const;
     void computeFootnotes() const;
     void collectFootnoteData(float contentWidth);
     void measureFootnoteLines(Footnote&, float contentWidthCssPx) const;

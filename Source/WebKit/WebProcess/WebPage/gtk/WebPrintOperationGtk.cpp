@@ -1188,7 +1188,9 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                 for (auto& fn : footnotes) {
                     // A note truncated to zero lines is dropped entirely: it
                     // must not leave a call marker pointing at nothing.
-                    if (fn.dropped || fn.lines.isEmpty())
+                    // Continuation parts carry no call: the call is already on
+                    // the first part's page.
+                    if (fn.continued || fn.dropped || fn.lines.isEmpty())
                         continue;
                     if (fn.layoutPageWidth <= 0 || fn.layoutPageHeight <= 0)
                         continue;
