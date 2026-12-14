@@ -75,6 +75,7 @@
 #include "Settings.h"
 #include "StyleColorResolver.h"
 #include "StyleComputedStyle+GettersInlines.h"
+#include "StyleFillLayers.h"
 #include "StyleDocumentScope.h"
 #include "StylePrimitiveNumericTypes+Evaluation.h"
 #include "StyleResolver.h"
@@ -389,6 +390,7 @@ void PrintContext::begin(float width, float height)
     // Print parameters can change on reuse: drop per-print caches.
     m_runningStringsComputed = false;
     m_runningStringEntries.clear();
+    m_runningStringFlowRuns.clear();
     m_pageBlankComputed = false;
     m_pageBlank.clear();
     m_pageNames.clear();
@@ -1030,6 +1032,19 @@ static void collectRunningTextRuns(Node& node, const Style::ComputedStyle& style
                     }
                 }
             }
+            // A block boundary is a forced break for reflow, but only after
+            // some content; the root's first block starts the flow.
+            if (!handledLineBreak && !handledImage && element->renderer()
+                && element->renderer()->isRenderBlock()
+                && !runs.isEmpty() && !runs.last().lineBreak) {
+                PrintContext::RunningTextRun lineBreak;
+                lineBreak.lineBreak = true;
+                lineBreak.fontSize = childStyle->fontCascade().size();
+                lineBreak.fontWeight = static_cast<float>(childStyle->fontDescription().weight());
+                lineBreak.family = childStyle->fontDescription().firstFamily().name;
+                lineBreak.color = childStyle->color();
+                runs.append(WTF::move(lineBreak));
+            }
         }
         auto before = runs.size();
         if (!handledImage && !handledLineBreak)
@@ -1559,6 +1574,9 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
                                 if (auto* element = renderElement->element()) {
                                     if (auto* renderStyle = element->renderStyle())
                                         collectRunningTextRuns(*element, *renderStyle, runs);
+                                    // Keep the DOM-order model for reflow before
+                                    // the exact positioned model replaces `runs`.
+                                    m_runningStringFlowRuns.set(entry.name, runs);
                                     if (auto* rootBox = element->renderBox()) {
                                         auto rootRect = rootBox->absoluteBoundingBoxRect();
                                     // Exact print-layout text positions (the
@@ -1679,14 +1697,33 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
                                             bool hasBox = nested.background.isValid()
                                                 || nested.borderTop > 0 || nested.borderRight > 0
                                                 || nested.borderBottom > 0 || nested.borderLeft > 0;
-                                            if (hasBox && nested.width > 0 && nested.height > 0)
+                                            // The root box's background is
+                                            // captured separately; keeping it
+                                            // out of nestedBoxes lets plain text
+                                            // headers stay reflowable.
+                                            if (hasBox && nested.width > 0 && nested.height > 0 && box != renderBox)
                                                 runningStyle.nestedBoxes.append(WTF::move(nested));
                                         }
                                         for (auto* child = object.firstChildSlow(); child; child = child->nextSibling())
                                             collectBoxes(*child);
                                     };
                                     collectBoxes(*renderBox);
-
+                                    runningStyle.reflowable = style.writingMode().isHorizontal()
+                                        && runningStyle.nestedBoxes.isEmpty()
+                                        && !Style::hasImageInAnyLayer(style.backgroundLayers())
+                                        && !style.hasTransformRelatedProperty()
+                                        && style.filter().isNone()
+                                        && style.clipPath().isNone()
+                                        && style.boxShadow().isNone()
+                                        && !style.border().hasBorderRadius()
+                                        && renderBox->borderTop().toFloat() == 0.0f
+                                        && renderBox->borderRight().toFloat() == 0.0f
+                                        && renderBox->borderBottom().toFloat() == 0.0f
+                                        && renderBox->borderLeft().toFloat() == 0.0f
+                                        && renderBox->paddingTop().toFloat() == 0.0f
+                                        && renderBox->paddingRight().toFloat() == 0.0f
+                                        && renderBox->paddingBottom().toFloat() == 0.0f
+                                        && renderBox->paddingLeft().toFloat() == 0.0f;
                                 }
                                 m_runningStringStyles.set(entry.name, WTF::move(runningStyle));
                             }
@@ -1891,9 +1928,12 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
                                 box.contentWidth = std::max(box.backgroundWidth, runningStyle.contentWidth);
                                 box.contentHeight = std::max(box.backgroundHeight, runningStyle.contentHeight);
                             }
+                            box.reflowable = runningStyle.reflowable;
                         }
                         if (auto runsIt = m_runningStringRuns.find(AtomString { runningName }); runsIt != m_runningStringRuns.end())
                             box.runs = runsIt->value;
+                        if (auto flowIt = m_runningStringFlowRuns.find(AtomString { runningName }); flowIt != m_runningStringFlowRuns.end())
+                            box.flowRuns = flowIt->value;
                     }
                 }
                 if (auto it = boxIndexByName.find(name); it != boxIndexByName.end()) {

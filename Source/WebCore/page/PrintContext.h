@@ -138,7 +138,10 @@ public:
         float minHeight { 0 };
         float maxHeight { 0 };
         // Styled runs for `content: element(name)` (empty = paint `text`).
+        // `runs` is the exact positioned model; `flowRuns` is the DOM-order
+        // model used for reflow (it keeps <br>/block boundaries in order).
         Vector<RunningTextRun> runs;
+        Vector<RunningTextRun> flowRuns;
         // The running element's own background box (natural CSS px).
         Color background;
         float backgroundWidth { 0 };
@@ -147,6 +150,10 @@ public:
         RenderBox* renderer { nullptr };
         float contentWidth { 0 };
         float contentHeight { 0 };
+        // True when the running element is plain styled text/images with a
+        // solid background and can be reflowed at the margin-box width instead
+        // of uniformly scaled. Gradients, transforms and nested boxes stay false.
+        bool reflowable { false };
     };
     WEBCORE_EXPORT Vector<MarginBox> marginBoxesForPage(int pageIndex, size_t totalPages) const;
     WEBCORE_EXPORT WritingMode pageWritingMode() const;
@@ -256,9 +263,11 @@ private:
         RenderBox* renderer { nullptr };
         float contentWidth { 0 };
         float contentHeight { 0 };
+        bool reflowable { false };
     };
     mutable HashMap<AtomString, RunningStyle> m_runningStringStyles;
     mutable HashMap<AtomString, Vector<RunningTextRun>> m_runningStringRuns;
+    mutable HashMap<AtomString, Vector<RunningTextRun>> m_runningStringFlowRuns;
     // WebPrint: per-page blankness (for `@page :blank`), computed once.
     mutable bool m_pageBlankComputed { false };
     mutable Vector<bool> m_pageBlank;

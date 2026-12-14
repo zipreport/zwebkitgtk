@@ -761,7 +761,13 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                 // layout in one path.
                 bool hasPositionedRuns = !box.runs.isEmpty() && box.runs.first().positioned;
                 bool subtreeFits = maxLength <= 0 || contentWidth <= maxLength + 1.0f;
-                if (box.renderer && (subtreeFits || !hasPositionedRuns)) {
+                // Plan 009: reflow plain wide running content at the box width
+                // instead of uniformly shrinking the whole subtree. Fidelity
+                // content (gradients, transforms, nested boxes) keeps scaling.
+                bool reflow = box.reflowable && hasPositionedRuns && !subtreeFits
+                    && radians == 0 && !box.name.contains("-corner"_s)
+                    && !box.flowRuns.isEmpty();
+                if (box.renderer && !reflow) {
                     float rootLeft = anchor == Anchor::Center ? -rootWidth / 2.0f
                         : (anchor == Anchor::Right ? -rootWidth : 0.0f);
                     float rootTop = -rootHeight / 2.0f;
@@ -787,7 +793,7 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                     box.renderer->paint(foregroundInfo, paintOffset);
                     return;
                 }
-                if (hasPositionedRuns) {
+                if (hasPositionedRuns && !reflow) {
                     float rootLeft = anchor == Anchor::Center ? -rootWidth / 2.0f
                         : (anchor == Anchor::Right ? -rootWidth : 0.0f);
                     float rootTop = -rootHeight / 2.0f;
@@ -799,7 +805,11 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                         graphicsContext.rotate(radians);
                     if (fitScale != 1.0f)
                         graphicsContext.scale(fitScale);
+                    if (box.background.isValid() && box.background.isVisible())
+                        graphicsContext.fillRect(FloatRect(rootLeft, rootTop, rootWidth, rootHeight), box.background);
                     for (auto& run : box.runs) {
+                        if (run.lineBreak)
+                            continue;
                         if (run.image) {
                             graphicsContext.drawImage(*run.image,
                                 FloatRect(rootLeft + run.x * scaleX, rootTop + run.y * scaleY,
@@ -814,7 +824,8 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                     }
                     return;
                 }
-                if (!box.runs.isEmpty()) {
+                const auto& flowRuns = reflow ? box.flowRuns : box.runs;
+                if (!flowRuns.isEmpty()) {
                     // Styled runs (content: element(name)): wrap across runs,
                     // keeping each segment's font and colour.
                     struct Segment {
@@ -833,15 +844,15 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                     };
                     Vector<FontCascade> runFonts;
                     Vector<float> runSizes;
-                    for (auto& run : box.runs) {
+                    for (auto& run : flowRuns) {
                         runFonts.append(makeFont(run.fontSize, run.family, run.fontWeight, run.fontStyle));
                         runSizes.append((run.fontSize > 0 ? run.fontSize : fpx) * static_cast<float>(m_yDPI) / 96.0f);
                     }
                     Vector<Line> lines;
                     Line currentLine;
                     bool lineHasContent = false;
-                    for (unsigned fi = 0; fi < box.runs.size(); ++fi) {
-                        auto& run = box.runs[fi];
+                    for (unsigned fi = 0; fi < flowRuns.size(); ++fi) {
+                        auto& run = flowRuns[fi];
                         if (run.lineBreak) {
                             if (lineHasContent) {
                                 lines.append(WTF::move(currentLine));
@@ -903,12 +914,28 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                     if (!lines.isEmpty())
                         startBaseline = -(totalHeight - lines[0].maxFontSize * 1.2f) / 2.0f + lines[0].maxFontSize * 0.35f;
 
+                    // Reflow fits the width by construction. If the block is
+                    // taller than the margin band, scale it uniformly only to
+                    // fit the height (never shrink the width back).
+                    float bandHeight = 0;
+                    if (box.name.startsWith("top"_s))
+                        bandHeight = marginTopPx;
+                    else if (box.name.startsWith("bottom"_s))
+                        bandHeight = marginBottomPx;
+                    float heightScale = 1.0f;
+                    if (reflow && bandHeight > 0 && totalHeight > bandHeight) {
+                        heightScale = bandHeight / totalHeight;
+                        RELEASE_LOG(Printing, "WebPrint element() reflow: scaling %.2f to fit the margin band", heightScale);
+                    }
+
                     GraphicsContextStateSaver saver(graphicsContext);
                     if (clipRegion)
                         graphicsContext.clip(FloatRect(left - 1.0f, -10000.0f, (right - left) + 2.0f, paperHeightPx + 20000.0f));
                     graphicsContext.translate(x, y);
                     if (radians)
                         graphicsContext.rotate(radians);
+                    if (heightScale != 1.0f)
+                        graphicsContext.scale(heightScale);
                     float scaleX = static_cast<float>(m_xDPI) / 96.0f;
                     float scaleY = static_cast<float>(m_yDPI) / 96.0f;
                     float rootWidth = box.backgroundWidth * scaleX;
@@ -916,6 +943,18 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                     float rootLeft = anchor == Anchor::Center ? -rootWidth / 2.0f
                         : (anchor == Anchor::Right ? -rootWidth : 0.0f);
                     float rootTop = -rootHeight / 2.0f;
+                    if (box.background.isValid() && box.background.isVisible()) {
+                        float backgroundWidth = reflow
+                            ? (maxLength > 0 ? maxLength : rootWidth) : rootWidth;
+                        float backgroundHeight = reflow ? totalHeight : rootHeight;
+                        float backgroundLeft = reflow
+                            ? (anchor == Anchor::Center ? -backgroundWidth / 2.0f
+                                : (anchor == Anchor::Right ? -backgroundWidth : 0.0f))
+                            : rootLeft;
+                        float backgroundTop = reflow ? -totalHeight / 2.0f : rootTop;
+                        graphicsContext.fillRect(FloatRect(backgroundLeft, backgroundTop,
+                            backgroundWidth, backgroundHeight), box.background);
+                    }
                     for (auto& nested : box.nestedBoxes) {
                         float boxLeft = rootLeft + nested.x * scaleX;
                         float boxTop = rootTop + nested.y * scaleY;
