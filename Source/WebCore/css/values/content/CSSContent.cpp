@@ -53,6 +53,14 @@ void Serialize<ContentCounterFunctionParameters>::operator()(StringBuilder& buil
     });
 }
 
+void Serialize<ContentTargetCounterParameters>::operator()(StringBuilder& builder, const SerializationContext& context, const ContentTargetCounterParameters& value)
+{
+    builder.append("attr("_s);
+    serializationForCSS(builder, context, value.attribute);
+    builder.append("), "_s);
+    serializationForCSS(builder, context, value.counterName);
+}
+
 void Serialize<ContentCountersFunctionParameters>::operator()(StringBuilder& builder, const SerializationContext& context, const ContentCountersFunctionParameters& value)
 {
     serializationForCSS(builder, context, CommaSeparatedTuple<CustomIdent, String, std::optional<CounterStyle>> {

@@ -170,6 +170,15 @@ static RenderPtr<RenderObject> createContentRenderer(const Style::Content::Count
     return createRenderer<RenderCounter>(document, value);
 }
 
+static RenderPtr<RenderObject> createContentRenderer(const Style::Content::TargetCounter&, const String& altText, Document& document, const Style::ComputedStyle&)
+{
+    // Phase 2 placeholder: renders empty until the page number is resolved in a
+    // later layout pass (Phase 3).
+    auto contentRenderer = createRenderer<RenderTextFragment>(document, String { "0"_s });
+    contentRenderer->setAltText(altText);
+    return contentRenderer;
+}
+
 static RenderPtr<RenderObject> createContentRenderer(const Style::Content::Quote& value, const String&, Document& document, const Style::ComputedStyle& pseudoStyle)
 {
     auto contentRenderer = createRenderer<RenderQuote>(document, Style::ComputedStyle::createStyleInheritingFromPseudoStyle(pseudoStyle), value.quote);

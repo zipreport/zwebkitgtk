@@ -1389,6 +1389,7 @@ radial
 attr
 counter
 counters
+target-counter
 
 // clip
 rect
