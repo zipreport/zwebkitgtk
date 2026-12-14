@@ -1062,21 +1062,24 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                         totalHeight += fn.lines.size() * fn.lineSpacing * layoutToDevice;
                     float startY = usableBottom;
                     float footnoteScale = 1.0f;
+                    // The footer margin top is also the fallback clip: the
+                    // scale is expected to fit, so only a 1px rounding clip is
+                    // allowed. A larger clip could hide text instead of
+                    // shrinking it.
+                    float footerTop = static_cast<float>(paperHeightPx - marginBottomPx * 0.5f) - 2.0f;
                     if (fallback) {
                         // Fallback: the available band is contentBottom..footerTop
                         // (the bottom margin). Shrink the stored line model to fit
                         // instead of growing upwards past the content box: scale
                         // the font and the line advance together so the note keeps
-                        // its line breaks. Below 0.5 it cannot fit legibly; clamp
-                        // at 0.5 and accept that the tail may enter the footer
-                        // margin.
-                        float footerTop = static_cast<float>(paperHeightPx - marginBottomPx * 0.5f) - 2.0f;
+                        // its line breaks. There is no minimum scale: a very long
+                        // unsupported-shape note may be tiny, but it stays on the
+                        // page and all its words remain. A tiny scale would be
+                        // unreadable; log it so the limitation is visible.
                         float available = std::max(lineH, footerTop - contentBottom);
                         if (totalHeight > available) {
-                            float needed = available / totalHeight;
-                            footnoteScale = std::max(0.5f, needed);
-                            if (needed < 0.5f)
-                                RELEASE_LOG(Printing, "WebPrint footnote fallback: needs %.0f%% of the margin band, clamped at 50%%", needed * 100.0f);
+                            footnoteScale = std::min(1.0f, available / totalHeight);
+                            RELEASE_LOG(Printing, "WebPrint footnote fallback: scaling note to %.2f (%.0f%% of the margin band)", footnoteScale, footnoteScale * 100.0f);
                             startY = contentBottom;
                         }
                     }
@@ -1086,6 +1089,9 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                     if (!fallback)
                         graphicsContext.clip(FloatRect(contentLeft, usableBottom,
                             contentRight - contentLeft, std::max(0.0f, contentBottom - usableBottom)));
+                    else
+                        graphicsContext.clip(FloatRect(contentLeft, 0,
+                            contentRight - contentLeft, footerTop + 1.0f));
                     for (auto& fn : footnotes) {
                         if (fn.lines.isEmpty())
                             continue;

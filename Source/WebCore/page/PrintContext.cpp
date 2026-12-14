@@ -58,6 +58,8 @@
 #include "LayoutIntegrationInlineContent.h"
 #include "LayoutIntegrationLineLayout.h"
 #include "RenderObject.h"
+#include "RenderReplaced.h"
+#include "RenderText.h"
 #include "StyleProperties.h"
 #include "StyleRule.h"
 #include "TextRun.h"
@@ -272,9 +274,9 @@ void PrintContext::computePageRectsWithPageSizeInternal(const FloatSize& pageSiz
         // document rect. Keep the document bound when the measurement is not
         // usable so the solver can never emit zero page slices.
         int solverContentEnd = blockDirectionEnd;
-        int measuredContentEnd = measuredContentBlockEnd(*view);
-        if (measuredContentEnd > blockDirectionStart)
-            solverContentEnd = std::min(blockDirectionEnd, measuredContentEnd);
+        int measuredInkEnd = measuredContentInkEnd(*view);
+        if (measuredInkEnd > blockDirectionStart)
+            solverContentEnd = std::min(blockDirectionEnd, measuredInkEnd);
 
         Vector<std::pair<int, float>> footnoteEntries; // document top, measured height
         for (auto& entry : m_footnotes)
@@ -340,11 +342,27 @@ void PrintContext::computePageRectsWithPageSizeInternal(const FloatSize& pageSiz
             }
 
             if (!converged) {
-                // Restore the base slices (not the last unstable pass) so the
-                // page count cannot drift; the painter uses the margin fallback.
-                m_pageRects = basePageRects;
+                // Publish bounded uniform slices instead of the page-rounded
+                // base rects or the last unstable pass. The base rects reach
+                // the page-sized document bottom and reintroduce the blank
+                // trailing page; full-height slices without reservation keep
+                // membership deterministic while the painter uses the bottom
+                // margin fallback (no shortened band to mismatch).
+                Vector<IntRect> boundedSlices;
+                int pageLogicalLeft = inlineDirectionEnd > inlineDirectionStart
+                    ? inlineDirectionStart : inlineDirectionStart - pageLogicalWidth;
+                int cursor = blockDirectionStart;
+                while (cursor < solverContentEnd) {
+                    int height = std::min(pageLogicalHeight, solverContentEnd - cursor);
+                    boundedSlices.append(IntRect(pageLogicalLeft, cursor, pageLogicalWidth, height));
+                    cursor += pageLogicalHeight;
+                }
+                if (!boundedSlices.isEmpty())
+                    m_pageRects = WTF::move(boundedSlices);
+                else
+                    m_pageRects = basePageRects;
                 m_footnoteReflowFallback = true;
-                RELEASE_LOG(Printing, "WebPrint footnotes: pagination did not converge");
+                RELEASE_LOG(Printing, "WebPrint footnotes: pagination did not converge; using %zu bounded slices", m_pageRects.size());
             } else {
                 m_pageRects.clear();
                 int pageLogicalLeft = inlineDirectionEnd > inlineDirectionStart
@@ -858,16 +876,22 @@ static bool isFootnoteStyle(const Style::ComputedStyle& style)
     return false;
 }
 
-int PrintContext::measuredContentBlockEnd(RenderView& view) const
+int PrintContext::measuredContentInkEnd(RenderView& view) const
 {
-    // documentRect() is page-sized in print, so it cannot bound the pagination
-    // solver: using it emits an empty slice after the last real page. Walk the
-    // render tree instead. Normal flow, floats and positioned boxes are all
-    // content (a float may legitimately sit on a later page) and their text is
-    // covered by the box/line-box rects; the hidden footnote renderers are not.
-    const int viewportBottom = view.documentRect().maxY();
+    // Bound the pagination solver by ink, not by block-box bottoms. A
+    // page-height wrapper (html/body and a height:100% content div) stretches
+    // its box to the page edge but has no ink at that edge; treating the box
+    // bottom as content emits a blank trailing page. Only text line boxes and
+    // replaced content count as ink: backgrounds and borders deliberately do
+    // not, and there is no block-box fallback because it would re-include the
+    // wrapper.
+    const int viewportBottom = view.documentRect().y();
     int measured = std::numeric_limits<int>::min();
     bool found = false;
+    auto consider = [&](int bottom) {
+        measured = std::max(measured, bottom);
+        found = true;
+    };
 
     std::function<void(RenderObject&)> walk = [&](RenderObject& object) {
         if (is<RenderView>(object)) {
@@ -875,29 +899,41 @@ int PrintContext::measuredContentBlockEnd(RenderView& view) const
         } else if (auto* renderElement = dynamicDowncast<RenderElement>(object)) {
             if (isFootnoteStyle(renderElement->style()))
                 return;
-            auto rect = object.absoluteBoundingBoxRect();
-            // Print stretches the html/body containers towards the page height,
-            // so their own rect is not content. Their content is still measured
-            // through the descendant boxes/line boxes walked below.
-            bool pageContainer = false;
-            if (auto* element = renderElement->element())
-                pageContainer = element->hasTagName(HTMLNames::htmlTag) || element->hasTagName(HTMLNames::bodyTag);
-            if (!pageContainer) {
-                measured = std::max(measured, rect.maxY());
-                found = true;
-            }
-        } else {
-            auto rect = object.absoluteBoundingBoxRect();
-            if (!rect.isEmpty()) {
-                measured = std::max(measured, rect.maxY());
-                found = true;
+        }
+
+        // Exact print-layout text positions: the inline display boxes carry
+        // line rects. Reuse the conversion used by the positioned-run walk in
+        // marginBoxesForPage.
+        if (auto* flow = dynamicDowncast<RenderBlockFlow>(object)) {
+            if (auto* lineLayout = flow->inlineLayout()) {
+                if (auto* content = lineLayout->inlineContent()) {
+                    auto contentOrigin = flow->localToAbsolute(FloatPoint(flow->contentBoxRect().x(), flow->contentBoxRect().y()));
+                    for (auto& displayBox : content->displayContent().boxes) {
+                        if (!displayBox.isText() || !displayBox.text().length())
+                            continue;
+                        auto rect = displayBox.visualRectIgnoringBlockDirection();
+                        consider(static_cast<int>(ceilf(contentOrigin.y() + rect.maxY())));
+                    }
+                }
             }
         }
+
+        // Legacy inline layout and plain text renderers: the renderer's own
+        // box is the text ink. Replaced content (images, canvas, SVG, video)
+        // is ink too, so measure the base class rather than RenderImage only.
+        if (dynamicDowncast<RenderText>(object) || dynamicDowncast<RenderReplaced>(object)) {
+            auto rect = object.absoluteBoundingBoxRect();
+            if (!rect.isEmpty())
+                consider(rect.maxY());
+        }
+
         for (auto* child = object.firstChildSlow(); child; child = child->nextSibling())
             walk(*child);
     };
     walk(view);
 
+    // No text or image content: a one-page document. documentRect().y() is the
+    // block-direction start for the horizontal solver that calls this.
     if (!found)
         return viewportBottom;
     return measured;

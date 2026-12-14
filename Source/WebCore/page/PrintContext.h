@@ -259,7 +259,7 @@ private:
     void collectFootnoteData(float contentWidth);
     void measureFootnoteLines(Footnote&, float contentWidthCssPx) const;
     bool footnoteReflowSupported() const;
-    int measuredContentBlockEnd(RenderView&) const;
+    int measuredContentInkEnd(RenderView&) const;
     // Captured while computing page rects; reset in begin() before reuse.
     float m_basePageHeight { 0 }; // layout px
     bool m_oneTilePerPage { false };
