@@ -47,9 +47,15 @@ GTK4=ON ./build.sh                  # builds zwebkitgtk:2.54.5-gtk4-ON
 JOBS=8 GTK4=ON ./build.sh           # default ninja parallelism
 ```
 
-The consumer (zpdf) mounts/uses this image or its `/build` tree; its
-`engine/setup-runtime.sh` stages the helper processes and injected bundle into
-the runtime container, and `engine/webkit.lock` pins the release.
+Consumers use this image or its `/build` tree. The Python bindings project
+(`zipreport/pyzwebkitgtk`) provides `scripts/setup-runtime.sh` to stage the
+helper processes and injected bundle into the runtime container; the reference
+consumer (`zipreport/webprint`) pins the release in `engine/webkit.lock`.
+
+## Release/support docs
+
+See the repository root for `README.md`, `SUPPORT.md`, `RELEASING.md`,
+`CHANGELOG.md` and `SECURITY.md`.
 
 ## Verifying
 

@@ -1,17 +1,16 @@
 # Tracking upstream WebKitGTK
 
-WebPrint targets specific **WebKitGTK stable releases** (even minor: 2.52, 2.54,
-…); odd minors (2.53, 2.55) are development snapshots. We keep our delta small,
-rebasable, and (where possible) upstreamable.
+ZWebKitGTK targets specific **WebKitGTK stable releases** (even minor: 2.52,
+2.54, …); odd minors (2.53, 2.55) are development snapshots. We keep our delta
+small, rebasable, and (where possible) upstreamable.
 
 ## Current pin
 
 - `PIN` = **2.54.5** — the **only supported line**. 2.52.6 support was dropped.
 - Fork: `zipreport/zwebkitgtk` (private).
-- Image CI builds the pin from the tarball (`scripts/ci-build-test.sh`), so the
-  gate always runs against `PIN`. The interactive dev container still carries
-  the 2.54.1 build in `/build/build254`; rebuild it at the pin before local
-  iteration (the `webkit-dev` container is not versioned by a script).
+- Release tags are `zwebkitgtk-<version>-rN`; the current release is
+  `zwebkitgtk-2.54.5-r2` (69 patches). The fork's `.github/workflows/verify.yml`
+  verifies the series against `PIN`; build via `GTK4=ON ./build.sh`.
 
 ## Branches (fork = code review surface)
 
@@ -41,14 +40,14 @@ adopts the `Ref` types; two consumer loops in `PrintContext.cpp` follow
 (`auto&` instead of `auto*` over `pageRules()`/`matchedPageRules()`).
 
 Verification: the regenerated series applies to pristine 2.54.5 with zero
-rejects, reproduces the tree byte-for-byte, `regen.sh --check` reports 51 files
-/ 113 hunks, and all C++ mutation patches apply.
+rejects, reproduces the tree byte-for-byte, `regen.sh --check` reports 52 files
+/ 115 hunks (69 patches), and all C++ mutation patches apply.
 
-The fork was brought forward too: `master` and `webprint/paged-media-2.54` now
-carry the 68 logical commits on the 2.54.5 snapshot (the previous state was
-stale at patch 0026 and is preserved as tag `webprint-2.54.1-r1`);
-`upstream` and `webkitgtk-2.54.5` point at the pristine snapshot, and
-`webprint-2.54.5-r1` tags the 68-patch tree; `zwebkitgtk-2.54.5-r2` tags the current 69-patch tree (patch 0069: target-counter measure-only pass).
+The fork history carries the 69 logical delta commits on the 2.54.5 snapshot
+(`master` and `webprint/paged-media-2.54`); the previous 68-patch state is
+preserved as `zwebkitgtk-2.54.5-r1`/`webprint-2.54.5-r1`; `upstream` and
+`webkitgtk-2.54.5` point at the pristine snapshot, and `zwebkitgtk-2.54.5-r2`
+tags the current 69-patch tree (patch 0069: target-counter measure-only pass).
 
 **Historical: rebase to 2.54.1 (performed)
 
@@ -79,7 +78,7 @@ Port notes (2.54.1 refactored the value model):
 
 **Runtime staging:** the uninstalled 6.0 library loads helper processes from
 `/usr/local/libexec/webkitgtk-6.0`, so to run a from-source build:
-`BUILD_DIR=<build dir> zpdf/engine/setup-runtime.sh`, then point
+`BUILD_DIR=<build dir> <pyzwebkitgtk>/scripts/setup-runtime.sh`, then point
 `LD_LIBRARY_PATH`/`GI_TYPELIB_PATH`/`WEBKIT_EXEC_PATH` at that directory.
 The 2.52.6 build tree is kept only for archaeology; `PIN` names the supported
 release and image CI is authoritative.
