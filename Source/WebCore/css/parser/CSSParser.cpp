@@ -1746,6 +1746,11 @@ void CSSParser::consumeBlockContent(CSSParserTokenRange range, StyleRuleType rul
 
     std::unique_ptr<ParsedPropertyVector> initialDeclarationBlock;
     auto storeDeclarations = [&] {
+        // Page declarations must accumulate across nested margin at-rules;
+        // wrapping them into StyleRuleNestedDeclarations would drop everything
+        // declared after the first margin box.
+        if (ruleType == StyleRuleType::Page)
+            return;
         // We don't wrap the first declaration block, we store it until the end of the style rule.
         // For @function we always use the declaration block.
         if (!initialDeclarationBlock && ruleType != StyleRuleType::Function) {
