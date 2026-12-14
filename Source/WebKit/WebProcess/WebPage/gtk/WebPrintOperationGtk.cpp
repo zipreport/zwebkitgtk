@@ -781,6 +781,15 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                     graphicsContext.translate(x, y);
                     if (radians)
                         graphicsContext.rotate(radians);
+                    if (box.background.isValid() && box.background.isVisible()
+                        && box.backgroundWidth > 0 && box.backgroundHeight > 0) {
+                        float backgroundWidth = box.backgroundWidth * static_cast<float>(m_xDPI) / 96.0f;
+                        float backgroundHeight = box.backgroundHeight * static_cast<float>(m_yDPI) / 96.0f;
+                        float backgroundLeft = anchor == Anchor::Center ? -backgroundWidth / 2.0f
+                            : (anchor == Anchor::Right ? -backgroundWidth : 0.0f);
+                        graphicsContext.fillRect(FloatRect(backgroundLeft, -backgroundHeight / 2.0f,
+                            backgroundWidth, backgroundHeight), box.background);
+                    }
                     float yCursor = startBaseline;
                     for (auto& line : lines) {
                         float originX = anchor == Anchor::Center ? -line.width / 2.0f

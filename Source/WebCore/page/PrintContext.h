@@ -115,6 +115,10 @@ public:
         float maxHeight { 0 };
         // Styled runs for `content: element(name)` (empty = paint `text`).
         Vector<RunningTextRun> runs;
+        // The running element's own background box (natural CSS px).
+        Color background;
+        float backgroundWidth { 0 };
+        float backgroundHeight { 0 };
     };
     WEBCORE_EXPORT Vector<MarginBox> marginBoxesForPage(int pageIndex, size_t totalPages) const;
     WEBCORE_EXPORT WritingMode pageWritingMode() const;
@@ -190,6 +194,9 @@ private:
         String family;
         String fontStyle;
         Color color;
+        Color background;
+        float backgroundWidth { 0 };
+        float backgroundHeight { 0 };
     };
     mutable HashMap<AtomString, RunningStyle> m_runningStringStyles;
     mutable HashMap<AtomString, Vector<RunningTextRun>> m_runningStringRuns;

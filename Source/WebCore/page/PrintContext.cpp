@@ -61,6 +61,7 @@
 #include <wtf/text/StringBuilder.h>
 #include "RenderView.h"
 #include "Settings.h"
+#include "StyleColorResolver.h"
 #include "StyleComputedStyle+GettersInlines.h"
 #include "StyleDocumentScope.h"
 #include "StylePrimitiveNumericTypes+Evaluation.h"
@@ -1046,6 +1047,15 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
                                 if (auto slope = style.fontDescription().fontStyleSlope(); slope && *slope)
                                     runningStyle.fontStyle = "italic"_s;
                                 runningStyle.color = style.color();
+                                if (auto* renderBox = dynamicDowncast<RenderBox>(*renderElement)) {
+                                    Style::ColorResolver colorResolver { style };
+                                    auto background = colorResolver.colorResolvingCurrentColor(style.backgroundColor());
+                                    if (background.isValid() && background.isVisible()) {
+                                        runningStyle.background = background;
+                                        runningStyle.backgroundWidth = renderBox->borderBoxWidth().toFloat();
+                                        runningStyle.backgroundHeight = renderBox->borderBoxHeight().toFloat();
+                                    }
+                                }
                                 m_runningStringStyles.set(entry.name, WTF::move(runningStyle));
                             }
                             m_runningStringEntries.append({ entry.name, renderElement->absoluteBoundingBoxRect().y(), value });
@@ -1239,6 +1249,11 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
                                 box.fontWeight = runningStyle.fontWeight;
                             if (!isSpecified(CSSPropertyColor) && runningStyle.color.isValid())
                                 box.color = runningStyle.color;
+                            if (!isSpecified(CSSPropertyBackgroundColor) && runningStyle.background.isValid()) {
+                                box.background = runningStyle.background;
+                                box.backgroundWidth = runningStyle.backgroundWidth;
+                                box.backgroundHeight = runningStyle.backgroundHeight;
+                            }
                         }
                         if (auto runsIt = m_runningStringRuns.find(AtomString { runningName }); runsIt != m_runningStringRuns.end())
                             box.runs = runsIt->value;
@@ -1251,6 +1266,9 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
                     if (isSpecified(CSSPropertyContent)) {
                         previous.text = box.text;
                         previous.runs = box.runs;
+                        previous.background = box.background;
+                        previous.backgroundWidth = box.backgroundWidth;
+                        previous.backgroundHeight = box.backgroundHeight;
                     }
                     if (isSpecified(CSSPropertyFontSize))
                         previous.fontSize = box.fontSize;
