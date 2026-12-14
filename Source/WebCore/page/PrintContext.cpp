@@ -432,6 +432,11 @@ void PrintContext::restoreRunningElementStyles()
             entry.element->removeAttribute(HTMLNames::styleAttr);
     }
     m_runningElementStyles.clear();
+    for (auto& clone : m_runningElementClones) {
+        if (clone)
+            clone->remove();
+    }
+    m_runningElementClones.clear();
 }
 
 void PrintContext::begin(float width, float height)
@@ -476,12 +481,24 @@ void PrintContext::begin(float width, float height)
     restoreRunningElementStyles();
     if (m_runningElementWidth > 0) {
         if (auto* document = frame->document()) {
+            Vector<std::pair<RefPtr<Element>, String>> cloneSources;
             std::function<void(Element&)> constrain = [&](Element& element) {
                 if (auto* renderStyle = element.renderStyle()) {
                     auto left = renderStyle->left().tryFixed();
                     if (renderStyle->position() == PositionType::Absolute
                         && left && left->unresolvedValue() < -99999) {
                         if (auto* renderBox = dynamicDowncast<RenderBox>(element.renderer())) {
+                            if (runningElementNeedsSubtreeLayout(*renderBox)) {
+                                String runningName;
+                                for (auto& entry : renderStyle->stringSet().values()) {
+                                    if (entry.usesContent) {
+                                        runningName = entry.name;
+                                        break;
+                                    }
+                                }
+                                if (!runningName.isEmpty() && !m_runningElementWidths.isEmpty())
+                                    cloneSources.append({ &element, runningName });
+                            }
                             if (renderBox->borderBoxWidth().toFloat() > m_runningElementWidth
                                 && runningElementNeedsSubtreeLayout(*renderBox)) {
                                 bool hadStyle = element.hasAttribute(HTMLNames::styleAttr);
@@ -504,6 +521,38 @@ void PrintContext::begin(float width, float height)
             };
             if (auto* root = document->documentElement())
                 constrain(*root);
+
+            // Plan 011: one clone per distinct margin-box width. The clone's
+            // inline position:running(name__wprintWIDTH) gives the existing
+            // name-keyed capture a unique layout; the painter selects by width.
+            for (auto& [source, runningName] : cloneSources) {
+                for (float width : m_runningElementWidths) {
+                    if (width <= 0 || std::abs(width - m_runningElementWidth) < 0.5f)
+                        continue;
+                    RefPtr<Node> cloneNode = source->cloneNode(true);
+                    RefPtr<Element> clone = dynamicDowncast<Element>(cloneNode.get());
+                    if (!clone)
+                        continue;
+                    clone->removeAttribute(HTMLNames::idAttr);
+                    String original = clone->getAttribute(HTMLNames::styleAttr);
+                    StringBuilder style;
+                    style.append(original);
+                    if (!original.isEmpty())
+                        style.append(';');
+                    style.append("top:0;position:running("_s);
+                    style.append(runningName);
+                    style.append("__wprint"_s);
+                    // The width suffix must be a valid CSS ident (no dot).
+                    style.append(String::number(static_cast<int>(width + 0.5f)));
+                    style.append(");width:"_s);
+                    style.append(String::number(width));
+                    style.append("px"_s);
+                    clone->setAttribute(HTMLNames::styleAttr, AtomString(style.toString()));
+                    if (auto* root = document->documentElement())
+                        root->appendChild(*clone);
+                    m_runningElementClones.append(WTF::move(clone));
+                }
+            }
         }
     }
 
@@ -2017,6 +2066,46 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
                             }
                             box.reflowable = runningStyle.reflowable;
                         }
+                        // Plan 011: collect the original and every __wprint
+                        // clone keyed by its laid-out width.
+                        box.layouts.clear();
+                        String clonePrefix = makeString(runningName, "__wprint"_s);
+                        for (auto& [styleName, styleValue] : m_runningStringStyles) {
+                            String keyString = styleName;
+                            float layoutWidth = 0;
+                            if (keyString == runningName) {
+                                layoutWidth = styleValue.backgroundWidth > 0
+                                    ? styleValue.backgroundWidth : m_runningElementWidth;
+                            } else if (keyString.startsWith(clonePrefix)) {
+                                bool ok = false;
+                                double parsed = keyString.substring(clonePrefix.length()).toDouble(&ok);
+                                if (!ok || parsed <= 0)
+                                    continue;
+                                // Use the actual laid-out width; the suffix is
+                                // rounded only to stay a valid CSS ident.
+                                layoutWidth = styleValue.backgroundWidth > 0
+                                    ? styleValue.backgroundWidth : static_cast<float>(parsed);
+                            } else {
+                                continue;
+                            }
+                            RunningLayout layout;
+                            layout.width = layoutWidth;
+                            if (auto runsIt = m_runningStringRuns.find(styleName); runsIt != m_runningStringRuns.end())
+                                layout.runs = runsIt->value;
+                            if (auto flowIt = m_runningStringFlowRuns.find(styleName); flowIt != m_runningStringFlowRuns.end())
+                                layout.flowRuns = flowIt->value;
+                            layout.background = styleValue.background;
+                            layout.backgroundWidth = styleValue.backgroundWidth;
+                            layout.backgroundHeight = styleValue.backgroundHeight;
+                            layout.nestedBoxes = styleValue.nestedBoxes;
+                            layout.renderer = styleValue.renderer;
+                            layout.contentWidth = std::max(styleValue.backgroundWidth, styleValue.contentWidth);
+                            layout.contentHeight = std::max(styleValue.backgroundHeight, styleValue.contentHeight);
+                            layout.reflowable = styleValue.reflowable;
+                            box.layouts.append(WTF::move(layout));
+                        }
+                        std::sort(box.layouts.begin(), box.layouts.end(),
+                            [](auto& a, auto& b) { return a.width < b.width; });
                         if (auto runsIt = m_runningStringRuns.find(AtomString { runningName }); runsIt != m_runningStringRuns.end())
                             box.runs = runsIt->value;
                         if (auto flowIt = m_runningStringFlowRuns.find(AtomString { runningName }); flowIt != m_runningStringFlowRuns.end())
@@ -2030,6 +2119,7 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
                     if (isSpecified(CSSPropertyContent)) {
                         previous.text = box.text;
                         previous.runs = box.runs;
+                        previous.flowRuns = box.flowRuns;
                         previous.background = box.background;
                         previous.backgroundWidth = box.backgroundWidth;
                         previous.backgroundHeight = box.backgroundHeight;
@@ -2037,6 +2127,8 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
                         previous.renderer = box.renderer;
                         previous.contentWidth = box.contentWidth;
                         previous.contentHeight = box.contentHeight;
+                        previous.reflowable = box.reflowable;
+                        previous.layouts = box.layouts;
                     }
                     if (isSpecified(CSSPropertyFontSize))
                         previous.fontSize = box.fontSize;

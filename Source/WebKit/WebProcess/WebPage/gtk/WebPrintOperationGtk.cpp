@@ -669,13 +669,47 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                 return font;
             };
 
-            auto drawBox = [&](const PrintContext::MarginBox& box, float left, float right, float y, Anchor fallback, float radians, bool clipRegion, float maxLength) {
+            auto drawBox = [&](PrintContext::MarginBox box, float left, float right, float y, Anchor fallback, float radians, bool clipRegion, float maxLength) {
                 if (box.text.isEmpty())
                     return;
                 Anchor anchor = resolveAnchor(box, fallback);
                 // Resolve the used box width (CSS px -> device px; min-width wins
                 // over max-width per CSS 2.1 10.4).
                 float cssToDeviceX = static_cast<float>(m_xDPI) / 96.0f;
+                // Plan 011: pick the layout for this box's used width.
+                if (!box.layouts.isEmpty()) {
+                    float targetWidth = box.width > 0 ? box.width
+                        : ((maxLength > 0 ? maxLength : (right - left)) / cssToDeviceX);
+                    if (box.maxWidth > 0 && targetWidth > box.maxWidth)
+                        targetWidth = box.maxWidth;
+                    if (box.minWidth > 0 && targetWidth < box.minWidth)
+                        targetWidth = box.minWidth;
+                    const PrintContext::RunningLayout* below = nullptr;
+                    const PrintContext::RunningLayout* above = nullptr;
+                    for (auto& layout : box.layouts) {
+                        if (layout.width <= targetWidth + 0.5f
+                            && (!below || layout.width > below->width))
+                            below = &layout;
+                        if (layout.width >= targetWidth - 0.5f
+                            && (!above || layout.width < above->width))
+                            above = &layout;
+                    }
+                    const PrintContext::RunningLayout* chosen = below ? below : above;
+                    if (!chosen)
+                        chosen = &box.layouts.last();
+                    if (chosen) {
+                        box.runs = chosen->runs;
+                        box.flowRuns = chosen->flowRuns;
+                        box.background = chosen->background;
+                        box.backgroundWidth = chosen->backgroundWidth;
+                        box.backgroundHeight = chosen->backgroundHeight;
+                        box.nestedBoxes = chosen->nestedBoxes;
+                        box.renderer = chosen->renderer;
+                        box.contentWidth = chosen->contentWidth;
+                        box.contentHeight = chosen->contentHeight;
+                        box.reflowable = chosen->reflowable;
+                    }
+                }
                 if ((box.width > 0 || box.minWidth > 0 || box.maxWidth > 0) && (right - left) > 0) {
                     float usedW = box.width > 0 ? box.width * cssToDeviceX : (right - left);
                     if (box.maxWidth > 0 && usedW > box.maxWidth * cssToDeviceX)
@@ -722,12 +756,10 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                 // band; scale it down to fit rather than spilling into the page
                 // content. Corners are excluded (their band is a side margin).
                 float bandHeight = 0;
-                if (!box.name.contains("-corner"_s)) {
-                    if (box.name.startsWith("top"_s))
-                        bandHeight = marginTopPx;
-                    else if (box.name.startsWith("bottom"_s))
-                        bandHeight = marginBottomPx;
-                }
+                if (box.name.startsWith("top"_s))
+                    bandHeight = marginTopPx;
+                else if (box.name.startsWith("bottom"_s))
+                    bandHeight = marginBottomPx;
                 if (bandHeight > 0) {
                     float fullHeight = std::max(box.backgroundHeight, box.contentHeight) * scaleY;
                     if (fullHeight > bandHeight)

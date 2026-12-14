@@ -7003,9 +7003,29 @@ void WebPage::beginPrinting(FrameIdentifier frameID, const PrintInfo& printInfo)
 
     auto computedPageSize = printContext->computedPageSize(FloatSize(printInfo.availablePaperWidth, printInfo.availablePaperHeight), printInfo.margin);
 
-    // Plan 010: the usable width is in points; the margin-box third (top-left/
-    // center/right) in CSS px is (availablePaperWidth * 96/72) / 3.
-    printContext->setRunningElementWidth(printInfo.availablePaperWidth * (96.0f / 72.0f) / 3.0f);
+    // Plan 010/011: usable widths are in points. The top/bottom margin-box
+    // third, corners, side boxes and the full width all need their own layout.
+    {
+        float css = 96.0f / 72.0f;
+        float full = printInfo.availablePaperWidth * css;
+        Vector<float> candidates { full / 3.0f,
+            printInfo.margin.left() * css, printInfo.margin.right() * css,
+            printInfo.availablePaperHeight * css, full };
+        Vector<float> widths;
+        for (float candidate : candidates) {
+            bool duplicate = false;
+            for (float existing : widths) {
+                if (std::abs(existing - candidate) < 0.5f) {
+                    duplicate = true;
+                    break;
+                }
+            }
+            if (!duplicate && candidate > 0)
+                widths.append(candidate);
+        }
+        printContext->setRunningElementWidths(widths);
+        printContext->setRunningElementWidth(widths.isEmpty() ? 0 : widths.first());
+    }
     printContext->begin(computedPageSize.width(), computedPageSize.height());
 
     // PrintContext::begin() performed a synchronous layout which might have executed a

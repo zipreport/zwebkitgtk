@@ -118,6 +118,22 @@ public:
         Color borderLeftColor;
     };
 
+    // WebPrint: one resolved `content: element(name)` layout for a specific
+    // margin-box width. Plan 011 keeps one per distinct width.
+    struct RunningLayout {
+        float width { 0 }; // CSS px
+        Vector<RunningTextRun> runs;
+        Vector<RunningTextRun> flowRuns;
+        Color background;
+        float backgroundWidth { 0 };
+        float backgroundHeight { 0 };
+        Vector<RunningBox> nestedBoxes;
+        RenderBox* renderer { nullptr };
+        float contentWidth { 0 };
+        float contentHeight { 0 };
+        bool reflowable { false };
+    };
+
     // WebPrint: CSS Paged Media margin boxes (@page { @top-left { .. } }) that
     // match the given page, with `content` resolved (strings + counters).
     struct MarginBox {
@@ -154,6 +170,8 @@ public:
         // solid background and can be reflowed at the margin-box width instead
         // of uniformly scaled. Gradients, transforms and nested boxes stay false.
         bool reflowable { false };
+        // Per-width layouts for this running element, keyed by `width`.
+        Vector<RunningLayout> layouts;
     };
     WEBCORE_EXPORT Vector<MarginBox> marginBoxesForPage(int pageIndex, size_t totalPages) const;
     WEBCORE_EXPORT WritingMode pageWritingMode() const;
@@ -206,6 +224,8 @@ public:
     // print layout so their subtrees reflow instead of being scaled. CSS px;
     // 0 disables the pass. Originals are restored in end().
     void setRunningElementWidth(float cssPx) { m_runningElementWidth = cssPx; }
+    // WebPrint: additional margin-box widths to clone/layout per box (plan 011).
+    void setRunningElementWidths(const Vector<float>& widths) { m_runningElementWidths = widths; }
 
     // WebPrint: element id -> 1-based page, the basis for target-counter
     // (cross-references). Computed from the laid-out page rects.
@@ -279,6 +299,8 @@ private:
         bool hadStyle { false };
     };
     Vector<RunningElementStyle> m_runningElementStyles;
+    Vector<RefPtr<Element>> m_runningElementClones;
+    Vector<float> m_runningElementWidths; // CSS px candidates (plan 011)
     float m_runningElementWidth { 0 }; // CSS px; 0 = disabled
     void restoreRunningElementStyles();
     // WebPrint: per-page blankness (for `@page :blank`), computed once.
