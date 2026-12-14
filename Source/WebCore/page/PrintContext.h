@@ -204,6 +204,8 @@ public:
         // the call's line with the note; `Block` is parsed but treated as Auto
         // until the flow rework lands (documented in plans/013).
         FootnotePolicy policy { FootnotePolicy::Auto };
+        // The note element, so a dropped note can hide its generated call.
+        RefPtr<Element> element;
         // Set when truncation leaves no line: the note is dropped from both the
         // footnote area and its call marker.
         bool dropped { false };
@@ -317,6 +319,25 @@ private:
     };
     Vector<RunningElementStyle> m_runningElementStyles;
     Vector<RefPtr<Element>> m_runningElementClones;
+
+    // WebPrint (plan 014): during print, a note element is rewritten to its call
+    // marker so the call is real inline content (reserved advance, direction,
+    // layout placement). The body text and original style are captured here and
+    // restored in end(); the collector measures the captured body.
+    struct FootnoteCallRewrite {
+        RefPtr<Element> element;
+        String bodyText;
+        String originalStyle;
+        bool hadStyle { false };
+        unsigned number { 0 };
+        float insetLeft { 0 };
+        float insetRight { 0 };
+        Vector<RunningTextRun> runs; // captured before the DOM rewrite
+    };
+    Vector<FootnoteCallRewrite> m_footnoteCallRewrites;
+    void rewriteFootnoteCalls();
+    void restoreFootnoteCalls();
+    const FootnoteCallRewrite* footnoteCallRewriteFor(const Element*) const;
     Vector<float> m_runningElementWidths; // CSS px candidates (plan 011)
     float m_runningElementWidth { 0 }; // CSS px; 0 = disabled
     void restoreRunningElementStyles();

@@ -1297,40 +1297,10 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                     }
                 }
 
-                // Superscript call marker at each footnote's reference point.
-                for (auto& fn : footnotes) {
-                    // A note truncated to zero lines is dropped entirely: it
-                    // must not leave a call marker pointing at nothing.
-                    // Continuation parts carry no call: the call is already on
-                    // the first part's page.
-                    if (fn.continued || fn.dropped || fn.lines.isEmpty())
-                        continue;
-                    if (fn.layoutPageWidth <= 0 || fn.layoutPageHeight <= 0)
-                        continue;
-                    float sx = (contentRight - contentLeft) / fn.layoutPageWidth;
-                    // The solver changes the usable page height, so use the
-                    // same layout-to-device scale on both axes.
-                    float sy = pageVertical
-                        ? (static_cast<float>(paperHeightPx - marginBottomPx) - contentTop) / fn.layoutPageHeight
-                        : sx;
-                    float mx = contentLeft + fn.callX * sx;
-                    float my = contentTop + fn.callY * sy;
-                    // Plan 013 P2b: in RTL the call's inline-start edge is the
-                    // box's right edge, so the marker is right-aligned there
-                    // instead of being pushed to the far (left) end.
-                    float anchorX = mx;
-                    Anchor anchor = Anchor::Left;
-                    if (fn.callRtl && fn.callWidth > 0) {
-                        anchorX = contentLeft + (fn.callX + fn.callWidth) * sx;
-                        anchor = Anchor::Right;
-                    }
-                    PrintContext::MarginBox marker = fn.call;
-                    if (marker.text.isEmpty())
-                        marker.text = String::number(fn.number);
-                    if (!marker.fontSize)
-                        marker.fontSize = 9;
-                    drawBox(marker, anchorX, anchorX, my - 3.0f, anchor, pageVertical ? 1.5707963f : 0, false, 0);
-                }
+                // Plan 014: the call is generated inline content now, placed by
+                // layout (plan 014 step 3). Painting it here would duplicate the
+                // marker, so this block is intentionally empty. Dropped notes
+                // hide their call element in PrintContext::computeFootnotes().
             }
         }
     }

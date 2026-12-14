@@ -571,6 +571,10 @@ void PrintContext::begin(float width, float height)
         }
     }
 
+    // Plan 014: rewrite footnote notes to their calls before the print layout
+    // below; end() restores the document.
+    rewriteFootnoteCalls();
+
     // This changes layout, so callers need to make sure that they don't paint to screen while in printing mode.
     frame->setPrinting(true, minLayoutSize, originalPageSize, maximumShrinkFactor() / minimumShrinkFactor(), AdjustViewSize::Yes);
 }
@@ -1500,6 +1504,131 @@ void PrintContext::measureFootnoteLines(Footnote& footnote, float contentWidthCs
     footnote.reservedHeight = footnote.lines.size() * footnote.lineSpacing;
 }
 
+void PrintContext::restoreFootnoteCalls()
+{
+    for (auto& entry : m_footnoteCallRewrites) {
+        if (!entry.element)
+            continue;
+        entry.element->setTextContent(String { entry.bodyText });
+        if (entry.hadStyle)
+            entry.element->setAttribute(HTMLNames::styleAttr, AtomString(entry.originalStyle));
+        else
+            entry.element->removeAttribute(HTMLNames::styleAttr);
+    }
+    m_footnoteCallRewrites.clear();
+}
+
+const PrintContext::FootnoteCallRewrite* PrintContext::footnoteCallRewriteFor(const Element* element) const
+{
+    for (auto& entry : m_footnoteCallRewrites) {
+        if (entry.element == element)
+            return &entry;
+    }
+    return nullptr;
+}
+
+void PrintContext::rewriteFootnoteCalls()
+{
+    // Plan 014: before print layout, rewrite each `float: footnote` element to
+    // its call marker so the call is real inline content (reserved advance,
+    // layout placement, direction). The body text, styled runs and insets are
+    // captured first and restored in end(); the painter still paints the body
+    // from its measured lines.
+    restoreFootnoteCalls();
+    RefPtr frame = this->frame();
+    if (!frame)
+        return;
+    RefPtr document = frame->document();
+    if (!document)
+        return;
+    auto* renderView = document->renderView();
+    if (!renderView)
+        return;
+
+    struct Pending {
+        RefPtr<Element> element;
+        String callText;
+        float callSize { 0 };
+        unsigned number { 0 };
+        String bodyText;
+        String originalStyle;
+        bool hadStyle { false };
+        float insetLeft { 0 };
+        float insetRight { 0 };
+        Vector<RunningTextRun> runs;
+    };
+    Vector<Pending> pending;
+    unsigned number = 0;
+    std::function<void(RenderObject&)> walk = [&](RenderObject& object) {
+        if (auto* renderElement = dynamicDowncast<RenderElement>(object)) {
+            const auto& counters = renderElement->style().usedCounterDirectives().map;
+            if (auto it = counters.find(AtomString { "footnote"_s }); it != counters.end()) {
+                if (it->value.resetValue)
+                    number = static_cast<unsigned>(std::max(0, *it->value.resetValue));
+            }
+            if (isFootnoteStyle(renderElement->style())) {
+                if (auto* element = renderElement->element()) {
+                    ++number;
+                    Pending item;
+                    item.element = element;
+                    item.number = number;
+                    item.bodyText = element->textContent();
+                    item.hadStyle = element->hasAttribute(HTMLNames::styleAttr);
+                    item.originalStyle = element->getAttribute(HTMLNames::styleAttr);
+                    const auto& style = renderElement->style();
+                    if (auto inset = style.marginLeft().tryFixed())
+                        item.insetLeft = inset->resolveZoom(style.usedZoomForLength());
+                    if (auto inset = style.marginRight().tryFixed())
+                        item.insetRight = inset->resolveZoom(style.usedZoomForLength());
+                    collectRunningTextRuns(*element, style, item.runs);
+                    item.callText = String::number(number);
+                    if (auto* callStyle = element->computedStyle(Style::PseudoElementIdentifier { PseudoElementType::FootnoteCall })) {
+                        item.callText = footnoteContentText(callStyle->content(), number, item.callText);
+                        item.callSize = callStyle->fontCascade().size();
+                    }
+                    // A note with no body is dropped by the solver; giving it
+                    // no call text avoids a marker pointing at nothing (a
+                    // post-layout hide cannot reach the frozen print layout).
+                    if (item.bodyText.simplifyWhiteSpace(isASCIIWhitespace<UChar>).isEmpty())
+                        item.callText = String { };
+                    pending.append(WTF::move(item));
+                }
+            }
+        }
+        for (auto* child = object.firstChildSlow(); child; child = child->nextSibling())
+            walk(*child);
+    };
+    walk(*renderView);
+
+    for (auto& item : pending) {
+        StringBuilder style;
+        style.append(item.originalStyle);
+        if (!item.originalStyle.isEmpty())
+            style.append(';');
+        // In flow and visible (the call is the only ink); margins are zeroed so
+        // the captured insets move the painted body, not the call.
+        // `float: none` is essential: `float: footnote` keeps the element out
+        // of flow (the parser marks the note that way), so without it the call
+        // reserves no advance at all.
+        style.append("float:none;position:static;visibility:visible;top:auto;left:auto;right:auto;bottom:auto;margin:0;padding:0;border:0;font-size:"_s);
+        style.append(String::number(item.callSize > 0 ? item.callSize : 12.0f));
+        style.append("px;line-height:1;white-space:nowrap"_s);
+        item.element->setAttribute(HTMLNames::styleAttr, AtomString(style.toString()));
+        item.element->setTextContent(String { item.callText });
+
+        FootnoteCallRewrite entry;
+        entry.element = item.element;
+        entry.bodyText = item.bodyText;
+        entry.originalStyle = item.originalStyle;
+        entry.hadStyle = item.hadStyle;
+        entry.number = item.number;
+        entry.insetLeft = item.insetLeft;
+        entry.insetRight = item.insetRight;
+        entry.runs = WTF::move(item.runs);
+        m_footnoteCallRewrites.append(WTF::move(entry));
+    }
+}
+
 void PrintContext::collectFootnoteData(float contentWidth)
 {
     // Called once per page-rect computation, before the solver. Populates the
@@ -1533,16 +1662,27 @@ void PrintContext::collectFootnoteData(float contentWidth)
                     number = static_cast<unsigned>(std::max(0, *it->value.resetValue));
             }
             if (isFootnoteStyle(renderElement->style())) {
-                ++number;
+                auto* elementPtr = renderElement->element();
+                const auto* rewrite = elementPtr ? footnoteCallRewriteFor(elementPtr) : nullptr;
+                // Plan 014: numbering happens in the pre-layout rewrite so the
+                // call content can be generated; fall back for notes that
+                // appeared after it.
+                if (rewrite)
+                    number = rewrite->number;
+                else
+                    ++number;
                 auto rect = renderElement->absoluteBoundingBoxRect();
                 Footnote footnote;
                 footnote.number = number;
+                footnote.element = elementPtr;
                 // Document coordinates until computeFootnotes() assigns a page.
                 footnote.callX = rect.x();
                 footnote.callY = rect.y();
                 footnote.height = rect.height();
                 if (auto* element = renderElement->element()) {
-                    footnote.text = element->textContent();
+                    // The DOM now holds only the generated call, so the captured
+                    // body text and runs are the measurement source.
+                    footnote.text = rewrite ? rewrite->bodyText : element->textContent();
                     applyFootnotePseudo(*element, PseudoElementType::FootnoteCall, footnote.call, number, String::number(number));
                     applyFootnotePseudo(*element, PseudoElementType::FootnoteMarker, footnote.marker, number,
                         makeString(String::number(number), ". "_s));
@@ -1563,7 +1703,10 @@ void PrintContext::collectFootnoteData(float contentWidth)
                         markerRun.family = markerFamily.trim(isASCIIWhitespace<UChar>);
                         footnote.runs.append(WTF::move(markerRun));
                     }
-                    collectRunningTextRuns(*element, renderElement->style(), footnote.runs);
+                    if (rewrite)
+                        footnote.runs.appendVector(rewrite->runs);
+                    else
+                        collectRunningTextRuns(*element, renderElement->style(), footnote.runs);
                 }
                 measureFootnoteLines(footnote,
                     std::max(1.0f, contentWidth - footnote.insetLeft - footnote.insetRight));
@@ -1585,15 +1728,19 @@ void PrintContext::collectFootnoteData(float contentWidth)
                 // margin no longer disqualifies the note. Borders/top-bottom
                 // margins and non-horizontal writing still fall back.
                 const auto& zoomFactor = style.usedZoomForLength();
-                if (auto inset = style.marginLeft().tryFixed())
-                    footnote.insetLeft = inset->resolveZoom(zoomFactor);
-                if (auto inset = style.marginRight().tryFixed())
-                    footnote.insetRight = inset->resolveZoom(zoomFactor);
+                if (rewrite) {
+                    footnote.insetLeft = rewrite->insetLeft;
+                    footnote.insetRight = rewrite->insetRight;
+                } else {
+                    if (auto inset = style.marginLeft().tryFixed())
+                        footnote.insetLeft = inset->resolveZoom(zoomFactor);
+                    if (auto inset = style.marginRight().tryFixed())
+                        footnote.insetRight = inset->resolveZoom(zoomFactor);
+                }
+                // Plan 014: position/visibility/left/right and margins are
+                // rewritten for print (in-flow call, zeroed box), so they no
+                // longer describe author intent; the remaining checks still do.
                 if (!style.originalDisplay().isInlineType()
-                    || style.position() != PositionType::Absolute
-                    || style.visibility() != Visibility::Hidden
-                    || !style.left().isAuto()
-                    || !style.right().isAuto()
                     || !style.marginTop().isKnownZero()
                     || !style.marginBottom().isKnownZero()
                     || hasBorder(style.borderTopStyle(), style.borderTopWidth())
@@ -1807,8 +1954,16 @@ void PrintContext::computeFootnotes() const
                     ? static_cast<size_t>(remaining / footnote.lineSpacing) : 0;
                 if (fits < footnote.lines.size())
                     footnote.lines.shrink(fits);
-                if (footnote.lines.isEmpty())
+                if (footnote.lines.isEmpty()) {
                     footnote.dropped = true;
+                    // Plan 014: the call is generated content now, so a dropped
+                    // note must hide its element or it would leave a call
+                    // pointing at nothing.
+                    if (footnote.element)
+                        footnote.element->setAttribute(HTMLNames::styleAttr,
+                            AtomString(makeString(footnote.element->getAttribute(HTMLNames::styleAttr),
+                                ";visibility:hidden"_s)));
+                }
                 height = footnote.lines.size() * footnote.lineSpacing;
             }
             RELEASE_LOG(Printing, "WebPrint footnote %u shrunk to %.0f%% (%zu lines)", footnote.number, scale * 100.0f, footnote.lines.size());
@@ -1827,6 +1982,23 @@ void PrintContext::computeFootnotes() const
     // Operator-controlled debug sink, equivalent to WEBPRINT_TARGET_PAGES_FILE:
     // test-only, read from the process environment, and must never be exposed
     // to or influenced by untrusted document input.
+    // Plan 014: a note that ends up with no painted lines must not leave its
+    // generated call behind. `visibility: hidden` removes the ink without
+    // changing the (already computed) layout.
+    auto hideCall = [](const Footnote& footnote) {
+        if (!footnote.element)
+            return;
+        if (!footnote.dropped && !footnote.lines.isEmpty())
+            return;
+        footnote.element->setAttribute(HTMLNames::styleAttr,
+            AtomString(makeString(footnote.element->getAttribute(HTMLNames::styleAttr),
+                ";visibility:hidden"_s)));
+    };
+    for (auto& entry : m_footnotes)
+        hideCall(entry.second);
+    for (auto& entry : m_footnoteParts)
+        hideCall(entry.second);
+
     if (const char* dumpPath = getenv("WEBPRINT_FOOTNOTE_DUMP")) {
         if (FILE* file = fopen(dumpPath, "w")) {
             // Metadata records start with `meta <key> <value>`; read_dump()
@@ -2407,6 +2579,7 @@ void PrintContext::end()
     m_isPrinting = false;
     frame->setPrinting(false, FloatSize(), FloatSize(), 0, AdjustViewSize::Yes);
     restoreRunningElementStyles();
+    restoreFootnoteCalls();
     m_linkedDestinations = nullptr;
 }
 
