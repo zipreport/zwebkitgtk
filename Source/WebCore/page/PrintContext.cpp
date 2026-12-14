@@ -76,6 +76,8 @@
 
 namespace WebCore {
 
+static bool isFootnoteStyle(const Style::ComputedStyle&);
+
 WTF_MAKE_TZONE_ALLOCATED_IMPL(PrintContext);
 
 Ref<PrintContext> PrintContext::create(LocalFrame* frame)
@@ -240,6 +242,87 @@ void PrintContext::computePageRectsWithPageSizeInternal(const FloatSize& pageSiz
             if (!isHorizontal)
                 pageRect = pageRect.transposedRect();
             m_pageRects.append(pageRect);
+        }
+    }
+
+    // WebPrint: reserve space for footnotes and recompute page breaks until the
+    // call -> page mapping is stable. Horizontal, single-column only for now;
+    // other writing modes keep the uniform/margin path.
+    // Tiling is enabled by the GTK print path even for one column; only solve
+    // when it produced exactly one page rect per page.
+    if (isHorizontal && m_pageRects.size() == pageCount && blockDirectionEnd > blockDirectionStart) {
+        Vector<std::pair<int, float>> footnoteEntries; // document top, layout height
+        if (auto* renderView = view.get()) {
+            std::function<void(RenderObject&)> walk = [&](RenderObject& object) {
+                if (auto* renderElement = dynamicDowncast<RenderElement>(object)) {
+                    if (isFootnoteStyle(renderElement->style())) {
+                        auto rect = renderElement->absoluteBoundingBoxRect();
+                        footnoteEntries.append({ rect.y(), static_cast<float>(rect.height()) });
+                    }
+                }
+                for (auto* child = object.firstChildSlow(); child; child = child->nextSibling())
+                    walk(*child);
+            };
+            walk(*renderView);
+        }
+
+        if (!footnoteEntries.isEmpty()) {
+            struct Slice {
+                int top { 0 };
+                int height { 0 };
+            };
+            Vector<Slice> slices;
+            for (unsigned i = 0; i < pageCount; ++i)
+                slices.append({ blockDirectionStart + static_cast<int>(i) * pageLogicalHeight, pageLogicalHeight });
+
+            const int minimumPageHeight = std::max(1, pageLogicalHeight / 4);
+            const int separatorHeight = 6;
+            for (int pass = 0; pass < 4; ++pass) {
+                Vector<int> reserved(slices.size());
+                for (auto& [top, height] : footnoteEntries) {
+                    for (size_t p = 0; p < slices.size(); ++p) {
+                        if (top >= slices[p].top && top < slices[p].top + slices[p].height) {
+                            reserved[p] += static_cast<int>(ceilf(height)) + 2;
+                            break;
+                        }
+                    }
+                }
+                for (auto& value : reserved) {
+                    if (value > 0)
+                        value += separatorHeight;
+                    value = std::min(value, pageLogicalHeight - minimumPageHeight);
+                }
+
+                Vector<Slice> nextSlices;
+                int cursor = blockDirectionStart;
+                size_t p = 0;
+                while (cursor < blockDirectionEnd) {
+                    int height = pageLogicalHeight - (p < reserved.size() ? reserved[p] : 0);
+                    height = std::max(height, minimumPageHeight);
+                    nextSlices.append({ cursor, height });
+                    cursor += height;
+                    ++p;
+                }
+
+                bool stable = nextSlices.size() == slices.size();
+                if (stable) {
+                    for (size_t i = 0; i < slices.size(); ++i) {
+                        if (slices[i].top != nextSlices[i].top || slices[i].height != nextSlices[i].height) {
+                            stable = false;
+                            break;
+                        }
+                    }
+                }
+                slices = WTF::move(nextSlices);
+                if (stable)
+                    break;
+            }
+
+            m_pageRects.clear();
+            int pageLogicalLeft = inlineDirectionEnd > inlineDirectionStart
+                ? inlineDirectionStart : inlineDirectionStart - pageLogicalWidth;
+            for (auto& slice : slices)
+                m_pageRects.append(IntRect(pageLogicalLeft, slice.top, pageLogicalWidth, slice.height));
         }
     }
 
@@ -936,6 +1019,7 @@ void PrintContext::computeFootnotes() const
                 footnote.callY = rect.y() - pageRect.y();
                 footnote.layoutPageWidth = pageRect.width();
                 footnote.layoutPageHeight = pageRect.height();
+                footnote.height = rect.height();
                 m_footnotes.append({ page, WTF::move(footnote) });
             }
         }

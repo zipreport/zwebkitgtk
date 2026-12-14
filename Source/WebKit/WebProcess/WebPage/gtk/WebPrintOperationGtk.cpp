@@ -1072,12 +1072,22 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                         }
                         return lines;
                     };
-                    // Footnotes live in the bottom margin (above the footer)
-                    // and never change content pagination.
-                    float bandBottom = static_cast<float>(paperHeightPx - marginBottomPx);
+                    // The pagination solver shortens the page rect and leaves
+                    // the footnote area in the freed content band. Without a
+                    // reserved band (e.g. vertical writing), fall back to the
+                    // bottom margin.
+                    const auto& layoutPageRect = m_printContext->pageRect(pageNumber);
+                    float layoutToDevice = layoutPageRect.width() > 0
+                        ? (contentRight - contentLeft) / layoutPageRect.width() : 1.0f;
+                    float contentBottom = static_cast<float>(paperHeightPx - marginBottomPx);
+                    float usableBottom = contentTop + layoutPageRect.height() * layoutToDevice;
+                    bool hasReservedBand = usableBottom < contentBottom - 1.0f;
+                    float bandBottom = hasReservedBand ? usableBottom : contentBottom;
                     float startY = bandBottom;
                     float footerTop = static_cast<float>(paperHeightPx - marginBottomPx * 0.5f) - 2.0f;
-                    float available = std::max(lineH, footerTop - startY);
+                    float available = hasReservedBand
+                        ? std::max(lineH, contentBottom - bandBottom)
+                        : std::max(lineH, footerTop - startY);
                     float shrink = 1.0f;
                     for (int attempt = 0; attempt < 4; ++attempt) {
                         float total = 0;
@@ -1100,7 +1110,9 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                     }
                     float fy = totalHeight <= available
                         ? startY
-                        : std::max(contentTop, bandBottom - totalHeight);
+                        : (hasReservedBand
+                            ? std::max(startY, contentBottom - totalHeight)
+                            : std::max(contentTop, bandBottom - totalHeight));
                     graphicsContext.drawLine(FloatPoint(contentLeft, fy - 4.0f), FloatPoint(contentRight, fy - 4.0f));
                     for (auto& fn : footnotes) {
                         PrintContext::MarginBox footnoteBox = fn.marker;
@@ -1133,7 +1145,11 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                     if (fn.layoutPageWidth <= 0 || fn.layoutPageHeight <= 0)
                         continue;
                     float sx = (contentRight - contentLeft) / fn.layoutPageWidth;
-                    float sy = (static_cast<float>(paperHeightPx - marginBottomPx) - contentTop) / fn.layoutPageHeight;
+                    // The solver changes the usable page height, so use the
+                    // same layout-to-device scale on both axes.
+                    float sy = pageVertical
+                        ? (static_cast<float>(paperHeightPx - marginBottomPx) - contentTop) / fn.layoutPageHeight
+                        : sx;
                     float mx = contentLeft + fn.callX * sx;
                     float my = contentTop + fn.callY * sy;
                     PrintContext::MarginBox marker = fn.call;

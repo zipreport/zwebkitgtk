@@ -164,6 +164,7 @@ public:
         float callY { 0 };
         float layoutPageWidth { 0 };
         float layoutPageHeight { 0 };
+        float height { 0 }; // laid-out note height in layout px
     };
     WEBCORE_EXPORT Vector<Footnote> footnotesForPage(int pageIndex) const;
 
