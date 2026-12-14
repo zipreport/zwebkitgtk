@@ -668,6 +668,9 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                 description.setOneFamily(family.isEmpty() ? AtomString("Helvetica"_s) : AtomString(family));
                 if (box.fontWeight > 0)
                     description.setWeight(FontSelectionValue(box.fontWeight));
+                if (box.fontStyle.startsWithIgnoringASCIICase("italic"_s)
+                    || box.fontStyle.startsWithIgnoringASCIICase("oblique"_s))
+                    description.setIsItalic(true);
                 description.setSpecifiedSize(fontSize);
                 description.setComputedSize(fontSize);
                 FontCascade font(WTF::move(description));

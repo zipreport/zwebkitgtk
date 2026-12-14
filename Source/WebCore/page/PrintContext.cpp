@@ -43,6 +43,7 @@
 #include "StyleRule.h"
 #include <cstdio>
 #include <cstdlib>
+#include <algorithm>
 #include <functional>
 #include <limits>
 #include <wtf/ASCIICType.h>
@@ -261,7 +262,7 @@ void PrintContext::computePageRectsWithPageSizeInternal(const FloatSize& pageSiz
                 Vector<int> nextHs;
                 int cursor = docTop;
                 size_t p = 0;
-                int minH = pageLogicalHeight / 4;
+                int minH = std::max(1, pageLogicalHeight / 4);
                 while (cursor < docBottom) {
                     int h = pageLogicalHeight - (p < r.size() ? r[p] : 0);
                     if (h < minH)
@@ -286,6 +287,18 @@ void PrintContext::computePageRectsWithPageSizeInternal(const FloatSize& pageSiz
 
 void PrintContext::begin(float width, float height)
 {
+    // Print parameters can change on reuse: drop per-print caches.
+    m_runningStringsComputed = false;
+    m_runningStringEntries.clear();
+    m_pageBlankComputed = false;
+    m_pageBlank.clear();
+    m_pageNames.clear();
+    m_targetPagesComputed = false;
+    m_targetPages.clear();
+    m_footnotesComputed = false;
+    m_footnotes.clear();
+    m_footnoteCallsComputed = false;
+    m_footnoteCallYs.clear();
     if (!frame())
         return;
 
@@ -693,6 +706,9 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
             byName.ensure(name, [] { return Vector<std::pair<int, String>> { }; }).iterator->value.append({ top, value });
 
         for (auto& [name, entries] : byName) {
+            // Render order is not necessarily y order (out-of-flow/floats).
+            std::sort(entries.begin(), entries.end(),
+                [](auto& a, auto& b) { return a.first < b.first; });
             String carried;
             for (auto& [top, value] : entries) {
                 if (top >= pageStart)
