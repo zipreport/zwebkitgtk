@@ -99,6 +99,7 @@ NonInheritedRareData::NonInheritedRareData()
     , usedPositionOptionIndex()
     , overflowClipMargin(ComputedStyle::initialOverflowClipMargin())
     , blockStepSize(ComputedStyle::initialBlockStepSize())
+    , stringSet(ComputedStyle::initialStringSet())
     , blockStepAlign(static_cast<unsigned>(ComputedStyle::initialBlockStepAlign()))
     , blockStepInsert(static_cast<unsigned>(ComputedStyle::initialBlockStepInsert()))
     , blockStepRound(static_cast<unsigned>(ComputedStyle::initialBlockStepRound()))
@@ -211,6 +212,7 @@ inline NonInheritedRareData::NonInheritedRareData(const NonInheritedRareData& o)
     , usedPositionOptionIndex(o.usedPositionOptionIndex)
     , overflowClipMargin(o.overflowClipMargin)
     , blockStepSize(o.blockStepSize)
+    , stringSet(o.stringSet)
     , blockStepAlign(o.blockStepAlign)
     , blockStepInsert(o.blockStepInsert)
     , blockStepRound(o.blockStepRound)
@@ -328,6 +330,7 @@ bool NonInheritedRareData::operator==(const NonInheritedRareData& o) const
         && usedPositionOptionIndex == o.usedPositionOptionIndex
         && overflowClipMargin == o.overflowClipMargin
         && blockStepSize == o.blockStepSize
+        && stringSet == o.stringSet
         && blockStepAlign == o.blockStepAlign
         && blockStepInsert == o.blockStepInsert
         && blockStepRound == o.blockStepRound
@@ -404,6 +407,8 @@ void NonInheritedRareData::dumpDifferences(TextStream& ts, const NonInheritedRar
     LOG_IF_DIFFERENT(zoom);
 
     LOG_IF_DIFFERENT(maxLines);
+
+    LOG_IF_DIFFERENT(stringSet);
 
     LOG_IF_DIFFERENT(touchAction);
 

@@ -1987,3 +1987,5 @@ no-ellipsis
 
 // CSS Spatial Layout (spatial: portal)
 portal enable-if=ENABLE_SPATIAL_PORTAL
+// CSS Paged Media running content: string(NAME) in @page margin boxes.
+string

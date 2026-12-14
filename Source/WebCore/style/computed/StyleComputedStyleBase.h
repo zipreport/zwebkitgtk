@@ -302,6 +302,7 @@ struct MaximumLines;
 struct MaximumSize;
 struct MinimumSize;
 struct NameScope;
+struct NamedStrings;
 struct OffsetAnchor;
 struct OffsetDistance;
 struct OffsetPath;

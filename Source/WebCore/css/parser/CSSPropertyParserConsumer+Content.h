@@ -46,5 +46,7 @@ RefPtr<CSSValue> consumeQuotes(CSSParserTokenRange&, CSS::PropertyParserState&);
 // https://drafts.csswg.org/css-content-3/#propdef-content
 RefPtr<CSSValue> consumeContent(CSSParserTokenRange&, CSS::PropertyParserState&);
 
+RefPtr<CSSValue> consumeStringSet(CSSParserTokenRange&, CSS::PropertyParserState&);
+
 } // namespace CSSPropertyParserHelpers
 } // namespace WebCore
