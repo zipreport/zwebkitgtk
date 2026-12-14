@@ -786,6 +786,43 @@ static bool isFootnoteStyle(const Style::ComputedStyle& style)
     return false;
 }
 
+static void collectRunningTextRuns(Node& node, const Style::ComputedStyle& style, Vector<PrintContext::RunningTextRun>& runs)
+{
+    if (auto* text = dynamicDowncast<Text>(node)) {
+        auto value = text->data().simplifyWhiteSpace(deprecatedIsSpaceOrNewline);
+        if (value.isEmpty())
+            return;
+        PrintContext::RunningTextRun run;
+        run.text = value;
+        run.fontSize = style.fontCascade().size();
+        run.fontWeight = static_cast<float>(style.fontDescription().weight());
+        run.family = style.fontDescription().firstFamily().name;
+        if (auto slope = style.fontDescription().fontStyleSlope(); slope && *slope)
+            run.fontStyle = "italic"_s;
+        run.color = style.color();
+        runs.append(WTF::move(run));
+        return;
+    }
+    for (auto* child = node.firstChild(); child; child = child->nextSibling()) {
+        const Style::ComputedStyle* childStyle = &style;
+        if (auto* element = dynamicDowncast<Element>(*child)) {
+            if (auto* renderStyle = element->renderStyle())
+                childStyle = renderStyle;
+        }
+        auto before = runs.size();
+        collectRunningTextRuns(*child, *childStyle, runs);
+        if (runs.size() > before && child->isElementNode()) {
+            PrintContext::RunningTextRun space;
+            space.text = " "_s;
+            space.fontSize = childStyle->fontCascade().size();
+            space.fontWeight = static_cast<float>(childStyle->fontDescription().weight());
+            space.family = childStyle->fontDescription().firstFamily().name;
+            space.color = childStyle->color();
+            runs.append(WTF::move(space));
+        }
+    }
+}
+
 static String elementTextForStringSet(Element& element)
 {
     // textContent() joins block children without separators and innerText()
@@ -977,6 +1014,14 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
                                 }
                                 value = content;
                             }
+                            if (entry.usesContent && !m_runningStringRuns.contains(entry.name)) {
+                                Vector<RunningTextRun> runs;
+                                if (auto* element = renderElement->element()) {
+                                    if (auto* renderStyle = element->renderStyle())
+                                        collectRunningTextRuns(*element, *renderStyle, runs);
+                                }
+                                m_runningStringRuns.set(entry.name, WTF::move(runs));
+                            }
                             if (!m_runningStringStyles.contains(entry.name)) {
                                 RunningStyle runningStyle;
                                 runningStyle.fontSize = style.fontCascade().size();
@@ -1162,11 +1207,10 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
 
                 // `content: element(name)` adopts the running element's text
                 // style unless the margin rule overrides it.
-                if (rawContent.contains("element("_s)) {
-                    auto open = rawContent.find("element("_s);
-                    auto close = rawContent.find(')', open);
-                    if (open != notFound && close != notFound) {
-                        auto runningName = rawContent.substring(open + 8, close - open - 8).simplifyWhiteSpace(deprecatedIsSpaceOrNewline);
+                auto trimmedContent = rawContent.simplifyWhiteSpace(deprecatedIsSpaceOrNewline);
+                if (trimmedContent.startsWith("element("_s) && trimmedContent.endsWith(')')) {
+                    {
+                        auto runningName = trimmedContent.substring(8, trimmedContent.length() - 9);
                         if (auto it = m_runningStringStyles.find(AtomString { runningName }); it != m_runningStringStyles.end()) {
                             auto& runningStyle = it->value;
                             if (!isSpecified(CSSPropertyFontSize) && runningStyle.fontSize > 0)
@@ -1180,14 +1224,18 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
                             if (!isSpecified(CSSPropertyColor) && runningStyle.color.isValid())
                                 box.color = runningStyle.color;
                         }
+                        if (auto runsIt = m_runningStringRuns.find(AtomString { runningName }); runsIt != m_runningStringRuns.end())
+                            box.runs = runsIt->value;
                     }
                 }
                 if (auto it = boxIndexByName.find(name); it != boxIndexByName.end()) {
                     // Cascade per property: a higher-priority rule only
                     // overrides the properties it actually declares.
                     auto& previous = boxes[it->value];
-                    if (isSpecified(CSSPropertyContent))
+                    if (isSpecified(CSSPropertyContent)) {
                         previous.text = box.text;
+                        previous.runs = box.runs;
+                    }
                     if (isSpecified(CSSPropertyFontSize))
                         previous.fontSize = box.fontSize;
                     if (isSpecified(CSSPropertyColor))

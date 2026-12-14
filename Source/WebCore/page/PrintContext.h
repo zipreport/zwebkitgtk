@@ -80,6 +80,16 @@ public:
 
     WEBCORE_EXPORT void spoolRect(GraphicsContext& ctx, const IntRect&);
 
+    // A styled text segment of a running element (`content: element()`).
+    struct RunningTextRun {
+        String text;
+        float fontSize { 0 };
+        float fontWeight { 0 };
+        String family;
+        String fontStyle;
+        Color color;
+    };
+
     // WebPrint: CSS Paged Media margin boxes (@page { @top-left { .. } }) that
     // match the given page, with `content` resolved (strings + counters).
     struct MarginBox {
@@ -99,6 +109,8 @@ public:
         float maxWidth { 0 };
         float minHeight { 0 };
         float maxHeight { 0 };
+        // Styled runs for `content: element(name)` (empty = paint `text`).
+        Vector<RunningTextRun> runs;
     };
     WEBCORE_EXPORT Vector<MarginBox> marginBoxesForPage(int pageIndex, size_t totalPages) const;
     WEBCORE_EXPORT WritingMode pageWritingMode() const;
@@ -176,6 +188,7 @@ private:
         Color color;
     };
     mutable HashMap<AtomString, RunningStyle> m_runningStringStyles;
+    mutable HashMap<AtomString, Vector<RunningTextRun>> m_runningStringRuns;
     // WebPrint: per-page blankness (for `@page :blank`), computed once.
     mutable bool m_pageBlankComputed { false };
     mutable Vector<bool> m_pageBlank;
