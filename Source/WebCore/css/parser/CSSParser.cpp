@@ -2047,11 +2047,11 @@ bool CSSParser::consumeDeclaration(CSSParserTokenRange range, StyleRuleType rule
                 auto temporary = MutableStyleProperties::create();
                 CSSParser::parseValue(temporary.get(), CSSPropertyStringSet,
                                       makeString(name, " content()"_s), important, m_context);
-                // The running element is captured as a string; take it out of
-                // flow and hide its inline copy so it only appears in the
-                // margin box (an absolute box keeps a renderer for string-set).
+                // The running element is captured as a string and moved off
+                // the page horizontally (so it is not printed in flow but its
+                // render subtree can be painted into a margin box).
                 CSSParser::parseValue(temporary.get(), CSSPropertyPosition, "absolute"_s, important, m_context);
-                CSSParser::parseValue(temporary.get(), CSSPropertyVisibility, "hidden"_s, important, m_context);
+                CSSParser::parseValue(temporary.get(), CSSPropertyLeft, "-100000px"_s, important, m_context);
                 for (auto reference : temporary.get())
                     topContext().m_parsedProperties.append(reference.toCSSProperty());
                 return didParseNewProperties();

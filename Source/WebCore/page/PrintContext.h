@@ -44,6 +44,8 @@ class IntRect;
 class LocalFrame;
 class Node;
 
+class RenderBox;
+
 class PrintContext : public FrameDestructionObserver, public RefCounted<PrintContext> {
     WTF_MAKE_TZONE_ALLOCATED_EXPORT(PrintContext, WEBCORE_EXPORT);
 public:
@@ -140,6 +142,7 @@ public:
         float backgroundWidth { 0 };
         float backgroundHeight { 0 };
         Vector<RunningBox> nestedBoxes;
+        RenderBox* renderer { nullptr };
     };
     WEBCORE_EXPORT Vector<MarginBox> marginBoxesForPage(int pageIndex, size_t totalPages) const;
     WEBCORE_EXPORT WritingMode pageWritingMode() const;
@@ -219,6 +222,7 @@ private:
         float backgroundWidth { 0 };
         float backgroundHeight { 0 };
         Vector<RunningBox> nestedBoxes;
+        RenderBox* renderer { nullptr };
     };
     mutable HashMap<AtomString, RunningStyle> m_runningStringStyles;
     mutable HashMap<AtomString, Vector<RunningTextRun>> m_runningStringRuns;

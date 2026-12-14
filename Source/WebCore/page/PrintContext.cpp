@@ -1121,6 +1121,7 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
                                     runningStyle.fontStyle = "italic"_s;
                                 runningStyle.color = style.color();
                                 if (auto* renderBox = dynamicDowncast<RenderBox>(*renderElement)) {
+                                    runningStyle.renderer = renderBox;
                                     Style::ColorResolver colorResolver { style };
                                     auto background = colorResolver.colorResolvingCurrentColor(style.backgroundColor());
                                     runningStyle.backgroundWidth = renderBox->borderBoxWidth().toFloat();
@@ -1370,6 +1371,7 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
                                 box.backgroundWidth = runningStyle.backgroundWidth;
                                 box.backgroundHeight = runningStyle.backgroundHeight;
                                 box.nestedBoxes = runningStyle.nestedBoxes;
+                                box.renderer = runningStyle.renderer;
                             }
                         }
                         if (auto runsIt = m_runningStringRuns.find(AtomString { runningName }); runsIt != m_runningStringRuns.end())
@@ -1387,6 +1389,7 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
                         previous.backgroundWidth = box.backgroundWidth;
                         previous.backgroundHeight = box.backgroundHeight;
                         previous.nestedBoxes = box.nestedBoxes;
+                        previous.renderer = box.renderer;
                     }
                     if (isSpecified(CSSPropertyFontSize))
                         previous.fontSize = box.fontSize;

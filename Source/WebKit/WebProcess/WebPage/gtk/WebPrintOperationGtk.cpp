@@ -31,6 +31,7 @@
 #include "WebPageProxyMessages.h"
 #include "WebProcess.h"
 #include <WebCore/Color.h>
+#include <WebCore/PaintInfo.h>
 #include <WebCore/Document.h>
 #include <WebCore/DocumentLoader.h>
 #include <WebCore/FontCascade.h>
@@ -732,6 +733,42 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                 }
                 // Positioned text is exact but only when it fits the band; a
                 // wider running element falls back to flow wrapping.
+                // Prefer painting the running element's render subtree: this
+                // carries gradients, background images, transforms and exact
+                // layout in one path.
+                if (box.renderer && (maxLength <= 0
+                    || box.backgroundWidth * static_cast<float>(m_xDPI) / 96.0f <= maxLength + 1.0f)) {
+                    float scaleX = static_cast<float>(m_xDPI) / 96.0f;
+                    float scaleY = static_cast<float>(m_yDPI) / 96.0f;
+                    float rootWidth = box.backgroundWidth * scaleX;
+                    float rootHeight = box.backgroundHeight * scaleY;
+                    float fit = 1.0f;
+                    float scaledWidth = rootWidth;
+                    float scaledHeight = rootHeight;
+                    float rootLeft = anchor == Anchor::Center ? -scaledWidth / 2.0f
+                        : (anchor == Anchor::Right ? -scaledWidth : 0.0f);
+                    float rootTop = -scaledHeight / 2.0f;
+                    GraphicsContextStateSaver saver(graphicsContext);
+                    if (clipRegion)
+                        graphicsContext.clip(FloatRect(left - 1.0f, -10000.0f, (right - left) + 2.0f, paperHeightPx + 20000.0f));
+                    graphicsContext.translate(x + rootLeft, y + rootTop);
+                    if (radians)
+                        graphicsContext.rotate(radians);
+                    if (fit != 1.0f)
+                        graphicsContext.scale(fit);
+                    auto absoluteRect = box.renderer->absoluteBoundingBoxRect();
+                    auto paintOffset = LayoutPoint(-absoluteRect.x(), -absoluteRect.y());
+                    PaintInfo backgroundInfo(graphicsContext, LayoutRect::infiniteRect(), PaintPhase::BlockBackground,
+                        PaintBehavior::SkipSelectionHighlight, nullptr, nullptr, nullptr, box.renderer);
+                    box.renderer->paint(backgroundInfo, paintOffset);
+                    PaintInfo childBackgroundInfo(graphicsContext, LayoutRect::infiniteRect(), PaintPhase::ChildBlockBackgrounds,
+                        PaintBehavior::SkipSelectionHighlight, nullptr, nullptr, nullptr, box.renderer);
+                    box.renderer->paint(childBackgroundInfo, paintOffset);
+                    PaintInfo foregroundInfo(graphicsContext, LayoutRect::infiniteRect(), PaintPhase::Foreground,
+                        PaintBehavior::SkipSelectionHighlight, nullptr, nullptr, nullptr, box.renderer);
+                    box.renderer->paint(foregroundInfo, paintOffset);
+                    return;
+                }
                 if (!box.runs.isEmpty() && box.runs.first().positioned
                     && box.backgroundWidth * static_cast<float>(m_xDPI) / 96.0f <= maxLength + 1.0f) {
                     float scaleX = static_cast<float>(m_xDPI) / 96.0f;
