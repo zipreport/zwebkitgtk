@@ -34,12 +34,20 @@ The Python binding layer (`zipreport/pyzwebkitgtk`) adds two-pass
 | `@page` cascade | Yes | UA → user → author, specificity ordering, per-box cascade; a higher-priority rule overrides only the properties it declares |
 | Margin-box `vertical-align` | Yes | `top`, `middle` (default), `bottom` within the margin band |
 | `break-before` / `break-after` / `break-inside` | Yes (via WebKit fragmentation) | normal page breaks and `break-inside: avoid` layout are handled by WebKit's print pagination |
-| Body-level named page | Yes | `body { page: name }` selects the named page and its page size/margins for the document |
+| Body-level named page | Yes | `body { page: name }` (or on the root element, which wins) selects the named page; with `zwebkit-css-page-size` its size/margins set the paper, and the layout uses that paper |
 
 **Geometry gaps:** with `zwebkit-css-page-size`, the CSS geometry is applied in
 the web process: PDF output (print to file) gets it, but a physical printer job
-keeps the media chosen in the UI process. Degenerate sizes (any page or content
-dimension outside 1in..200in) are ignored.
+keeps the media chosen in the UI process. The geometry comes from the first
+page's `@page` rules, after `beforeprint` handlers run; values within 0.01pt of
+the job's keep the job's exact paper and margins. If any value is invalid — a
+page or content dimension outside 1in..200in, a negative margin or one over
+200in, or a non-finite length — the whole CSS geometry is ignored, the valid
+size included, and the job's paper and margins are used, for layout too. The
+paper is chosen before layout, so only a root or body `page` value selects it
+(an element without a box, e.g. `display: contents` or `none`, gives none): a named page
+started by a descendant on the first page gets that page's margin boxes but
+not its size or margins.
 Page size and page margins are a property of the print job,
 not per-page changes; a named page on an element changes matched `@page` rules
 and margin boxes, but cannot change paper geometry mid-document. Page-box

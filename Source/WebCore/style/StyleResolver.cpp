@@ -601,6 +601,11 @@ std::optional<ResolvedStyle> Resolver::styleForPseudoElement(Element& element, c
 
 std::unique_ptr<Style::ComputedStyle> Resolver::styleForPage(int pageIndex)
 {
+    return styleForPage(pageIndex, nullString());
+}
+
+std::unique_ptr<Style::ComputedStyle> Resolver::styleForPage(int pageIndex, const WTF::String& pageName)
+{
     RefPtr documentElement = document().documentElement();
     if (!documentElement || !documentElement->renderStyle())
         return Style::ComputedStyle::createPtr();
@@ -611,7 +616,7 @@ std::unique_ptr<Style::ComputedStyle> Resolver::styleForPage(int pageIndex)
     state.style()->inheritFrom(*state.rootElementStyle());
 
     PageRuleCollector collector(m_ruleSets, documentElement->renderStyle()->writingMode());
-    collector.matchAllPageRules(pageIndex);
+    collector.matchAllPageRules(pageIndex, false, pageName);
 
     auto& result = collector.matchResult();
 

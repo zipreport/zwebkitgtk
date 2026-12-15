@@ -106,6 +106,9 @@ public:
     WEBCORE_EXPORT std::optional<ResolvedStyle> styleForPseudoElement(Element&, const PseudoElementRequest&, const ResolutionContext&);
 
     std::unique_ptr<Style::ComputedStyle> styleForPage(int pageIndex);
+    // ZWebKitGTK: matches `@page <pageName>` rules (PageRuleCollector has no
+    // page-index-to-name mapping of its own).
+    std::unique_ptr<Style::ComputedStyle> styleForPage(int pageIndex, const WTF::String& pageName);
     std::unique_ptr<Style::ComputedStyle> defaultStyleForElement(const Element*);
 
     Document& NODELETE document();

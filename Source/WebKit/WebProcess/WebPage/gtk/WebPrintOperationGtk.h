@@ -130,6 +130,7 @@ private:
     bool m_needsRotation { false };
     // WebPrint: measure-only print pass for target-counter (skip page painting).
     bool m_targetPagesOnly { false };
+    bool m_pageMapWriteFailed { false };
 
     // Manual capabilities.
     unsigned m_numberUp { 1 };

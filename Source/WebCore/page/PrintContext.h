@@ -262,6 +262,11 @@ public:
     WEBCORE_EXPORT static String pageProperty(LocalFrame*, const String& propertyName, int pageNumber);
     WEBCORE_EXPORT static bool isPageBoxVisible(LocalFrame*, int pageNumber);
     WEBCORE_EXPORT static String pageSizeAndMarginsInPixels(LocalFrame*, int pageNumber, int width, int height, int marginTop, int marginRight, int marginBottom, int marginLeft);
+    // ZWebKitGTK: Document::pageSizeAndMarginsInPixels() for the first page,
+    // unrounded, matching the `@page <name>` rules of the page name the root
+    // (else the body) element gives it. Results may be non-finite; callers
+    // validate them.
+    WEBCORE_EXPORT static void firstPageSizeAndMarginsInPixels(Document&, float& pageWidth, float& pageHeight, float& marginTop, float& marginRight, float& marginBottom, float& marginLeft);
     WEBCORE_EXPORT static int numberOfPages(LocalFrame&, const FloatSize& pageSizeInPixels);
     // Draw all pages into a graphics context with lines which mean page boundaries.
     // The height of the graphics context should be
