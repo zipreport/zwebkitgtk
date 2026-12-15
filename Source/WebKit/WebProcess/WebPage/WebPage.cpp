@@ -7017,9 +7017,10 @@ static void applyCSSPageBox(LocalFrame& frame, PrintInfo& printInfo)
     // box must stay within 1in..200in.
     constexpr int minPx = 96;
     constexpr int maxPx = 96 * 200;
+    // Bound every value before subtracting so the content-box check cannot overflow.
     if (size.width() < minPx || size.height() < minPx || size.width() > maxPx || size.height() > maxPx
-        || size.width() - left - right < minPx || size.height() - top - bottom < minPx
-        || std::min({ top, right, bottom, left }) < 0)
+        || std::min({ top, right, bottom, left }) < 0 || std::max({ top, right, bottom, left }) > maxPx
+        || size.width() - left - right < minPx || size.height() - top - bottom < minPx)
         return;
 
     // Keep the job's exact values for whatever CSS left unchanged (CSS pixels

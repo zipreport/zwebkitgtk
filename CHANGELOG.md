@@ -4,6 +4,24 @@ All notable changes to **ZWebKitGTK** are recorded here. Versions are
 `zwebkitgtk-<upstream-webkitgtk>-r<N>`; upstream base tags are
 `webkitgtk-<version>`.
 
+## Unreleased (zwebkitgtk-2.54.5-r3)
+
+Fork revision 3 (70 patches, 53 files, 119 hunks) on upstream **WebKitGTK 2.54.5**.
+
+- **Embedder print settings (patch 0070):** `zwebkit-*` GtkPrintSettings keys
+  are forwarded from the UI process to the web process for each print job.
+- `zwebkit-css-page-size` applies the first page's `@page` size and margins,
+  resolved for print media (linked stylesheets and `@media print` included),
+  to the print job. Unchanged values keep the job's exact geometry; degenerate
+  sizes (any dimension outside 1in..200in) are ignored.
+- `zwebkit-target-pages-only` requests the measure-only target-counter pass,
+  **replacing the `data-webprint-target-pages-only` root marker** (breaking for
+  consumers that set the attribute); document content can no longer trigger it.
+- `zwebkit-target-pages-file` names the page-map file per print job;
+  `WEBPRINT_TARGET_PAGES_FILE` remains a debug fallback.
+- Python bindings: [`pyzwebkitgtk`](https://github.com/zipreport/pyzwebkitgtk)
+  0.3.0 uses these settings.
+
 ## zwebkitgtk-2.54.5-r2 — 2026-12-14
 
 Fork revision 2 (69 patches, 52 files, 115 hunks) on upstream **WebKitGTK 2.54.5**.

@@ -17,7 +17,7 @@ index 20e19964..cf361c10 100644
  #endif
  
 diff --git a/Source/WebKit/WebProcess/WebPage/WebPage.cpp b/Source/WebKit/WebProcess/WebPage/WebPage.cpp
-index d39840dd..99b96dc1 100644
+index d39840dd..693a60fe 100644
 --- a/Source/WebKit/WebProcess/WebPage/WebPage.cpp
 +++ b/Source/WebKit/WebProcess/WebPage/WebPage.cpp
 @@ -279,6 +279,7 @@
@@ -28,7 +28,7 @@ index d39840dd..99b96dc1 100644
  #include <WebCore/LocalizedStrings.h>
  #include <WebCore/LoginStatus.h>
  #include <WebCore/MIMETypeRegistry.h>
-@@ -6974,7 +6975,83 @@ void WebPage::swipeAnimationDidEnd()
+@@ -6974,7 +6975,84 @@ void WebPage::swipeAnimationDidEnd()
      corePage()->setIsInSwipeAnimation(false);
  }
  
@@ -75,9 +75,10 @@ index d39840dd..99b96dc1 100644
 +    // box must stay within 1in..200in.
 +    constexpr int minPx = 96;
 +    constexpr int maxPx = 96 * 200;
++    // Bound every value before subtracting so the content-box check cannot overflow.
 +    if (size.width() < minPx || size.height() < minPx || size.width() > maxPx || size.height() > maxPx
-+        || size.width() - left - right < minPx || size.height() - top - bottom < minPx
-+        || std::min({ top, right, bottom, left }) < 0)
++        || std::min({ top, right, bottom, left }) < 0 || std::max({ top, right, bottom, left }) > maxPx
++        || size.width() - left - right < minPx || size.height() - top - bottom < minPx)
 +        return;
 +
 +    // Keep the job's exact values for whatever CSS left unchanged (CSS pixels
@@ -113,7 +114,7 @@ index d39840dd..99b96dc1 100644
  {
      RELEASE_LOG(Printing, "Begin printing.");
  
-@@ -6988,6 +7065,13 @@ void WebPage::beginPrinting(FrameIdentifier frameID, const PrintInfo& printInfo)
+@@ -6988,6 +7066,13 @@ void WebPage::beginPrinting(FrameIdentifier frameID, const PrintInfo& printInfo)
      if (!coreFrame)
          return;
  
