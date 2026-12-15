@@ -16,9 +16,9 @@ WebKitGTK 6.0 code continues to load it unchanged.
 
 | | |
 |---|---|
-| Current release | **`zwebkitgtk-2.54.5-r2`** (fork revision 2) |
+| Current release | **`zwebkitgtk-2.54.5-r3`** (fork revision 3) |
 | Upstream base | WebKitGTK **2.54.5** (`webkitgtk-2.54.5`, tarball SHA-256 pinned) |
-| Series | **69 patches**, 52 files, 115 hunks (aggregate in `zwebkitgtk/patches/`) |
+| Series | **70 patches**, 55 files, 125 hunks (aggregate in `zwebkitgtk/patches/`) |
 | Supported configuration | Ubuntu 24.04 build container, **GTK 4 / WebKitGTK 6.0 ABI** (`GTK4=ON`) |
 | License | LGPL-2.1-or-later (WebCore/JavaScriptCore) and BSD-2-Clause (WebKit/GTK API, parts of WTF) |
 
