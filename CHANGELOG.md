@@ -4,7 +4,7 @@ All notable changes to **ZWebKitGTK** are recorded here. Versions are
 `zwebkitgtk-<upstream-webkitgtk>-r<N>`; upstream base tags are
 `webkitgtk-<version>`.
 
-## Unreleased (zwebkitgtk-2.54.5-r3)
+## zwebkitgtk-2.54.5-r3 — 2026-12-15
 
 Fork revision 3 (70 patches, 55 files, 125 hunks) on upstream **WebKitGTK 2.54.5**.
 
