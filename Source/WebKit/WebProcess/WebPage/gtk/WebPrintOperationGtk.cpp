@@ -26,6 +26,7 @@
 #include "config.h"
 #include "WebPrintOperationGtk.h"
 
+#include "APIError.h"
 #include "WebErrors.h"
 #include "WebPage.h"
 #include "WebPageProxyMessages.h"
@@ -34,12 +35,12 @@
 #include <WebCore/PaintInfo.h>
 #include <WebCore/Document.h>
 #include <WebCore/DocumentLoader.h>
-#include <WebCore/Element.h>
 #include <WebCore/FontCascade.h>
 #include <WebCore/FontCascadeInlines.h>
 #include <WebCore/FontSelector.h>
 #include <cstdio>
 #include <cstdlib>
+#include <sys/stat.h>
 #include <wtf/ASCIICType.h>
 #include <wtf/text/MakeString.h>
 #include <WebCore/FrameDestructionObserverInlines.h>
@@ -566,10 +567,25 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
             dumpPath = getenv("WEBPRINT_TARGET_PAGES_FILE");
         if (dumpPath) {
             const auto& pages = m_printContext->targetPages();
-            if (FILE* file = fopen(dumpPath, "w")) {
-                for (const auto& [id, page] : pages)
-                    fprintf(file, "%s %u\n", id.utf8().data(), page);
-                fclose(file);
+            FILE* file = fopen(dumpPath, "w");
+            bool written = file;
+            // Remove a partial map only if, when opened, the path itself named
+            // the regular file written (not a device or a symlink). Checked
+            // once: the directory is the embedder's, not shared.
+            struct stat opened;
+            struct stat named;
+            bool removable = file && !fstat(fileno(file), &opened) && S_ISREG(opened.st_mode)
+                && !lstat(dumpPath, &named) && named.st_dev == opened.st_dev && named.st_ino == opened.st_ino;
+            for (auto it = pages.begin(); written && it != pages.end(); ++it)
+                written = fprintf(file, "%s %u\n", it->key.utf8().data(), it->value) >= 0;
+            if (file && fclose(file))
+                written = false;
+            if (!written) {
+                // A partial map would give wrong page numbers: fail the job.
+                if (removable)
+                    remove(dumpPath);
+                RELEASE_LOG_ERROR(Printing, "Could not write the target-counter page map");
+                m_pageMapWriteFailed = true;
             }
         }
     }
@@ -1378,7 +1394,7 @@ gboolean WebPrintOperationGtk::printPagesIdle(gpointer userData)
 {
     auto* data = static_cast<PrintPagesData*>(userData);
     data->incrementPageSequence();
-    if (data->isDone)
+    if (data->isDone || data->printOperation->m_pageMapWriteFailed)
         return FALSE;
 
     data->printOperation->renderPage(data->pageNumber);
@@ -1397,6 +1413,12 @@ void WebPrintOperationGtk::printPagesIdleDone(gpointer userData)
 void WebPrintOperationGtk::printPagesDone()
 {
     m_printPagesIdleId = 0;
+    if (m_pageMapWriteFailed) {
+        m_pages.clear();
+        printDone(nullptr, WebCore::ResourceError(API::Error::webKitPrintErrorDomain(), API::Error::Print::Generic,
+            frameURL(), "Could not write the target-counter page map"_s));
+        return;
+    }
     endPrint();
 }
 

@@ -1505,7 +1505,7 @@ index 5c1ccb6c464613f047ee552032c1ba2c63415430..55c8f936107859be904b943f3132a161
  private:
      void preparePlacedFloats();
 diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
-index bb751e12490e4cdbeacf06b59251549383ff2208..a90f66f22546ce987122570636096b0c2cbf8212 100644
+index bb751e12490e4cdbeacf06b59251549383ff2208..bbcb7bb9cb1a14bb93bc6777dd0741128cc49523 100644
 --- a/Source/WebCore/page/PrintContext.cpp
 +++ b/Source/WebCore/page/PrintContext.cpp
 @@ -27,16 +27,58 @@
@@ -3903,8 +3903,58 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..a90f66f22546ce987122570636096b0c
      m_linkedDestinations = nullptr;
  }
  
+@@ -447,6 +2785,49 @@ bool PrintContext::isPageBoxVisible(LocalFrame* frame, int pageNumber)
+     return protect(frame->document())->isPageBoxVisible(pageNumber);
+ }
+ 
++// ZWebKitGTK: the first page's name as far as it is known before layout: the
++// root's `page` value, else the body's (an element without a box has none). (After layout, the margin-box cascade
++// also names a page after a descendant on it; the paper is chosen before.)
++static String firstPageName(Document& document)
++{
++    for (RefPtr element : { RefPtr<Element> { document.documentElement() }, RefPtr<Element> { document.bodyOrFrameset() } }) {
++        if (!element)
++            continue;
++        if (auto* renderStyle = element->renderStyle(); renderStyle && !renderStyle->page().isAuto())
++            return renderStyle->page().name();
++    }
++    return { };
++}
++
++void PrintContext::firstPageSizeAndMarginsInPixels(Document& document, float& pageWidth, float& pageHeight, float& marginTop, float& marginRight, float& marginBottom, float& marginLeft)
++{
++    document.updateStyleIfNeeded();
++    auto style = document.styleScope().resolver().styleForPage(0, firstPageName(document));
++    const auto& zoomFactor = style->usedZoomForLength();
++
++    WTF::switchOn(style->pageSize(),
++        [&](const CSS::Keyword::Auto&) { },
++        [&](const CSS::Keyword::Landscape&) {
++            if (pageWidth < pageHeight)
++                std::swap(pageWidth, pageHeight);
++        },
++        [&](const CSS::Keyword::Portrait&) {
++            if (pageWidth > pageHeight)
++                std::swap(pageWidth, pageHeight);
++        },
++        [&](const Style::PageSize::Lengths& lengths) {
++            pageWidth = Style::evaluate<float>(lengths.width(), Style::ZoomFactor::none());
++            pageHeight = Style::evaluate<float>(lengths.height(), Style::ZoomFactor::none());
++        }
++    );
++
++    // Percentages resolve against the width, as in Document::pageSizeAndMarginsInPixels().
++    marginTop = style->marginTop().isAuto() ? marginTop : Style::evaluate<float>(style->marginTop(), pageWidth, zoomFactor);
++    marginRight = style->marginRight().isAuto() ? marginRight : Style::evaluate<float>(style->marginRight(), pageWidth, zoomFactor);
++    marginBottom = style->marginBottom().isAuto() ? marginBottom : Style::evaluate<float>(style->marginBottom(), pageWidth, zoomFactor);
++    marginLeft = style->marginLeft().isAuto() ? marginLeft : Style::evaluate<float>(style->marginLeft(), pageWidth, zoomFactor);
++}
++
+ String PrintContext::pageSizeAndMarginsInPixels(LocalFrame* frame, int pageNumber, int width, int height, int marginTop, int marginRight, int marginBottom, int marginLeft)
+ {
+     IntSize pageSize(width, height);
 diff --git a/Source/WebCore/page/PrintContext.h b/Source/WebCore/page/PrintContext.h
-index b51c509ece68950b0fc6b1ae152a150be5606cf0..466a9d437ebceabe61e81ccb2d3c9d98c741809e 100644
+index b51c509ece68950b0fc6b1ae152a150be5606cf0..763d2a408db1cb3f59c75ad1ab05eb57fc53f61a 100644
 --- a/Source/WebCore/page/PrintContext.h
 +++ b/Source/WebCore/page/PrintContext.h
 @@ -21,11 +21,16 @@
@@ -4111,7 +4161,19 @@ index b51c509ece68950b0fc6b1ae152a150be5606cf0..466a9d437ebceabe61e81ccb2d3c9d98
      // Return to screen mode.
      WEBCORE_EXPORT void end();
  
-@@ -115,6 +293,89 @@ private:
+@@ -84,6 +262,11 @@ public:
+     WEBCORE_EXPORT static String pageProperty(LocalFrame*, const String& propertyName, int pageNumber);
+     WEBCORE_EXPORT static bool isPageBoxVisible(LocalFrame*, int pageNumber);
+     WEBCORE_EXPORT static String pageSizeAndMarginsInPixels(LocalFrame*, int pageNumber, int width, int height, int marginTop, int marginRight, int marginBottom, int marginLeft);
++    // ZWebKitGTK: Document::pageSizeAndMarginsInPixels() for the first page,
++    // unrounded, matching the `@page <name>` rules of the page name the root
++    // (else the body) element gives it. Results may be non-finite; callers
++    // validate them.
++    WEBCORE_EXPORT static void firstPageSizeAndMarginsInPixels(Document&, float& pageWidth, float& pageHeight, float& marginTop, float& marginRight, float& marginBottom, float& marginLeft);
+     WEBCORE_EXPORT static int numberOfPages(LocalFrame&, const FloatSize& pageSizeInPixels);
+     // Draw all pages into a graphics context with lines which mean page boundaries.
+     // The height of the graphics context should be
+@@ -115,6 +298,89 @@ private:
      std::unique_ptr<HashMap<String, Ref<Element>>> m_linkedDestinations;
      // Used to prevent misuses of begin() and end() (e.g., call end without begin).
      bool m_isPrinting { false };
@@ -4431,6 +4493,45 @@ index fce975b63d07af821220679ad62609bdb500fa20..b6af63c1e7eed0f6bd27ef138ab0128a
  class BuilderCustom {
  public:
      static void applyInheritFontFamily(BuilderState&);
+diff --git a/Source/WebCore/style/StyleResolver.cpp b/Source/WebCore/style/StyleResolver.cpp
+index aeeffad7779758e09b19acc4223a3da4d608c093..3ed13b39649416089209fd7706473ac59ae670fa 100644
+--- a/Source/WebCore/style/StyleResolver.cpp
++++ b/Source/WebCore/style/StyleResolver.cpp
+@@ -600,6 +600,11 @@ std::optional<ResolvedStyle> Resolver::styleForPseudoElement(Element& element, c
+ }
+ 
+ std::unique_ptr<Style::ComputedStyle> Resolver::styleForPage(int pageIndex)
++{
++    return styleForPage(pageIndex, nullString());
++}
++
++std::unique_ptr<Style::ComputedStyle> Resolver::styleForPage(int pageIndex, const WTF::String& pageName)
+ {
+     RefPtr documentElement = document().documentElement();
+     if (!documentElement || !documentElement->renderStyle())
+@@ -611,7 +616,7 @@ std::unique_ptr<Style::ComputedStyle> Resolver::styleForPage(int pageIndex)
+     state.style()->inheritFrom(*state.rootElementStyle());
+ 
+     PageRuleCollector collector(m_ruleSets, documentElement->renderStyle()->writingMode());
+-    collector.matchAllPageRules(pageIndex);
++    collector.matchAllPageRules(pageIndex, false, pageName);
+ 
+     auto& result = collector.matchResult();
+ 
+diff --git a/Source/WebCore/style/StyleResolver.h b/Source/WebCore/style/StyleResolver.h
+index 8b99425e420a0d32115d3742bb7551e5b5e2c920..f880a65c13573faddccddc79544a5094682559b6 100644
+--- a/Source/WebCore/style/StyleResolver.h
++++ b/Source/WebCore/style/StyleResolver.h
+@@ -106,6 +106,9 @@ public:
+     WEBCORE_EXPORT std::optional<ResolvedStyle> styleForPseudoElement(Element&, const PseudoElementRequest&, const ResolutionContext&);
+ 
+     std::unique_ptr<Style::ComputedStyle> styleForPage(int pageIndex);
++    // ZWebKitGTK: matches `@page <pageName>` rules (PageRuleCollector has no
++    // page-index-to-name mapping of its own).
++    std::unique_ptr<Style::ComputedStyle> styleForPage(int pageIndex, const WTF::String& pageName);
+     std::unique_ptr<Style::ComputedStyle> defaultStyleForElement(const Element*);
+ 
+     Document& NODELETE document();
 diff --git a/Source/WebCore/style/computed/StyleComputedStyle.cpp b/Source/WebCore/style/computed/StyleComputedStyle.cpp
 index 4eff5bbd9934a18965c9e104fcde7abf17e3d20c..a564ed2f887bf3e410eb1334bd4c6661349aa0d9 100644
 --- a/Source/WebCore/style/computed/StyleComputedStyle.cpp
@@ -5027,7 +5128,7 @@ index 20e199648296595e7a121a0f06768656c5d964c8..cf361c10ba5b8753d5429f4be1a64d18
  #endif
  
 diff --git a/Source/WebKit/WebProcess/WebPage/WebPage.cpp b/Source/WebKit/WebProcess/WebPage/WebPage.cpp
-index 979839e2396326ac68091ad651bc76e80a3f925f..693a60feb2f753aee5ebd01fb9f12a1ed0b9611f 100644
+index 979839e2396326ac68091ad651bc76e80a3f925f..393c1beac7ab3cf9c9d34d73364daae1d8e669b9 100644
 --- a/Source/WebKit/WebProcess/WebPage/WebPage.cpp
 +++ b/Source/WebKit/WebProcess/WebPage/WebPage.cpp
 @@ -279,6 +279,7 @@
@@ -5038,65 +5139,70 @@ index 979839e2396326ac68091ad651bc76e80a3f925f..693a60feb2f753aee5ebd01fb9f12a1e
  #include <WebCore/LocalizedStrings.h>
  #include <WebCore/LoginStatus.h>
  #include <WebCore/MIMETypeRegistry.h>
-@@ -6974,7 +6975,84 @@ void WebPage::swipeAnimationDidEnd()
+@@ -6974,7 +6975,90 @@ void WebPage::swipeAnimationDidEnd()
      corePage()->setIsInSwipeAnimation(false);
  }
  
 -void WebPage::beginPrinting(FrameIdentifier frameID, const PrintInfo& printInfo)
 +#if PLATFORM(GTK)
 +// ZWebKitGTK: with the embedder print setting `zwebkit-css-page-size`, the
-+// document's first-page @page size and margins (resolved for print media)
-+// replace the job's page setup; `auto` sizes and margins keep the job's.
-+static void applyCSSPageBox(LocalFrame& frame, PrintInfo& printInfo)
++// document's first-page @page size and margins (resolved for print media,
++// named pages included) replace the job's page setup; `auto` sizes and margins,
++// and values within 0.01pt of the job's, keep the job's exact values. Returns
++// true when the setting is on: `printInfo` then holds the geometry to lay out
++// on, accepted or (degenerate CSS) the job's.
++static bool applyCSSPageBox(LocalFrame& frame, PrintInfo& printInfo)
 +{
 +    if (!printInfo.printSettings || !printInfo.pageSetup
 +        || !gtk_print_settings_get_bool(printInfo.printSettings.get(), "zwebkit-css-page-size"))
-+        return;
++        return false;
 +    RefPtr document = frame.document();
 +    RefPtr view = frame.view();
 +    if (!document || !view)
-+        return;
++        return false;
 +
 +    constexpr double pxPerPoint = 96.0 / 72.0;
 +    GtkPageSetup* jobSetup = printInfo.pageSetup.get();
-+    IntSize size(std::lround(gtk_page_setup_get_paper_width(jobSetup, GTK_UNIT_POINTS) * pxPerPoint),
-+        std::lround(gtk_page_setup_get_paper_height(jobSetup, GTK_UNIT_POINTS) * pxPerPoint));
-+    int top = std::lround(gtk_page_setup_get_top_margin(jobSetup, GTK_UNIT_POINTS) * pxPerPoint);
-+    int right = std::lround(gtk_page_setup_get_right_margin(jobSetup, GTK_UNIT_POINTS) * pxPerPoint);
-+    int bottom = std::lround(gtk_page_setup_get_bottom_margin(jobSetup, GTK_UNIT_POINTS) * pxPerPoint);
-+    int left = std::lround(gtk_page_setup_get_left_margin(jobSetup, GTK_UNIT_POINTS) * pxPerPoint);
++    // Job geometry in points: width, height, then top, right, bottom, left margins.
++    const double job[6] = {
++        gtk_page_setup_get_paper_width(jobSetup, GTK_UNIT_POINTS), gtk_page_setup_get_paper_height(jobSetup, GTK_UNIT_POINTS),
++        gtk_page_setup_get_top_margin(jobSetup, GTK_UNIT_POINTS), gtk_page_setup_get_right_margin(jobSetup, GTK_UNIT_POINTS),
++        gtk_page_setup_get_bottom_margin(jobSetup, GTK_UNIT_POINTS), gtk_page_setup_get_left_margin(jobSetup, GTK_UNIT_POINTS) };
++    float css[6];
++    for (int i = 0; i < 6; ++i)
++        css[i] = job[i] * pxPerPoint;
 +
 +    // Resolve @page rules for print media (e.g. inside `@media print`), as
 +    // LocalFrame::setPrinting() does. Printing starts right after this, so the
-+    // print environment stays (beginPrinting's own @page margin resolution
-+    // must see the same rules); endPrinting restores the screen media type.
-+    IntSize jobSize = size;
-+    int jobMargins[4] = { top, right, bottom, left };
++    // print environment stays (layout and margin boxes must see the same
++    // rules); endPrinting restores the screen media type.
 +    view->adjustMediaTypeForPrinting(true);
 +    document->styleScope().didChangeStyleSheetEnvironment();
-+    document->pageSizeAndMarginsInPixels(0, size, top, right, bottom, left);
-+    int cssMargins[4] = { top, right, bottom, left };
++    PrintContext::firstPageSizeAndMarginsInPixels(*document, css[0], css[1], css[2], css[3], css[4], css[5]);
 +
-+    bool sizeChanged = size != jobSize;
-+    bool marginsChanged = !std::equal(cssMargins, cssMargins + 4, jobMargins);
-+    if (!sizeChanged && !marginsChanged)
-+        return;
-+    // Ignore degenerate document geometry: each page dimension and its content
-+    // box must stay within 1in..200in.
-+    constexpr int minPx = 96;
-+    constexpr int maxPx = 96 * 200;
-+    // Bound every value before subtracting so the content-box check cannot overflow.
-+    if (size.width() < minPx || size.height() < minPx || size.width() > maxPx || size.height() > maxPx
-+        || std::min({ top, right, bottom, left }) < 0 || std::max({ top, right, bottom, left }) > maxPx
-+        || size.width() - left - right < minPx || size.height() - top - bottom < minPx)
-+        return;
++    // Ignore degenerate document geometry before using any value: each page
++    // dimension and its content box must stay within 1in..200in, and margins
++    // within 0..200in. A non-finite value (e.g. an overflowing calc()) fails.
++    constexpr float minPx = 96;
++    constexpr float maxPx = 96 * 200;
++    for (int i = 0; i < 6; ++i) {
++        float low = i < 2 ? minPx : 0;
++        if (!std::isfinite(css[i]) || css[i] < low || css[i] > maxPx)
++            return true;
++    }
++    if (css[0] - css[5] - css[3] < minPx || css[1] - css[2] - css[4] < minPx)
++        return true;
 +
-+    // Keep the job's exact values for whatever CSS left unchanged (CSS pixels
-+    // are whole numbers; the job's paper and margins need not be).
++    bool changed[6];
++    for (int i = 0; i < 6; ++i)
++        changed[i] = std::abs(css[i] / pxPerPoint - job[i]) > 0.01;
++    if (std::none_of(changed, changed + 6, [](bool value) { return value; }))
++        return true;
++
 +    GtkPageSetup* setup = gtk_page_setup_copy(jobSetup);
-+    if (sizeChanged) {
++    if (changed[0] || changed[1]) {
 +        GtkPaperSize* paper = gtk_paper_size_new_custom("zwebkit-css", "zwebkit-css",
-+            size.width() / pxPerPoint, size.height() / pxPerPoint, GTK_UNIT_POINTS);
++            css[0] / pxPerPoint, css[1] / pxPerPoint, GTK_UNIT_POINTS);
 +        gtk_page_setup_set_paper_size(setup, paper);
 +        gtk_paper_size_free(paper);
 +        gtk_page_setup_set_orientation(setup, GTK_PAGE_ORIENTATION_PORTRAIT);
@@ -5105,8 +5211,8 @@ index 979839e2396326ac68091ad651bc76e80a3f925f..693a60feb2f753aee5ebd01fb9f12a1e
 +    const MarginSetter setters[4] = { gtk_page_setup_set_top_margin, gtk_page_setup_set_right_margin,
 +        gtk_page_setup_set_bottom_margin, gtk_page_setup_set_left_margin };
 +    for (int i = 0; i < 4; ++i) {
-+        if (cssMargins[i] != jobMargins[i])
-+            setters[i](setup, cssMargins[i] / pxPerPoint, GTK_UNIT_POINTS);
++        if (changed[i + 2])
++            setters[i](setup, css[i + 2] / pxPerPoint, GTK_UNIT_POINTS);
 +    }
 +
 +    float marginTop = gtk_page_setup_get_top_margin(setup, GTK_UNIT_POINTS);
@@ -5117,6 +5223,7 @@ index 979839e2396326ac68091ad651bc76e80a3f925f..693a60feb2f753aee5ebd01fb9f12a1e
 +    printInfo.availablePaperWidth = gtk_page_setup_get_paper_width(setup, GTK_UNIT_POINTS) - marginLeft - marginRight;
 +    printInfo.availablePaperHeight = gtk_page_setup_get_paper_height(setup, GTK_UNIT_POINTS) - marginTop - marginBottom;
 +    printInfo.pageSetup = adoptGRef(setup);
++    return true;
 +}
 +#endif
 +
@@ -5124,23 +5231,30 @@ index 979839e2396326ac68091ad651bc76e80a3f925f..693a60feb2f753aee5ebd01fb9f12a1e
  {
      RELEASE_LOG(Printing, "Begin printing.");
  
-@@ -6988,6 +7066,13 @@ void WebPage::beginPrinting(FrameIdentifier frameID, const PrintInfo& printInfo)
-     if (!coreFrame)
-         return;
- 
+@@ -6997,12 +7081,54 @@ void WebPage::beginPrinting(FrameIdentifier frameID, const PrintInfo& printInfo)
+         m_printContext = PrintContext::create(coreFrame.get());
+         protect(corePage())->dispatchBeforePrintEvent();
+     }
++
 +#if PLATFORM(GTK)
++    // After `beforeprint`: rules its handlers add apply to the paper.
 +    PrintInfo printInfo = requestedPrintInfo;
-+    applyCSSPageBox(*coreFrame, printInfo);
++    bool paperFromCSS = applyCSSPageBox(*coreFrame, printInfo);
 +#else
 +    const PrintInfo& printInfo = requestedPrintInfo;
++    bool paperFromCSS = false;
 +#endif
-+
- #if PLATFORM(COCOA)
-     if (pdfDocumentForPrintingFrame(coreFrame.get()))
-         return;
-@@ -7003,6 +7088,34 @@ void WebPage::beginPrinting(FrameIdentifier frameID, const PrintInfo& printInfo)
+     RefPtr printContext = m_printContext;
  
-     auto computedPageSize = printContext->computedPageSize(FloatSize(printInfo.availablePaperWidth, printInfo.availablePaperHeight), printInfo.margin);
+     freezeLayerTree(LayerTreeFreezeReason::Printing);
+ 
+-    auto computedPageSize = printContext->computedPageSize(FloatSize(printInfo.availablePaperWidth, printInfo.availablePaperHeight), printInfo.margin);
++    // ZWebKitGTK: the paper already carries the document's @page margins (or
++    // the job's, when its geometry was discarded); a second @page lookup
++    // would lay out on different margins and scale the content.
++    auto computedPageSize = paperFromCSS
++        ? FloatSize(printInfo.availablePaperWidth, printInfo.availablePaperHeight)
++        : printContext->computedPageSize(FloatSize(printInfo.availablePaperWidth, printInfo.availablePaperHeight), printInfo.margin);
  
 +    // Plan 010/011: usable widths are in points. The top/bottom margin-box
 +    // third, corners, side boxes and the full width all need their own layout.
@@ -5174,10 +5288,15 @@ index 979839e2396326ac68091ad651bc76e80a3f925f..693a60feb2f753aee5ebd01fb9f12a1e
  
      // PrintContext::begin() performed a synchronous layout which might have executed a
 diff --git a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
-index abf5caf89c43ec3ad9d69a5896cc67223456281a..d164891e4843b1443320b567f3f2c12dcb9a8029 100644
+index abf5caf89c43ec3ad9d69a5896cc67223456281a..aae147e523d036dc91bf976e7845f09653f6bd41 100644
 --- a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
 +++ b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
-@@ -30,12 +30,25 @@
+@@ -26,16 +26,30 @@
+ #include "config.h"
+ #include "WebPrintOperationGtk.h"
+ 
++#include "APIError.h"
+ #include "WebErrors.h"
  #include "WebPage.h"
  #include "WebPageProxyMessages.h"
  #include "WebProcess.h"
@@ -5185,12 +5304,12 @@ index abf5caf89c43ec3ad9d69a5896cc67223456281a..d164891e4843b1443320b567f3f2c12d
 +#include <WebCore/PaintInfo.h>
  #include <WebCore/Document.h>
  #include <WebCore/DocumentLoader.h>
-+#include <WebCore/Element.h>
 +#include <WebCore/FontCascade.h>
 +#include <WebCore/FontCascadeInlines.h>
 +#include <WebCore/FontSelector.h>
 +#include <cstdio>
 +#include <cstdlib>
++#include <sys/stat.h>
 +#include <wtf/ASCIICType.h>
 +#include <wtf/text/MakeString.h>
  #include <WebCore/FrameDestructionObserverInlines.h>
@@ -5203,7 +5322,7 @@ index abf5caf89c43ec3ad9d69a5896cc67223456281a..d164891e4843b1443320b567f3f2c12d
  #include <WebCore/LocalFrameInlines.h>
  #include <WebCore/NotImplemented.h>
  #include <WebCore/PrintContext.h>
-@@ -201,6 +214,11 @@ void WebPrintOperationGtk::startPrint(WebCore::PrintContext* printContext, Compl
+@@ -201,6 +215,11 @@ void WebPrintOperationGtk::startPrint(WebCore::PrintContext* printContext, Compl
      m_printContext = printContext;
      m_completionHandler = WTF::move(completionHandler);
  
@@ -5215,7 +5334,7 @@ index abf5caf89c43ec3ad9d69a5896cc67223456281a..d164891e4843b1443320b567f3f2c12d
      const char* outputFormat = gtk_print_settings_get(m_printSettings.get(), GTK_PRINT_SETTINGS_OUTPUT_FILE_FORMAT);
      RELEASE_ASSERT(!g_strcmp0(outputFormat, "pdf"));
  
-@@ -538,9 +556,820 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+@@ -538,9 +557,835 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
  
      prepareContextToDraw();
  
@@ -5229,10 +5348,25 @@ index abf5caf89c43ec3ad9d69a5896cc67223456281a..d164891e4843b1443320b567f3f2c12d
 +            dumpPath = getenv("WEBPRINT_TARGET_PAGES_FILE");
 +        if (dumpPath) {
 +            const auto& pages = m_printContext->targetPages();
-+            if (FILE* file = fopen(dumpPath, "w")) {
-+                for (const auto& [id, page] : pages)
-+                    fprintf(file, "%s %u\n", id.utf8().data(), page);
-+                fclose(file);
++            FILE* file = fopen(dumpPath, "w");
++            bool written = file;
++            // Remove a partial map only if, when opened, the path itself named
++            // the regular file written (not a device or a symlink). Checked
++            // once: the directory is the embedder's, not shared.
++            struct stat opened;
++            struct stat named;
++            bool removable = file && !fstat(fileno(file), &opened) && S_ISREG(opened.st_mode)
++                && !lstat(dumpPath, &named) && named.st_dev == opened.st_dev && named.st_ino == opened.st_ino;
++            for (auto it = pages.begin(); written && it != pages.end(); ++it)
++                written = fprintf(file, "%s %u\n", it->key.utf8().data(), it->value) >= 0;
++            if (file && fclose(file))
++                written = false;
++            if (!written) {
++                // A partial map would give wrong page numbers: fail the job.
++                if (removable)
++                    remove(dumpPath);
++                RELEASE_LOG_ERROR(Printing, "Could not write the target-counter page map");
++                m_pageMapWriteFailed = true;
 +            }
 +        }
 +    }
@@ -6036,16 +6170,39 @@ index abf5caf89c43ec3ad9d69a5896cc67223456281a..d164891e4843b1443320b567f3f2c12d
      m_pageCanvas->restore();
      endPage(recorder);
  }
+@@ -549,7 +1394,7 @@ gboolean WebPrintOperationGtk::printPagesIdle(gpointer userData)
+ {
+     auto* data = static_cast<PrintPagesData*>(userData);
+     data->incrementPageSequence();
+-    if (data->isDone)
++    if (data->isDone || data->printOperation->m_pageMapWriteFailed)
+         return FALSE;
+ 
+     data->printOperation->renderPage(data->pageNumber);
+@@ -568,6 +1413,12 @@ void WebPrintOperationGtk::printPagesIdleDone(gpointer userData)
+ void WebPrintOperationGtk::printPagesDone()
+ {
+     m_printPagesIdleId = 0;
++    if (m_pageMapWriteFailed) {
++        m_pages.clear();
++        printDone(nullptr, WebCore::ResourceError(API::Error::webKitPrintErrorDomain(), API::Error::Print::Generic,
++            frameURL(), "Could not write the target-counter page map"_s));
++        return;
++    }
+     endPrint();
+ }
+ 
 diff --git a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.h b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.h
-index b4ab0763dbb0e3ff6d554351c6aab1c1c499fa61..f7517fe7f7e0ad1ffdecd303e970d30b3cfcd937 100644
+index b4ab0763dbb0e3ff6d554351c6aab1c1c499fa61..db43c09ec5c9c3ffa62394582e4c1d429313fd91 100644
 --- a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.h
 +++ b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.h
-@@ -128,6 +128,8 @@ private:
+@@ -128,6 +128,9 @@ private:
      size_t m_pagePosition { 0 };
      GMallocSpan<GtkPageRange> m_pageRanges;
      bool m_needsRotation { false };
 +    // WebPrint: measure-only print pass for target-counter (skip page painting).
 +    bool m_targetPagesOnly { false };
++    bool m_pageMapWriteFailed { false };
  
      // Manual capabilities.
      unsigned m_numberUp { 1 };

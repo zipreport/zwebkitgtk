@@ -2785,6 +2785,49 @@ bool PrintContext::isPageBoxVisible(LocalFrame* frame, int pageNumber)
     return protect(frame->document())->isPageBoxVisible(pageNumber);
 }
 
+// ZWebKitGTK: the first page's name as far as it is known before layout: the
+// root's `page` value, else the body's (an element without a box has none). (After layout, the margin-box cascade
+// also names a page after a descendant on it; the paper is chosen before.)
+static String firstPageName(Document& document)
+{
+    for (RefPtr element : { RefPtr<Element> { document.documentElement() }, RefPtr<Element> { document.bodyOrFrameset() } }) {
+        if (!element)
+            continue;
+        if (auto* renderStyle = element->renderStyle(); renderStyle && !renderStyle->page().isAuto())
+            return renderStyle->page().name();
+    }
+    return { };
+}
+
+void PrintContext::firstPageSizeAndMarginsInPixels(Document& document, float& pageWidth, float& pageHeight, float& marginTop, float& marginRight, float& marginBottom, float& marginLeft)
+{
+    document.updateStyleIfNeeded();
+    auto style = document.styleScope().resolver().styleForPage(0, firstPageName(document));
+    const auto& zoomFactor = style->usedZoomForLength();
+
+    WTF::switchOn(style->pageSize(),
+        [&](const CSS::Keyword::Auto&) { },
+        [&](const CSS::Keyword::Landscape&) {
+            if (pageWidth < pageHeight)
+                std::swap(pageWidth, pageHeight);
+        },
+        [&](const CSS::Keyword::Portrait&) {
+            if (pageWidth > pageHeight)
+                std::swap(pageWidth, pageHeight);
+        },
+        [&](const Style::PageSize::Lengths& lengths) {
+            pageWidth = Style::evaluate<float>(lengths.width(), Style::ZoomFactor::none());
+            pageHeight = Style::evaluate<float>(lengths.height(), Style::ZoomFactor::none());
+        }
+    );
+
+    // Percentages resolve against the width, as in Document::pageSizeAndMarginsInPixels().
+    marginTop = style->marginTop().isAuto() ? marginTop : Style::evaluate<float>(style->marginTop(), pageWidth, zoomFactor);
+    marginRight = style->marginRight().isAuto() ? marginRight : Style::evaluate<float>(style->marginRight(), pageWidth, zoomFactor);
+    marginBottom = style->marginBottom().isAuto() ? marginBottom : Style::evaluate<float>(style->marginBottom(), pageWidth, zoomFactor);
+    marginLeft = style->marginLeft().isAuto() ? marginLeft : Style::evaluate<float>(style->marginLeft(), pageWidth, zoomFactor);
+}
+
 String PrintContext::pageSizeAndMarginsInPixels(LocalFrame* frame, int pageNumber, int width, int height, int marginTop, int marginRight, int marginBottom, int marginLeft)
 {
     IntSize pageSize(width, height);

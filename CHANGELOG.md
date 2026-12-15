@@ -6,19 +6,25 @@ All notable changes to **ZWebKitGTK** are recorded here. Versions are
 
 ## Unreleased (zwebkitgtk-2.54.5-r3)
 
-Fork revision 3 (70 patches, 53 files, 119 hunks) on upstream **WebKitGTK 2.54.5**.
+Fork revision 3 (70 patches, 55 files, 125 hunks) on upstream **WebKitGTK 2.54.5**.
 
 - **Embedder print settings (patch 0070):** `zwebkit-*` GtkPrintSettings keys
   are forwarded from the UI process to the web process for each print job.
 - `zwebkit-css-page-size` applies the first page's `@page` size and margins,
-  resolved for print media (linked stylesheets and `@media print` included),
-  to the print job. Unchanged values keep the job's exact geometry; degenerate
-  sizes (any dimension outside 1in..200in) are ignored.
+  resolved for print media (linked stylesheets and `@media print` included)
+  after `beforeprint`, to the print job, and lays the document out on that
+  paper; a root or body `page: <name>` selects `@page <name>`. Lengths are used
+  unrounded; values within 0.01pt of the job's keep the job's exact geometry.
+  Any invalid value (a page or content dimension outside 1in..200in, a negative
+  or over-200in margin, a non-finite length) discards the whole CSS geometry,
+  size included: the job's paper and margins are used for paper and layout.
 - `zwebkit-target-pages-only` requests the measure-only target-counter pass,
   **replacing the `data-webprint-target-pages-only` root marker** (breaking for
   consumers that set the attribute); document content can no longer trigger it.
 - `zwebkit-target-pages-file` names the page-map file per print job;
-  `WEBPRINT_TARGET_PAGES_FILE` remains a debug fallback.
+  `WEBPRINT_TARGET_PAGES_FILE` remains a debug fallback. A failed write fails
+  the print job (print error `Generic`) and removes the partial file when the
+  path named it directly when opened (not a symlink or a device).
 - Python bindings: [`pyzwebkitgtk`](https://github.com/zipreport/pyzwebkitgtk)
   0.3.0 uses these settings.
 

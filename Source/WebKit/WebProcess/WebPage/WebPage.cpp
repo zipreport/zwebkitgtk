@@ -6977,58 +6977,63 @@ void WebPage::swipeAnimationDidEnd()
 
 #if PLATFORM(GTK)
 // ZWebKitGTK: with the embedder print setting `zwebkit-css-page-size`, the
-// document's first-page @page size and margins (resolved for print media)
-// replace the job's page setup; `auto` sizes and margins keep the job's.
-static void applyCSSPageBox(LocalFrame& frame, PrintInfo& printInfo)
+// document's first-page @page size and margins (resolved for print media,
+// named pages included) replace the job's page setup; `auto` sizes and margins,
+// and values within 0.01pt of the job's, keep the job's exact values. Returns
+// true when the setting is on: `printInfo` then holds the geometry to lay out
+// on, accepted or (degenerate CSS) the job's.
+static bool applyCSSPageBox(LocalFrame& frame, PrintInfo& printInfo)
 {
     if (!printInfo.printSettings || !printInfo.pageSetup
         || !gtk_print_settings_get_bool(printInfo.printSettings.get(), "zwebkit-css-page-size"))
-        return;
+        return false;
     RefPtr document = frame.document();
     RefPtr view = frame.view();
     if (!document || !view)
-        return;
+        return false;
 
     constexpr double pxPerPoint = 96.0 / 72.0;
     GtkPageSetup* jobSetup = printInfo.pageSetup.get();
-    IntSize size(std::lround(gtk_page_setup_get_paper_width(jobSetup, GTK_UNIT_POINTS) * pxPerPoint),
-        std::lround(gtk_page_setup_get_paper_height(jobSetup, GTK_UNIT_POINTS) * pxPerPoint));
-    int top = std::lround(gtk_page_setup_get_top_margin(jobSetup, GTK_UNIT_POINTS) * pxPerPoint);
-    int right = std::lround(gtk_page_setup_get_right_margin(jobSetup, GTK_UNIT_POINTS) * pxPerPoint);
-    int bottom = std::lround(gtk_page_setup_get_bottom_margin(jobSetup, GTK_UNIT_POINTS) * pxPerPoint);
-    int left = std::lround(gtk_page_setup_get_left_margin(jobSetup, GTK_UNIT_POINTS) * pxPerPoint);
+    // Job geometry in points: width, height, then top, right, bottom, left margins.
+    const double job[6] = {
+        gtk_page_setup_get_paper_width(jobSetup, GTK_UNIT_POINTS), gtk_page_setup_get_paper_height(jobSetup, GTK_UNIT_POINTS),
+        gtk_page_setup_get_top_margin(jobSetup, GTK_UNIT_POINTS), gtk_page_setup_get_right_margin(jobSetup, GTK_UNIT_POINTS),
+        gtk_page_setup_get_bottom_margin(jobSetup, GTK_UNIT_POINTS), gtk_page_setup_get_left_margin(jobSetup, GTK_UNIT_POINTS) };
+    float css[6];
+    for (int i = 0; i < 6; ++i)
+        css[i] = job[i] * pxPerPoint;
 
     // Resolve @page rules for print media (e.g. inside `@media print`), as
     // LocalFrame::setPrinting() does. Printing starts right after this, so the
-    // print environment stays (beginPrinting's own @page margin resolution
-    // must see the same rules); endPrinting restores the screen media type.
-    IntSize jobSize = size;
-    int jobMargins[4] = { top, right, bottom, left };
+    // print environment stays (layout and margin boxes must see the same
+    // rules); endPrinting restores the screen media type.
     view->adjustMediaTypeForPrinting(true);
     document->styleScope().didChangeStyleSheetEnvironment();
-    document->pageSizeAndMarginsInPixels(0, size, top, right, bottom, left);
-    int cssMargins[4] = { top, right, bottom, left };
+    PrintContext::firstPageSizeAndMarginsInPixels(*document, css[0], css[1], css[2], css[3], css[4], css[5]);
 
-    bool sizeChanged = size != jobSize;
-    bool marginsChanged = !std::equal(cssMargins, cssMargins + 4, jobMargins);
-    if (!sizeChanged && !marginsChanged)
-        return;
-    // Ignore degenerate document geometry: each page dimension and its content
-    // box must stay within 1in..200in.
-    constexpr int minPx = 96;
-    constexpr int maxPx = 96 * 200;
-    // Bound every value before subtracting so the content-box check cannot overflow.
-    if (size.width() < minPx || size.height() < minPx || size.width() > maxPx || size.height() > maxPx
-        || std::min({ top, right, bottom, left }) < 0 || std::max({ top, right, bottom, left }) > maxPx
-        || size.width() - left - right < minPx || size.height() - top - bottom < minPx)
-        return;
+    // Ignore degenerate document geometry before using any value: each page
+    // dimension and its content box must stay within 1in..200in, and margins
+    // within 0..200in. A non-finite value (e.g. an overflowing calc()) fails.
+    constexpr float minPx = 96;
+    constexpr float maxPx = 96 * 200;
+    for (int i = 0; i < 6; ++i) {
+        float low = i < 2 ? minPx : 0;
+        if (!std::isfinite(css[i]) || css[i] < low || css[i] > maxPx)
+            return true;
+    }
+    if (css[0] - css[5] - css[3] < minPx || css[1] - css[2] - css[4] < minPx)
+        return true;
 
-    // Keep the job's exact values for whatever CSS left unchanged (CSS pixels
-    // are whole numbers; the job's paper and margins need not be).
+    bool changed[6];
+    for (int i = 0; i < 6; ++i)
+        changed[i] = std::abs(css[i] / pxPerPoint - job[i]) > 0.01;
+    if (std::none_of(changed, changed + 6, [](bool value) { return value; }))
+        return true;
+
     GtkPageSetup* setup = gtk_page_setup_copy(jobSetup);
-    if (sizeChanged) {
+    if (changed[0] || changed[1]) {
         GtkPaperSize* paper = gtk_paper_size_new_custom("zwebkit-css", "zwebkit-css",
-            size.width() / pxPerPoint, size.height() / pxPerPoint, GTK_UNIT_POINTS);
+            css[0] / pxPerPoint, css[1] / pxPerPoint, GTK_UNIT_POINTS);
         gtk_page_setup_set_paper_size(setup, paper);
         gtk_paper_size_free(paper);
         gtk_page_setup_set_orientation(setup, GTK_PAGE_ORIENTATION_PORTRAIT);
@@ -7037,8 +7042,8 @@ static void applyCSSPageBox(LocalFrame& frame, PrintInfo& printInfo)
     const MarginSetter setters[4] = { gtk_page_setup_set_top_margin, gtk_page_setup_set_right_margin,
         gtk_page_setup_set_bottom_margin, gtk_page_setup_set_left_margin };
     for (int i = 0; i < 4; ++i) {
-        if (cssMargins[i] != jobMargins[i])
-            setters[i](setup, cssMargins[i] / pxPerPoint, GTK_UNIT_POINTS);
+        if (changed[i + 2])
+            setters[i](setup, css[i + 2] / pxPerPoint, GTK_UNIT_POINTS);
     }
 
     float marginTop = gtk_page_setup_get_top_margin(setup, GTK_UNIT_POINTS);
@@ -7049,6 +7054,7 @@ static void applyCSSPageBox(LocalFrame& frame, PrintInfo& printInfo)
     printInfo.availablePaperWidth = gtk_page_setup_get_paper_width(setup, GTK_UNIT_POINTS) - marginLeft - marginRight;
     printInfo.availablePaperHeight = gtk_page_setup_get_paper_height(setup, GTK_UNIT_POINTS) - marginTop - marginBottom;
     printInfo.pageSetup = adoptGRef(setup);
+    return true;
 }
 #endif
 
@@ -7066,13 +7072,6 @@ void WebPage::beginPrinting(FrameIdentifier frameID, const PrintInfo& requestedP
     if (!coreFrame)
         return;
 
-#if PLATFORM(GTK)
-    PrintInfo printInfo = requestedPrintInfo;
-    applyCSSPageBox(*coreFrame, printInfo);
-#else
-    const PrintInfo& printInfo = requestedPrintInfo;
-#endif
-
 #if PLATFORM(COCOA)
     if (pdfDocumentForPrintingFrame(coreFrame.get()))
         return;
@@ -7082,11 +7081,25 @@ void WebPage::beginPrinting(FrameIdentifier frameID, const PrintInfo& requestedP
         m_printContext = PrintContext::create(coreFrame.get());
         protect(corePage())->dispatchBeforePrintEvent();
     }
+
+#if PLATFORM(GTK)
+    // After `beforeprint`: rules its handlers add apply to the paper.
+    PrintInfo printInfo = requestedPrintInfo;
+    bool paperFromCSS = applyCSSPageBox(*coreFrame, printInfo);
+#else
+    const PrintInfo& printInfo = requestedPrintInfo;
+    bool paperFromCSS = false;
+#endif
     RefPtr printContext = m_printContext;
 
     freezeLayerTree(LayerTreeFreezeReason::Printing);
 
-    auto computedPageSize = printContext->computedPageSize(FloatSize(printInfo.availablePaperWidth, printInfo.availablePaperHeight), printInfo.margin);
+    // ZWebKitGTK: the paper already carries the document's @page margins (or
+    // the job's, when its geometry was discarded); a second @page lookup
+    // would lay out on different margins and scale the content.
+    auto computedPageSize = paperFromCSS
+        ? FloatSize(printInfo.availablePaperWidth, printInfo.availablePaperHeight)
+        : printContext->computedPageSize(FloatSize(printInfo.availablePaperWidth, printInfo.availablePaperHeight), printInfo.margin);
 
     // Plan 010/011: usable widths are in points. The top/bottom margin-box
     // third, corners, side boxes and the full width all need their own layout.
