@@ -214,23 +214,10 @@ void WebPrintOperationGtk::startPrint(WebCore::PrintContext* printContext, Compl
     m_printContext = printContext;
     m_completionHandler = WTF::move(completionHandler);
 
-    // WebPrint: a measure-only pass (target-counter pass 1) is requested by
-    // marking the root element in the served HTML. Consume the marker here so
-    // a subsequent print of the same loaded page (pass 2) paints normally.
-    m_targetPagesOnly = false;
-    if (m_printContext) {
-        if (auto* frame = m_printContext->frame()) {
-            if (RefPtr document = frame->document()) {
-                if (RefPtr root = document->documentElement()) {
-                    AtomString marker("data-webprint-target-pages-only"_s);
-                    if (root->hasAttribute(marker)) {
-                        m_targetPagesOnly = true;
-                        root->removeAttribute(marker);
-                    }
-                }
-            }
-        }
-    }
+    // ZWebKitGTK: a measure-only pass (target-counter pass 1) is requested by
+    // the embedder through the `zwebkit-target-pages-only` print setting, so
+    // document content can never trigger it.
+    m_targetPagesOnly = gtk_print_settings_get_bool(m_printSettings.get(), "zwebkit-target-pages-only");
 
     const char* outputFormat = gtk_print_settings_get(m_printSettings.get(), GTK_PRINT_SETTINGS_OUTPUT_FILE_FORMAT);
     RELEASE_ASSERT(!g_strcmp0(outputFormat, "pdf"));
@@ -572,7 +559,12 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
     // WebPrint Phase 1: optionally dump the element id -> page map (the basis
     // for target-counter) for testing/inspection.
     if (pageNumber == 0) {
-        if (const char* dumpPath = getenv("WEBPRINT_TARGET_PAGES_FILE")) {
+        // The embedder names the file per print job (`zwebkit-target-pages-file`);
+        // the environment variable remains an operator debug sink.
+        const char* dumpPath = gtk_print_settings_get(m_printSettings.get(), "zwebkit-target-pages-file");
+        if (!dumpPath)
+            dumpPath = getenv("WEBPRINT_TARGET_PAGES_FILE");
+        if (dumpPath) {
             const auto& pages = m_printContext->targetPages();
             if (FILE* file = fopen(dumpPath, "w")) {
                 for (const auto& [id, page] : pages)

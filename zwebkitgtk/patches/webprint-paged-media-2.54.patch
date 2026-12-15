@@ -5008,11 +5008,136 @@ index c4f56263c090f6e374404ea302f6a59b573cb64f..9d269827f6ad5d8b5136aa089fa5cad6
  constexpr CSSValueID toCSSValueID(PositionType e)
  {
      switch (e) {
+diff --git a/Source/WebKit/Shared/gtk/PrintInfoGtk.cpp b/Source/WebKit/Shared/gtk/PrintInfoGtk.cpp
+index 20e199648296595e7a121a0f06768656c5d964c8..cf361c10ba5b8753d5429f4be1a64d188d8bcf84 100644
+--- a/Source/WebKit/Shared/gtk/PrintInfoGtk.cpp
++++ b/Source/WebKit/Shared/gtk/PrintInfoGtk.cpp
+@@ -76,6 +76,13 @@ PrintInfo::PrintInfo(GtkPrintJob* job, PrintMode printMode)
+     gtk_print_settings_set_n_copies(printSettings.get(), gtk_print_job_get_num_copies(job));
+     gtk_print_settings_set_collate(printSettings.get(), gtk_print_job_get_collate(job));
+     gtk_print_settings_set_scale(printSettings.get(), gtk_print_job_get_scale(job));
++
++    // ZWebKitGTK: forward embedder print settings (`zwebkit-*` keys) to the web
++    // process; they select engine features per print job.
++    gtk_print_settings_foreach(jobSettings.get(), [](const char* key, const char* value, gpointer userData) {
++        if (g_str_has_prefix(key, "zwebkit-"))
++            gtk_print_settings_set(static_cast<GtkPrintSettings*>(userData), key, value);
++    }, printSettings.get());
+ }
+ #endif
+ 
 diff --git a/Source/WebKit/WebProcess/WebPage/WebPage.cpp b/Source/WebKit/WebProcess/WebPage/WebPage.cpp
-index 979839e2396326ac68091ad651bc76e80a3f925f..d39840ddc050a59198bc3b96fe7d1afe1e2e4076 100644
+index 979839e2396326ac68091ad651bc76e80a3f925f..99b96dc1db2dae60ff865ff73d12564691887c8c 100644
 --- a/Source/WebKit/WebProcess/WebPage/WebPage.cpp
 +++ b/Source/WebKit/WebProcess/WebPage/WebPage.cpp
-@@ -7003,6 +7003,34 @@ void WebPage::beginPrinting(FrameIdentifier frameID, const PrintInfo& printInfo)
+@@ -279,6 +279,7 @@
+ #include <WebCore/LocalDOMWindow.h>
+ #include <WebCore/LocalFrameInlines.h>
+ #include <WebCore/LocalFrameView.h>
++#include <WebCore/StyleDocumentScope.h>
+ #include <WebCore/LocalizedStrings.h>
+ #include <WebCore/LoginStatus.h>
+ #include <WebCore/MIMETypeRegistry.h>
+@@ -6974,7 +6975,83 @@ void WebPage::swipeAnimationDidEnd()
+     corePage()->setIsInSwipeAnimation(false);
+ }
+ 
+-void WebPage::beginPrinting(FrameIdentifier frameID, const PrintInfo& printInfo)
++#if PLATFORM(GTK)
++// ZWebKitGTK: with the embedder print setting `zwebkit-css-page-size`, the
++// document's first-page @page size and margins (resolved for print media)
++// replace the job's page setup; `auto` sizes and margins keep the job's.
++static void applyCSSPageBox(LocalFrame& frame, PrintInfo& printInfo)
++{
++    if (!printInfo.printSettings || !printInfo.pageSetup
++        || !gtk_print_settings_get_bool(printInfo.printSettings.get(), "zwebkit-css-page-size"))
++        return;
++    RefPtr document = frame.document();
++    RefPtr view = frame.view();
++    if (!document || !view)
++        return;
++
++    constexpr double pxPerPoint = 96.0 / 72.0;
++    GtkPageSetup* jobSetup = printInfo.pageSetup.get();
++    IntSize size(std::lround(gtk_page_setup_get_paper_width(jobSetup, GTK_UNIT_POINTS) * pxPerPoint),
++        std::lround(gtk_page_setup_get_paper_height(jobSetup, GTK_UNIT_POINTS) * pxPerPoint));
++    int top = std::lround(gtk_page_setup_get_top_margin(jobSetup, GTK_UNIT_POINTS) * pxPerPoint);
++    int right = std::lround(gtk_page_setup_get_right_margin(jobSetup, GTK_UNIT_POINTS) * pxPerPoint);
++    int bottom = std::lround(gtk_page_setup_get_bottom_margin(jobSetup, GTK_UNIT_POINTS) * pxPerPoint);
++    int left = std::lround(gtk_page_setup_get_left_margin(jobSetup, GTK_UNIT_POINTS) * pxPerPoint);
++
++    // Resolve @page rules for print media (e.g. inside `@media print`), as
++    // LocalFrame::setPrinting() does. Printing starts right after this, so the
++    // print environment stays (beginPrinting's own @page margin resolution
++    // must see the same rules); endPrinting restores the screen media type.
++    IntSize jobSize = size;
++    int jobMargins[4] = { top, right, bottom, left };
++    view->adjustMediaTypeForPrinting(true);
++    document->styleScope().didChangeStyleSheetEnvironment();
++    document->pageSizeAndMarginsInPixels(0, size, top, right, bottom, left);
++    int cssMargins[4] = { top, right, bottom, left };
++
++    bool sizeChanged = size != jobSize;
++    bool marginsChanged = !std::equal(cssMargins, cssMargins + 4, jobMargins);
++    if (!sizeChanged && !marginsChanged)
++        return;
++    // Ignore degenerate document geometry: each page dimension and its content
++    // box must stay within 1in..200in.
++    constexpr int minPx = 96;
++    constexpr int maxPx = 96 * 200;
++    if (size.width() < minPx || size.height() < minPx || size.width() > maxPx || size.height() > maxPx
++        || size.width() - left - right < minPx || size.height() - top - bottom < minPx
++        || std::min({ top, right, bottom, left }) < 0)
++        return;
++
++    // Keep the job's exact values for whatever CSS left unchanged (CSS pixels
++    // are whole numbers; the job's paper and margins need not be).
++    GtkPageSetup* setup = gtk_page_setup_copy(jobSetup);
++    if (sizeChanged) {
++        GtkPaperSize* paper = gtk_paper_size_new_custom("zwebkit-css", "zwebkit-css",
++            size.width() / pxPerPoint, size.height() / pxPerPoint, GTK_UNIT_POINTS);
++        gtk_page_setup_set_paper_size(setup, paper);
++        gtk_paper_size_free(paper);
++        gtk_page_setup_set_orientation(setup, GTK_PAGE_ORIENTATION_PORTRAIT);
++    }
++    using MarginSetter = void (*)(GtkPageSetup*, gdouble, GtkUnit);
++    const MarginSetter setters[4] = { gtk_page_setup_set_top_margin, gtk_page_setup_set_right_margin,
++        gtk_page_setup_set_bottom_margin, gtk_page_setup_set_left_margin };
++    for (int i = 0; i < 4; ++i) {
++        if (cssMargins[i] != jobMargins[i])
++            setters[i](setup, cssMargins[i] / pxPerPoint, GTK_UNIT_POINTS);
++    }
++
++    float marginTop = gtk_page_setup_get_top_margin(setup, GTK_UNIT_POINTS);
++    float marginRight = gtk_page_setup_get_right_margin(setup, GTK_UNIT_POINTS);
++    float marginBottom = gtk_page_setup_get_bottom_margin(setup, GTK_UNIT_POINTS);
++    float marginLeft = gtk_page_setup_get_left_margin(setup, GTK_UNIT_POINTS);
++    printInfo.margin = { marginTop, marginRight, marginBottom, marginLeft };
++    printInfo.availablePaperWidth = gtk_page_setup_get_paper_width(setup, GTK_UNIT_POINTS) - marginLeft - marginRight;
++    printInfo.availablePaperHeight = gtk_page_setup_get_paper_height(setup, GTK_UNIT_POINTS) - marginTop - marginBottom;
++    printInfo.pageSetup = adoptGRef(setup);
++}
++#endif
++
++void WebPage::beginPrinting(FrameIdentifier frameID, const PrintInfo& requestedPrintInfo)
+ {
+     RELEASE_LOG(Printing, "Begin printing.");
+ 
+@@ -6988,6 +7065,13 @@ void WebPage::beginPrinting(FrameIdentifier frameID, const PrintInfo& printInfo)
+     if (!coreFrame)
+         return;
+ 
++#if PLATFORM(GTK)
++    PrintInfo printInfo = requestedPrintInfo;
++    applyCSSPageBox(*coreFrame, printInfo);
++#else
++    const PrintInfo& printInfo = requestedPrintInfo;
++#endif
++
+ #if PLATFORM(COCOA)
+     if (pdfDocumentForPrintingFrame(coreFrame.get()))
+         return;
+@@ -7003,6 +7087,34 @@ void WebPage::beginPrinting(FrameIdentifier frameID, const PrintInfo& printInfo)
  
      auto computedPageSize = printContext->computedPageSize(FloatSize(printInfo.availablePaperWidth, printInfo.availablePaperHeight), printInfo.margin);
  
@@ -5048,7 +5173,7 @@ index 979839e2396326ac68091ad651bc76e80a3f925f..d39840ddc050a59198bc3b96fe7d1afe
  
      // PrintContext::begin() performed a synchronous layout which might have executed a
 diff --git a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
-index abf5caf89c43ec3ad9d69a5896cc67223456281a..512da6c322cd13f6799669debaa968bef4c92eb1 100644
+index abf5caf89c43ec3ad9d69a5896cc67223456281a..d164891e4843b1443320b567f3f2c12dcb9a8029 100644
 --- a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
 +++ b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
 @@ -30,12 +30,25 @@
@@ -5077,39 +5202,31 @@ index abf5caf89c43ec3ad9d69a5896cc67223456281a..512da6c322cd13f6799669debaa968be
  #include <WebCore/LocalFrameInlines.h>
  #include <WebCore/NotImplemented.h>
  #include <WebCore/PrintContext.h>
-@@ -201,6 +214,24 @@ void WebPrintOperationGtk::startPrint(WebCore::PrintContext* printContext, Compl
+@@ -201,6 +214,11 @@ void WebPrintOperationGtk::startPrint(WebCore::PrintContext* printContext, Compl
      m_printContext = printContext;
      m_completionHandler = WTF::move(completionHandler);
  
-+    // WebPrint: a measure-only pass (target-counter pass 1) is requested by
-+    // marking the root element in the served HTML. Consume the marker here so
-+    // a subsequent print of the same loaded page (pass 2) paints normally.
-+    m_targetPagesOnly = false;
-+    if (m_printContext) {
-+        if (auto* frame = m_printContext->frame()) {
-+            if (RefPtr document = frame->document()) {
-+                if (RefPtr root = document->documentElement()) {
-+                    AtomString marker("data-webprint-target-pages-only"_s);
-+                    if (root->hasAttribute(marker)) {
-+                        m_targetPagesOnly = true;
-+                        root->removeAttribute(marker);
-+                    }
-+                }
-+            }
-+        }
-+    }
++    // ZWebKitGTK: a measure-only pass (target-counter pass 1) is requested by
++    // the embedder through the `zwebkit-target-pages-only` print setting, so
++    // document content can never trigger it.
++    m_targetPagesOnly = gtk_print_settings_get_bool(m_printSettings.get(), "zwebkit-target-pages-only");
 +
      const char* outputFormat = gtk_print_settings_get(m_printSettings.get(), GTK_PRINT_SETTINGS_OUTPUT_FILE_FORMAT);
      RELEASE_ASSERT(!g_strcmp0(outputFormat, "pdf"));
  
-@@ -538,9 +569,815 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+@@ -538,9 +556,820 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
  
      prepareContextToDraw();
  
 +    // WebPrint Phase 1: optionally dump the element id -> page map (the basis
 +    // for target-counter) for testing/inspection.
 +    if (pageNumber == 0) {
-+        if (const char* dumpPath = getenv("WEBPRINT_TARGET_PAGES_FILE")) {
++        // The embedder names the file per print job (`zwebkit-target-pages-file`);
++        // the environment variable remains an operator debug sink.
++        const char* dumpPath = gtk_print_settings_get(m_printSettings.get(), "zwebkit-target-pages-file");
++        if (!dumpPath)
++            dumpPath = getenv("WEBPRINT_TARGET_PAGES_FILE");
++        if (dumpPath) {
 +            const auto& pages = m_printContext->targetPages();
 +            if (FILE* file = fopen(dumpPath, "w")) {
 +                for (const auto& [id, page] : pages)

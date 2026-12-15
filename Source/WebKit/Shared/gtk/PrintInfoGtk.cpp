@@ -76,6 +76,13 @@ PrintInfo::PrintInfo(GtkPrintJob* job, PrintMode printMode)
     gtk_print_settings_set_n_copies(printSettings.get(), gtk_print_job_get_num_copies(job));
     gtk_print_settings_set_collate(printSettings.get(), gtk_print_job_get_collate(job));
     gtk_print_settings_set_scale(printSettings.get(), gtk_print_job_get_scale(job));
+
+    // ZWebKitGTK: forward embedder print settings (`zwebkit-*` keys) to the web
+    // process; they select engine features per print job.
+    gtk_print_settings_foreach(jobSettings.get(), [](const char* key, const char* value, gpointer userData) {
+        if (g_str_has_prefix(key, "zwebkit-"))
+            gtk_print_settings_set(static_cast<GtkPrintSettings*>(userData), key, value);
+    }, printSettings.get());
 }
 #endif
 

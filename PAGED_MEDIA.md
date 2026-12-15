@@ -22,7 +22,7 @@ The Python binding layer (`zipreport/pyzwebkitgtk`) adds two-pass
 | Feature | Support | Notes |
 |---|---|---|
 | `@page { ... }` page context | Yes | page descriptors and nested margin at-rules |
-| `size` | Yes | named sizes and dimensions parsed by the consumer bridge (`A4`, `A3`, `A5`, `Letter`, `Legal`, custom page sizes from `@page size`), portrait/landscape orientation |
+| `size` | Yes | named sizes and dimensions (`A3`, `A4`, `A5`, `B4`, `B5`, `JIS-B4`, `JIS-B5`, `Letter`, `Legal`, `Ledger`, custom lengths), portrait/landscape orientation; applied to the print job by the fork when the embedder sets the `zwebkit-css-page-size` print setting (patch 0070), resolved for print media from the first page's `@page` rules |
 | `margin`, `margin-top/right/bottom/left` | Yes | describes the page content box and margin bands |
 | Margin-box-only `@page` rules | Yes | a rule with `@top-*`/`@bottom-*`/etc. and no declarations is still collected and matched |
 | Page declarations after margin boxes | Yes | declarations are not swallowed by a preceding nested margin at-rule |
@@ -36,7 +36,11 @@ The Python binding layer (`zipreport/pyzwebkitgtk`) adds two-pass
 | `break-before` / `break-after` / `break-inside` | Yes (via WebKit fragmentation) | normal page breaks and `break-inside: avoid` layout are handled by WebKit's print pagination |
 | Body-level named page | Yes | `body { page: name }` selects the named page and its page size/margins for the document |
 
-**Geometry gaps:** page size and page margins are a property of the print job,
+**Geometry gaps:** with `zwebkit-css-page-size`, the CSS geometry is applied in
+the web process: PDF output (print to file) gets it, but a physical printer job
+keeps the media chosen in the UI process. Degenerate sizes (any page or content
+dimension outside 1in..200in) are ignored.
+Page size and page margins are a property of the print job,
 not per-page changes; a named page on an element changes matched `@page` rules
 and margin boxes, but cannot change paper geometry mid-document. Page-box
 features outside this subset — `marks`, `bleed`, `page-orientation`, crop/fold
@@ -132,14 +136,16 @@ interactive/media content are out of scope.
 
 - The fork parses the typed `target-counter()` content item and exposes an
   **element-id → 1-based page map** computed from the laid-out page rects
-  (`WEBPRINT_TARGET_PAGES_FILE` can dump it as `id page` lines for inspection).
+  (written as `id page` lines to the file named by the `zwebkit-target-pages-file`
+  print setting, or by `WEBPRINT_TARGET_PAGES_FILE` for inspection).
 - The Python binding layer (`pyzwebkitgtk`) resolves the common table-of-
   contents pattern in two passes:
   1. **Measure-only pass:** the page map is dumped and page painting is skipped
-     (patch 0069: an internal root marker makes the print path emit blank pages
-     without painting content/margin boxes/footnotes).
+     (the `zwebkit-target-pages-only` print setting, patch 0070, makes the print
+     path emit blank pages without painting content/margin boxes/footnotes).
   2. **Resolved pass:** per-anchor override rules are injected as a user style
-     sheet and the already-loaded page is printed again.
+     sheet, scoped to the selectors that use `target-counter()`, and the
+     already-loaded page is printed again.
 - Supported pattern: `target-counter(attr(href), page)` inside a `<style>` rule
   whose selector uses `::after` or `::before` (e.g.
   `a::after { content: target-counter(attr(href), page); }`), with anchors
