@@ -5027,7 +5027,7 @@ index 20e199648296595e7a121a0f06768656c5d964c8..cf361c10ba5b8753d5429f4be1a64d18
  #endif
  
 diff --git a/Source/WebKit/WebProcess/WebPage/WebPage.cpp b/Source/WebKit/WebProcess/WebPage/WebPage.cpp
-index 979839e2396326ac68091ad651bc76e80a3f925f..99b96dc1db2dae60ff865ff73d12564691887c8c 100644
+index 979839e2396326ac68091ad651bc76e80a3f925f..693a60feb2f753aee5ebd01fb9f12a1ed0b9611f 100644
 --- a/Source/WebKit/WebProcess/WebPage/WebPage.cpp
 +++ b/Source/WebKit/WebProcess/WebPage/WebPage.cpp
 @@ -279,6 +279,7 @@
@@ -5038,7 +5038,7 @@ index 979839e2396326ac68091ad651bc76e80a3f925f..99b96dc1db2dae60ff865ff73d125646
  #include <WebCore/LocalizedStrings.h>
  #include <WebCore/LoginStatus.h>
  #include <WebCore/MIMETypeRegistry.h>
-@@ -6974,7 +6975,83 @@ void WebPage::swipeAnimationDidEnd()
+@@ -6974,7 +6975,84 @@ void WebPage::swipeAnimationDidEnd()
      corePage()->setIsInSwipeAnimation(false);
  }
  
@@ -5085,9 +5085,10 @@ index 979839e2396326ac68091ad651bc76e80a3f925f..99b96dc1db2dae60ff865ff73d125646
 +    // box must stay within 1in..200in.
 +    constexpr int minPx = 96;
 +    constexpr int maxPx = 96 * 200;
++    // Bound every value before subtracting so the content-box check cannot overflow.
 +    if (size.width() < minPx || size.height() < minPx || size.width() > maxPx || size.height() > maxPx
-+        || size.width() - left - right < minPx || size.height() - top - bottom < minPx
-+        || std::min({ top, right, bottom, left }) < 0)
++        || std::min({ top, right, bottom, left }) < 0 || std::max({ top, right, bottom, left }) > maxPx
++        || size.width() - left - right < minPx || size.height() - top - bottom < minPx)
 +        return;
 +
 +    // Keep the job's exact values for whatever CSS left unchanged (CSS pixels
@@ -5123,7 +5124,7 @@ index 979839e2396326ac68091ad651bc76e80a3f925f..99b96dc1db2dae60ff865ff73d125646
  {
      RELEASE_LOG(Printing, "Begin printing.");
  
-@@ -6988,6 +7065,13 @@ void WebPage::beginPrinting(FrameIdentifier frameID, const PrintInfo& printInfo)
+@@ -6988,6 +7066,13 @@ void WebPage::beginPrinting(FrameIdentifier frameID, const PrintInfo& printInfo)
      if (!coreFrame)
          return;
  
@@ -5137,7 +5138,7 @@ index 979839e2396326ac68091ad651bc76e80a3f925f..99b96dc1db2dae60ff865ff73d125646
  #if PLATFORM(COCOA)
      if (pdfDocumentForPrintingFrame(coreFrame.get()))
          return;
-@@ -7003,6 +7087,34 @@ void WebPage::beginPrinting(FrameIdentifier frameID, const PrintInfo& printInfo)
+@@ -7003,6 +7088,34 @@ void WebPage::beginPrinting(FrameIdentifier frameID, const PrintInfo& printInfo)
  
      auto computedPageSize = printContext->computedPageSize(FloatSize(printInfo.availablePaperWidth, printInfo.availablePaperHeight), printInfo.margin);
  
