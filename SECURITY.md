@@ -48,12 +48,13 @@ with upstream WebKitGTK where applicable. There is no bug-bounty program or SLA.
 
 ## Fork-specific security notes
 
-- The measure-only target-counter marker is an internal root attribute
-  (`data-webprint-target-pages-only`). `pyzwebkitgtk` strips it from author HTML
-  before injecting it, so an untrusted document cannot force a blank render by
-  spoofing the marker; the fork's print path consumes and removes it on pass 1.
+- The fork's print features (`zwebkit-*` keys) are print settings chosen by the
+  embedder per print job and forwarded to the web process; document content
+  cannot set them, so an untrusted document cannot force a blank (measure-only)
+  render or choose where the page map is written.
 - Helper processes and the injected bundle must match the library build; running
   mismatched staged files can cause crashes or stale JavaScript behaviour. Stage
   them from the same build tree.
-- `WEBPRINT_TARGET_PAGES_FILE` writes the element-id → page map to an
-  operator-chosen file path; do not point it at untrusted-writable locations.
+- `zwebkit-target-pages-file` and `WEBPRINT_TARGET_PAGES_FILE` write the
+  element-id → page map to an embedder/operator-chosen path; do not point them
+  at untrusted-writable locations.

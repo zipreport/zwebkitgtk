@@ -72,8 +72,10 @@ source=https://github.com/zipreport/zwebkitgtk
 | Variable / setting | Purpose |
 |---|---|
 | `WebPrintPagedMedia` (WebCore setting, default `true`) | gates the fork's paged-media margin-box/footnote painting |
-| `WEBPRINT_TARGET_PAGES_FILE=<path>` | dump the element-id → page map (line format `id page`) during print page 0 |
-| `root[data-webprint-target-pages-only]` (set by the bindings) | measure-only target-counter pass; consumed by the fork print path and stripped by the bindings from author HTML |
+| `zwebkit-css-page-size` (print setting, bool) | apply the document's `@page` size/margins to the print job |
+| `zwebkit-target-pages-only` (print setting, bool) | measure-only target-counter pass: dump the page map, paint blank pages |
+| `zwebkit-target-pages-file` (print setting, path) | file for the element-id → page map (line format `id page`) of this print job |
+| `WEBPRINT_TARGET_PAGES_FILE=<path>` | debug fallback for the page-map file when the print setting is not set |
 
 ## Getting help and reporting problems
 
