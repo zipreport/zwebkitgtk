@@ -7,7 +7,8 @@ requirements, known limitations, and how to get help or report a problem.
 
 | Release tag | Upstream WebKitGTK | Status | Notes |
 |---|---|---|---|
-| `zwebkitgtk-2.54.5-r3` | 2.54.5 | **Supported** | 70 patches, 55 files, 125 hunks; patch 0070 (embedder `zwebkit-*` print settings, CSS `@page` size for the print job); the `data-webprint-target-pages-only` marker is gone |
+| `zwebkitgtk-2.54.5-r4` | 2.54.5 | **Supported** | 71 patches, 55 files, 126 hunks; patch 0071 (CSSOM edits next to an `@page` rule no longer abort the web process); otherwise as r3 |
+| `zwebkitgtk-2.54.5-r3` | 2.54.5 | Superseded | 70 patches, 55 files, 125 hunks; patch 0070 (embedder `zwebkit-*` print settings, CSS `@page` size for the print job); the `data-webprint-target-pages-only` marker is gone |
 | `zwebkitgtk-2.54.5-r2` | 2.54.5 | Superseded | 69 patches, 52 files, 115 hunks; consumers that still set `data-webprint-target-pages-only` (webprint) stay on r2 until they use `zwebkit-target-pages-only` |
 | `zwebkitgtk-2.54.5-r1` | 2.54.5 | Superseded | 68 patches (the r2 patch set without 0069) |
 | `webprint-2.54.5-r1` | 2.54.5 | Legacy alias | Same tree as r1, old tag name |
@@ -26,7 +27,7 @@ branches for superseded releases.
 | Build platform | Ubuntu 24.04 container (`zwebkitgtk/Dockerfile`), PATH/Docker build |
 | Compiler / build | GCC 13, CMake, Ninja, Skia/PDF print backend (WebKitGTK default) |
 | Optional ABI | GTK 3 / WebKitGTK 4.1 (`GTK4=OFF`) builds, but is not validated by the fork's tests/CI |
-| Python bindings | `zipreport/pyzwebkitgtk` 0.3.0, which requires r3 (PyGObject + GTK 4 + WebKit 6.0 typelib) |
+| Python bindings | `zipreport/pyzwebkitgtk` 0.3.0, which requires r3 or later (PyGObject + GTK 4 + WebKit 6.0 typelib) |
 | Reference consumer | `zipreport/webprint` (`engine/webkit.lock` pins `zwebkitgtk-2.54.5-r2`) |
 
 The fork does **not** change the WebKitGTK 6.0 ABI: soname, GI namespace,
@@ -64,7 +65,7 @@ A built image records its identity in `/usr/share/zwebkitgtk/version`:
 
 ```
 upstream=2.54.5
-revision=zwebkitgtk-2.54.5-r3
+revision=zwebkitgtk-2.54.5-r4
 source=https://github.com/zipreport/zwebkitgtk
 ```
 
@@ -107,7 +108,7 @@ public issue.
 | Library load errors (ICUs, GTK) | `LD_LIBRARY_PATH` missing the build's `lib/`; use the build image (Ubuntu 24.04) rather than a mismatched host |
 | JavaScript/Paged.js never finishes | Helper/injected-bundle mismatch between build and staged runtime; re-run staging from the same build tree |
 | Margin boxes/footnotes missing | `WebPrintPagedMedia` disabled, or a superseded/incorrect patch build; verify manifest/version |
-| `target-counter()` leaves placeholders or is blank | Use the current release (`zwebkitgtk-2.54.5-r3`) and a consumer that performs the two-pass override (pyzwebkitgtk 0.3.0 `Renderer`); check the page-map dump |
+| `target-counter()` leaves placeholders or is blank | Use the current release (`zwebkitgtk-2.54.5-r4`) and a consumer that performs the two-pass override (pyzwebkitgtk 0.3.0 `Renderer`); check the page-map dump |
 | Footnotes scaled very small / truncated | Bottom margin below the supported 8.5 mm band, or a very long note with no minimum scale; see limitations below |
 
 ## Known limitations
