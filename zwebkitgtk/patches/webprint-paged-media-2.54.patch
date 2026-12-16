@@ -571,7 +571,7 @@ index c6844453d8ef89f28d1017bedb43cad951b095c5..4ab53e38ab9e24081d83cb39cfb40192
      : StyleRuleBase(StyleRuleType::FontFace)
      , m_properties(WTF::move(properties))
 diff --git a/Source/WebCore/css/StyleRule.h b/Source/WebCore/css/StyleRule.h
-index 236bfa7b8c8b31043bc297222551893db3c53542..9d2105e04c1c7f069623596cf2890174d0c7e56d 100644
+index 236bfa7b8c8b31043bc297222551893db3c53542..1b7fd8c526b851d1bb02826726a268e08745f033 100644
 --- a/Source/WebCore/css/StyleRule.h
 +++ b/Source/WebCore/css/StyleRule.h
 @@ -68,6 +68,7 @@ public:
@@ -667,7 +667,23 @@ index 236bfa7b8c8b31043bc297222551893db3c53542..9d2105e04c1c7f069623596cf2890174
  };
  
  class StyleRuleMedia final : public StyleRuleGroup {
-@@ -555,6 +585,10 @@ SPECIALIZE_TYPE_TRAITS_BEGIN(WebCore::StyleRulePage)
+@@ -527,8 +557,14 @@ SPECIALIZE_TYPE_TRAITS_BEGIN(WebCore::StyleRuleNestedDeclarations)
+     static bool isType(const WebCore::StyleRuleBase& rule) { return rule.isNestedDeclarationsRule(); }
+ SPECIALIZE_TYPE_TRAITS_END()
+ 
++// ZWebKitGTK: StyleRulePage is a StyleRuleGroup (its children are the margin
++// rules and any other at-rules @page holds), but isGroupRule() leaves it out so
++// the nesting checks keep rejecting @page. Casts accept it: CSSPageRule::reattach
++// reaches CSSGroupingRule::reattach's downcast, and traverseRulesInVector()
++// descends into those children (a sheet whose @page holds, say, an @font-face
++// with a url() is no longer cached).
+ SPECIALIZE_TYPE_TRAITS_BEGIN(WebCore::StyleRuleGroup)
+-    static bool isType(const WebCore::StyleRuleBase& rule) { return rule.isGroupRule(); }
++    static bool isType(const WebCore::StyleRuleBase& rule) { return rule.isGroupRule() || rule.isPageRule(); }
+ SPECIALIZE_TYPE_TRAITS_END()
+ 
+ SPECIALIZE_TYPE_TRAITS_BEGIN(WebCore::StyleRuleFontFace)
+@@ -555,6 +591,10 @@ SPECIALIZE_TYPE_TRAITS_BEGIN(WebCore::StyleRulePage)
      static bool isType(const WebCore::StyleRuleBase& rule) { return rule.isPageRule(); }
  SPECIALIZE_TYPE_TRAITS_END()
  

@@ -4,6 +4,18 @@ All notable changes to **ZWebKitGTK** are recorded here. Versions are
 `zwebkitgtk-<upstream-webkitgtk>-r<N>`; upstream base tags are
 `webkitgtk-<version>`.
 
+## Unreleased
+
+- **CSSOM edits next to an `@page` rule no longer abort the web process
+  (patch 0071, #4):** once a script had read an `@page` rule through the CSSOM
+  (`sheet.cssRules[i]`), any later change to that cached style sheet
+  (`style.setProperty`, `insertRule`, a margin rule's style) aborted the web
+  process, and with it the page or print job. Such edits now apply; inserting
+  `@page` inside a style rule still throws `HierarchyRequestError`. A style
+  sheet whose `@page` rule holds other at-rules with a `url()` (for
+  example `@page { @font-face { src: url(f.woff) } }`) is no longer shared
+  between documents. Nothing to configure.
+
 ## zwebkitgtk-2.54.5-r3 — 2026-12-15
 
 Fork revision 3 (70 patches, 55 files, 125 hunks) on upstream **WebKitGTK 2.54.5**.

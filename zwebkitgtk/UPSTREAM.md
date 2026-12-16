@@ -113,7 +113,7 @@ reproducible: `git rebase webkitgtk-2.54.1 webprint/paged-media`.
    (Equivalent source: WebKit/WebKit tags `webkitgtk-<ver>` via the GitHub
    API.)
 2. **Rebase.** `./rebase.sh <ver>` fetches+checksums the new tarball, extracts it,
-   and re-applies the 69-patch `patches/series/*.patch` with GNU
+   and re-applies the `patches/series/*.patch` series with GNU
    `patch --forward --fuzz=0`, reporting conflicts and reject counts. Conflicts
    are expected only in the ~10
    non-additive files (parser, `StyleRule.h`, `StyleComputedStyleBase.h`,
