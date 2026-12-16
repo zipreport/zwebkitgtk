@@ -4,7 +4,9 @@ All notable changes to **ZWebKitGTK** are recorded here. Versions are
 `zwebkitgtk-<upstream-webkitgtk>-r<N>`; upstream base tags are
 `webkitgtk-<version>`.
 
-## Unreleased
+## zwebkitgtk-2.54.5-r4 — 2026-12-16
+
+Fork revision 4 (71 patches, 55 files, 126 hunks) on upstream **WebKitGTK 2.54.5**.
 
 - **CSSOM edits next to an `@page` rule no longer abort the web process
   (patch 0071, #4):** once a script had read an `@page` rule through the CSSOM
