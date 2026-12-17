@@ -64,7 +64,8 @@ See the repository root for `README.md`, `PAGED_MEDIA.md`, `SUPPORT.md`,
 ./check-upstream.sh                 # is a newer stable WebKitGTK available?
 ```
 
-Paged-media integration tests live in the consumer repository (`zipreport/webprint`).
+The paged-media tests and C++ mutation patches live in `tests/`. Run them with
+`./test.sh` against the `GTK4=ON` image; see [`tests/README.md`](tests/README.md).
 
 ## License
 

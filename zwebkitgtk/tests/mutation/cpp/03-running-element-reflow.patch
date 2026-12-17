@@ -1,0 +1,15 @@
+# mutation: 03-running-element-reflow
+# disables the pre-print reflow pass
+# revert with: patch -p1 -R < 03-running-element-reflow.patch
+diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
+--- a/Source/WebCore/page/PrintContext.cpp
++++ b/Source/WebCore/page/PrintContext.cpp
+@@ -483,7 +483,7 @@
+     // their subtrees reflow. Only elements wider than the box are touched;
+     // narrower author content keeps its width. Styles are restored in end().
+     restoreRunningElementStyles();
+-    if (m_runningElementWidth > 0) {
++    if (m_runningElementWidth < 0) {
+         // Caller-supplied seeds plus this print's per-rule candidates. Kept in a
+         // local so a reused PrintContext cannot accumulate widths across
+         // begin() calls (the member stays whatever the caller set).

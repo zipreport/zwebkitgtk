@@ -1,0 +1,15 @@
+# mutation: 02-footnote-reservation
+# solver stops subtracting the reserved footnote band
+# revert with: patch -p1 -R < 02-footnote-reservation.patch
+diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
+--- a/Source/WebCore/page/PrintContext.cpp
++++ b/Source/WebCore/page/PrintContext.cpp
+@@ -312,7 +312,7 @@
+                 while (cursor < solverContentEnd || p < reserved.size()) {
+                     if (p >= reserved.size() && cursor >= solverContentEnd)
+                         break;
+-                    int height = pageLogicalHeight - (p < reserved.size() ? reserved[p] : 0);
++                    int height = pageLogicalHeight;
+                     height = std::max(height, minimumPageHeight);
+                     nextSlices.append({ cursor, height });
+                     cursor += height;

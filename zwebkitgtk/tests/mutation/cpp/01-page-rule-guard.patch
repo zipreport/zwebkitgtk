@@ -1,0 +1,15 @@
+# mutation: 01-page-rule-guard
+# drops margin-box-only @page rules (upstream guard)
+# revert with: patch -p1 -R < 01-page-rule-guard.patch
+diff --git a/Source/WebCore/style/PageRuleCollector.cpp b/Source/WebCore/style/PageRuleCollector.cpp
+--- a/Source/WebCore/style/PageRuleCollector.cpp
++++ b/Source/WebCore/style/PageRuleCollector.cpp
+@@ -126,7 +126,7 @@
+         // A page rule with neither declarations nor margin boxes applies
+         // nothing, but a margin-box-only @page must still be collected.
+         Ref properties = rule->properties();
+-        if (properties->isEmpty() && rule->childRules().isEmpty())
++        if (properties->isEmpty())
+             continue;
+ 
+         // Add this rule to our list of matched rules.

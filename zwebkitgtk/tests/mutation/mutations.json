@@ -1,0 +1,77 @@
+{
+  "_comment": "Mutation catalogue for run_mutations.py (run it through zwebkitgtk/test.sh --mutations). Every entry is a C++ patch against the fork source under cpp/; 'test' (relative to zwebkitgtk/tests) must fail while the patch is applied and the tree rebuilt. 'env' per entry, if any, is merged into the test environment.",
+  "mutations": [
+    {
+      "name": "cpp-margin-box-only-page-rule",
+      "kind": "cpp",
+      "file": "Source/WebCore/style/PageRuleCollector.cpp",
+      "test": "render/test_native_paged.py",
+      "note": "#1 - remove the empty page-rule guard.",
+      "patch": "cpp/01-page-rule-guard.patch"
+    },
+    {
+      "name": "cpp-footnote-reservation",
+      "kind": "cpp",
+      "file": "Source/WebCore/page/PrintContext.cpp",
+      "test": "render/test_footnotes.py",
+      "note": "#2 - solver ignores reserved space.",
+      "patch": "cpp/02-footnote-reservation.patch"
+    },
+    {
+      "name": "cpp-running-element-reflow",
+      "kind": "cpp",
+      "file": "Source/WebCore/page/PrintContext.cpp",
+      "test": "render/test_native_paged.py",
+      "note": "#3 - disable the reflow pass.",
+      "patch": "cpp/03-running-element-reflow.patch"
+    },
+    {
+      "name": "cpp-per-width-clones",
+      "kind": "cpp",
+      "file": "Source/WebCore/page/PrintContext.cpp",
+      "test": "render/test_native_paged.py",
+      "note": "#4 - skip the per-width clone loop.",
+      "patch": "cpp/04-per-width-clones.patch"
+    },
+    {
+      "name": "cpp-target-page-map",
+      "kind": "cpp",
+      "file": "Source/WebCore/page/PrintContext.cpp",
+      "test": "render/test_target_pages.py",
+      "note": "#5 - record every id on page 1.",
+      "patch": "cpp/05-target-page-map.patch"
+    },
+    {
+      "name": "cpp-footnote-styled-runs",
+      "kind": "cpp",
+      "file": "Source/WebCore/page/PrintContext.cpp",
+      "patch": "cpp/06-footnote-styled-runs.patch",
+      "test": "render/test_footnotes.py",
+      "note": "drops the styled-run capture, so notes revert to one plain font"
+    },
+    {
+      "name": "cpp-footnote-policy-parse",
+      "kind": "cpp",
+      "file": "Source/WebCore/page/PrintContext.cpp",
+      "patch": "cpp/08-footnote-policy-parse.patch",
+      "test": "render/test_footnotes.py",
+      "note": "ignores the parsed footnote-policy; the parse checks must fail"
+    },
+    {
+      "name": "cpp-footnote-call-in-flow",
+      "kind": "cpp",
+      "file": "Source/WebCore/page/PrintContext.cpp",
+      "patch": "cpp/09-footnote-call-in-flow.patch",
+      "test": "render/test_footnotes_gaps.py",
+      "note": "keeps the note floating, so the call advance is never reserved"
+    },
+    {
+      "name": "cpp-footnote-rtl-body",
+      "kind": "cpp",
+      "file": "Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp",
+      "patch": "cpp/10-footnote-rtl-body.patch",
+      "test": "render/test_footnotes.py",
+      "note": "forces LTR painting; the RTL note placement check must fail"
+    }
+  ]
+}

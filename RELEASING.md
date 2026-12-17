@@ -27,14 +27,16 @@ consumer pins consistent.
 3. **Build.** `GTK4=ON ./zwebkitgtk/build.sh` succeeds (Docker, Ubuntu 24.04,
    GTK4/WebKit 6.0 ABI). If `JOBS` is constrained use `JOBS=2` etc. Verify
    `/usr/share/zwebkitgtk/version` in the image.
-4. **Consumer integration.** In `zipreport/webprint` (or the pinned consumer),
-   run the full paged-media/integration suite against the new build image
-   (`tests/run_all.py`, strict mode) with zero FAIL lines, plus the fork's
-   targeted checks (margin boxes, string-set/element, target-counter, footnotes,
-   vertical writing, security/PDF). Image CI on a self-hosted runner uses the
-   same pin.
+4. **Fork tests.** `./zwebkitgtk/test.sh` against the new image, in strict mode
+   (the default), with zero FAIL lines. The suite runs with the WebKit sandbox
+   off, as webprint's CI did. A sandbox regression is caught only by a
+   sandbox-on consumer run, such as pyzwebkitgtk's `scripts/test-container.sh`,
+   which is an additional, optional check. CI's `image` job (manual dispatch)
+   builds `zwebkitgtk/PIN` with `GTK4=ON` and runs this suite against it.
 5. **C++ mutation patches** (if any) apply to the new tree
-   (`run_mutations.py --check-patches`).
+   (`./zwebkitgtk/test.sh --mutations --check-patches`), plus
+   `./zwebkitgtk/test.sh --mutations --with-cpp` when a patch touched a file a
+   mutant targets.
 6. **Licensing.** No new third-party sources without updating `NOTICE.md` /
    consumer `THIRD_PARTY_NOTICES.md`; keep upstream license headers intact.
 
@@ -58,9 +60,6 @@ consumer pins consistent.
 5. Update consumers:
    - `zipreport/pyzwebkitgtk`: bump the binding version if its API/behaviour
      changed; verify against the new library build.
-   - `zipreport/webprint`: update `engine/webkit.lock`
-     (`ZWEBKITGTK_REF`, `ZWEBKITGTK_VERSION`, `WEBKIT_VERSION`,
-     `ZWEBKITGTK_PATCHES`, `ZWEBKITGTK_IMAGE`) and docs; run the full suite.
 6. Announce/close the corresponding upstream-drift issue; note any known
    limitations in `SUPPORT.md`.
 
