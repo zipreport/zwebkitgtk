@@ -1,0 +1,15 @@
+# mutation: 08-footnote-policy-parse
+# ignores the parsed footnote-policy, so line/block report as auto
+# revert with: patch -p1 -R < 08-footnote-policy-parse.patch
+diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
+--- a/Source/WebCore/page/PrintContext.cpp
++++ b/Source/WebCore/page/PrintContext.cpp
+@@ -1785,7 +1785,7 @@
+                     footnote.rtl = *strongRtl;
+                 else
+                     footnote.rtl = writingMode.isHorizontal() && writingMode.isInlineFlipped();
+-                footnote.policy = style.footnotePolicy();
++                footnote.policy = FootnotePolicy::Auto;
+ 
+                 // Plan 013 P2b: author left/right insets are supported (they
+                 // shrink the wrap width and offset the painted lines), so a

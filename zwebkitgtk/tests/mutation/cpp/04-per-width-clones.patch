@@ -1,0 +1,15 @@
+# mutation: 04-per-width-clones
+# skips the per-margin-box clone loop
+# revert with: patch -p1 -R < 04-per-width-clones.patch
+diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
+--- a/Source/WebCore/page/PrintContext.cpp
++++ b/Source/WebCore/page/PrintContext.cpp
+@@ -540,7 +540,7 @@
+             // inline position:running(name__wprintWIDTH) gives the existing
+             // name-keyed capture a unique layout; the painter selects by width.
+             for (auto& [source, runningName] : cloneSources) {
+-                for (float width : runningWidths) {
++                for (float width : Vector<float> { }) {
+                     if (width <= 0 || std::abs(width - m_runningElementWidth) < 0.5f)
+                         continue;
+                     RefPtr<Node> cloneNode = source->cloneNode(true);

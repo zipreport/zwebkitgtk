@@ -1,0 +1,15 @@
+# mutation: 05-target-page-map
+# records every id on page 1
+# revert with: patch -p1 -R < 05-target-page-map.patch
+diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
+--- a/Source/WebCore/page/PrintContext.cpp
++++ b/Source/WebCore/page/PrintContext.cpp
+@@ -1063,7 +1063,7 @@
+                         else
+                             break;
+                     }
+-                    m_targetPages.set(String(id), page);
++                    m_targetPages.set(String(id), std::min(page, 1u));
+                 }
+             }
+         }

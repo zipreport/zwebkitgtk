@@ -1,0 +1,14 @@
+# mutation: 06-footnote-styled-runs
+# drops the styled-run capture, so notes revert to one plain font
+# revert with: patch -p1 -R < 06-footnote-styled-runs.patch
+diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
+--- a/Source/WebCore/page/PrintContext.cpp
++++ b/Source/WebCore/page/PrintContext.cpp
+@@ -1638,7 +1638,6 @@
+                         item.insetLeft = inset->resolveZoom(style.usedZoomForLength());
+                     if (auto inset = style.marginRight().tryFixed())
+                         item.insetRight = inset->resolveZoom(style.usedZoomForLength());
+-                    collectRunningTextRuns(*element, style, item.runs);
+                     item.callText = String::number(number);
+                     if (auto* callStyle = element->computedStyle(Style::PseudoElementIdentifier { PseudoElementType::FootnoteCall })) {
+                         item.callText = footnoteContentText(callStyle->content(), number, item.callText);

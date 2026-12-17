@@ -1,0 +1,15 @@
+# mutation: 09-footnote-call-in-flow
+# drops float:none, so the note stays out of flow and the call reserves nothing
+# revert with: patch -p1 -R < 09-footnote-call-in-flow.patch
+diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
+--- a/Source/WebCore/page/PrintContext.cpp
++++ b/Source/WebCore/page/PrintContext.cpp
+@@ -1610,7 +1610,7 @@
+         // `float: none` is essential: `float: footnote` keeps the element out
+         // of flow (the parser marks the note that way), so without it the call
+         // reserves no advance at all.
+-        style.append("float:none;position:static;visibility:visible;top:auto;left:auto;right:auto;bottom:auto;margin:0;padding:0;border:0;font-size:"_s);
++        style.append("position:static;visibility:visible;top:auto;left:auto;right:auto;bottom:auto;margin:0;padding:0;border:0;font-size:"_s);
+         style.append(String::number(item.callSize > 0 ? item.callSize : 12.0f));
+         style.append("px;line-height:1;white-space:nowrap"_s);
+         item.element->setAttribute(HTMLNames::styleAttr, AtomString(style.toString()));
