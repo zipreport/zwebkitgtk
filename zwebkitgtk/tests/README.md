@@ -84,9 +84,11 @@ move with it or with the fonts.
   "author clipping (overflow:hidden) is preserved": they tested which boxes webprint's
   multicol height rewrite touched, and there is no rewrite. "fixed-height multicol
   fragments across pages": it failed on r4 (markers 0-4 of 12 survive, i.e. 5 of 12
-  paragraphs). Fork gap: WebKit clips fixed-height multicol overflow instead of
-  fragmenting it; webprint hid this with a Python height rewrite. The helper
-  `col_doc`, used only by the deleted checks, went with them.
+  paragraphs). This is a known limitation (#10; see README.md, PAGED_MEDIA.md,
+  SUPPORT.md): multi-column content prints as one column, and overflowing a
+  `height` shrinks the document and loses content. pyzwebkitgtk 0.2.0 hid this by
+  rewriting multicol heights; 0.3.0 removed the rewrite.
+  The helper `col_doc`, used only by the deleted checks, went with them.
 
 ## Known gaps
 
