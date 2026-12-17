@@ -75,7 +75,7 @@ consumer pins consistent.
 
 - If a release regresses, mark it superseded in `SUPPORT.md`/`CHANGELOG.md`,
   keep its tag immutable, and publish the next `rN` with the fix; consumers pin
-  the new tag/digest via `engine/webkit.lock`.
+  the new tag or image digest.
 - Security fixes follow the upstream WebKitGTK stable line; rebase onto the
   patched stable release, update `PIN`/`SHA256SUMS`, re-run all gates and release
   as a new `rN` (see [SECURITY.md](SECURITY.md)).
