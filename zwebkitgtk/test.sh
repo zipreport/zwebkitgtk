@@ -38,7 +38,7 @@ fi
 
 if [ "${ALLOW_STALE_IMAGE:-}" != "1" ]; then
   stale=0
-  if ! docker run --rm "$BASE_IMAGE" cat /src/webprint-paged-media-2.54.patch | cmp -s - "$HERE/patches/webprint-paged-media-2.54.patch"; then
+  if ! docker run --rm "$BASE_IMAGE" cat /src/webprint-paged-media-2.54.patch 2>/dev/null | cmp -s - "$HERE/patches/webprint-paged-media-2.54.patch"; then
     echo "$BASE_IMAGE: its patch series differs from this checkout's aggregate patch" >&2; stale=1
   fi
   up="$(docker run --rm "$BASE_IMAGE" sed -n 's/^upstream=//p' /usr/share/zwebkitgtk/version)"
