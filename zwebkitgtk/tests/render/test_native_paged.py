@@ -354,6 +354,27 @@ def main():
     except RuntimeError as e:
         c.check("content with alt text does not hang", False, str(e))
 
+    # An engine keeps working after a failed print: the failure callbacks must
+    # not leave state that cuts short or corrupts the next render.
+    reuse = write(os.path.join(work, "reuse.html"),
+                  '<style>@page{size:A5;margin:18mm}body{font-family:sans-serif}</style>'
+                  '<body><p>REUSEMARK after a failed print</p></body>')
+    reuse_eng = WebKitEngine(timeout=30)
+    try:
+        reuse_eng.render(reuse, os.path.join(work, "no_such_dir", "x.pdf"))
+        failed = False
+    except RuntimeError:
+        failed = True
+    o_reuse = os.path.join(work, "reuse.pdf")
+    try:
+        reuse_eng.render(reuse, o_reuse)
+        txt = "\n".join(pdf_page_texts(o_reuse))
+    except RuntimeError as e:
+        txt = f"error: {e}"
+    reuse_eng.close()
+    c.check("engine renders a real document after a failed print",
+            failed and "REUSEMARK" in txt, f"failed={failed} text={txt[:60]!r}")
+
     # P4: page declarations that follow a margin box must still apply.
     decl = write(os.path.join(work, "declafter.html"),
                  '<style>@page{@top-center{content:"DECLAFT";}'

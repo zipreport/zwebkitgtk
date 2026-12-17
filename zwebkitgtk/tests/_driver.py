@@ -65,12 +65,23 @@ class WebKitEngine:
             self._loop.quit()
 
     def _grace(self):
-        GLib.timeout_add(_GRACE_MS, lambda: (self._loop.quit(), False)[1])
+        """Quit the current call's loop shortly, once; bound to this call."""
+        st, loop = self._st, self._loop
+        if st["grace"] is not None:
+            return
+
+        def fire():
+            st["grace"] = None
+            if self._st is st:
+                loop.quit()
+            return False
+
+        st["grace"] = GLib.timeout_add(_GRACE_MS, fire)
 
     # -- helpers ---------------------------------------------------------------
     def _begin(self, timeout):
         self._st = {"loaded": False, "load_error": None, "crashed": False,
-                    "timed_out": False, "error": None, "done": False}
+                    "timed_out": False, "error": None, "done": False, "grace": None}
         self._loop = GLib.MainLoop()
         self._deadline = time.monotonic() + (timeout if timeout is not None else self._timeout)
 
@@ -93,7 +104,10 @@ class WebKitEngine:
                 GLib.source_remove(timer)
 
     def _end(self):
-        self._st = None
+        st, self._st = self._st, None
+        if st is not None and st["grace"] is not None:
+            GLib.source_remove(st["grace"])
+            st["grace"] = None
 
     def _check_crash(self):
         if self._st["crashed"]:
@@ -108,9 +122,9 @@ class WebKitEngine:
         self._begin(timeout)
         try:
             self._view.load_uri(pathlib.Path(html_path).resolve().as_uri())
-            if not self._st["loaded"] and not self._st["load_error"] and not self._st["crashed"]:
-                self._run()
             st = self._st
+            while not (st["loaded"] or st["load_error"] or st["crashed"] or st["timed_out"]):
+                self._run()
             if st["crashed"]:
                 raise RenderCrash("web process terminated during load")
             if st["timed_out"]:
@@ -171,7 +185,7 @@ class WebKitEngine:
         handlers = [op.connect("failed", on_failed), op.connect("finished", on_finished)]
         try:
             op.print_()  # may iterate the main loop (printer enumeration)
-            if not st["done"] and not st["crashed"]:
+            if (not st["done"] or st["grace"] is not None) and not st["crashed"]:
                 self._run()
         finally:
             for h in handlers:
