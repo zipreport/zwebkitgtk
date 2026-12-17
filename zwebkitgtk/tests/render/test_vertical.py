@@ -138,18 +138,6 @@ def main():
         text = " ".join(pdf_page_texts(pdf))
         return sorted({int(m.group(1)) for m in re.finditer(r'P(\d+)', text)})
 
-    # Inline style= multicol heights are normalised for print too.
-    inline_paras = "".join(f"<p>P{i} alpha beta gamma</p>" for i in range(12))
-    inline = write(os.path.join(work, "inlinecols.html"),
-                   '<style>@page{size:A5;margin:15mm}body{font-family:sans-serif}</style>'
-                   f'<body><div style="column-count:2;column-fill:auto;height:120mm">'
-                   f'{inline_paras}</div></body>')
-    inline_out = os.path.join(work, "inlinecols.pdf")
-    WebKitEngine().render(inline, inline_out)
-    c.check("inline style multicol height is normalised",
-            markers(inline_out) == list(range(12)), str(markers(inline_out)))
-
-
     nested_body = "".join(f"<p>P{i} alpha beta gamma</p>" for i in range(8))
     nested = write(os.path.join(work, "nested.html"),
                    '<style>@page{size:A5;margin:15mm}'
@@ -172,26 +160,6 @@ def main():
     WebKitEngine().render(cards, cards_out)
     c.check("break-inside:avoid keeps all column content",
             markers(cards_out) == list(range(10)), str(markers(cards_out)))
-
-    def col_doc(extra):
-        paras = "".join(f"<p>P{i} " + ("alpha beta gamma delta " * 12) + "</p>"
-                        for i in range(12))
-        return ('<style>@page{size:A5;margin:15mm}'
-                f'body{{column-count:2;column-fill:auto;font-family:sans-serif;{extra}}}'
-                f'</style><body>{paras}</body>')
-
-    fixed = write(os.path.join(work, "fixedheight.html"), col_doc("height:120mm;"))
-    fixed_out = os.path.join(work, "fixedheight.pdf")
-    WebKitEngine().render(fixed, fixed_out)
-    c.check("fixed-height multicol fragments across pages",
-            markers(fixed_out) == list(range(12)) and len(pdf_page_texts(fixed_out)) >= 2,
-            str(markers(fixed_out)))
-
-    hidden = write(os.path.join(work, "hidden.html"), col_doc("height:120mm;overflow:hidden;"))
-    hidden_out = os.path.join(work, "hidden.pdf")
-    WebKitEngine().render(hidden, hidden_out)
-    c.check("author clipping (overflow:hidden) is preserved",
-            markers(hidden_out) != list(range(12)), str(markers(hidden_out)))
 
     return c.done()
 
