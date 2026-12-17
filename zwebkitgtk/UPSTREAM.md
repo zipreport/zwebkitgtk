@@ -80,9 +80,10 @@ Port notes (2.54.1 refactored the value model):
   the stale guard and added `<WebCore/FontSelector.h>` for the complete type.
 
 **Runtime staging:** the uninstalled 6.0 library loads helper processes from
-`/usr/local/libexec/webkitgtk-6.0`, so to run a from-source build:
-`BUILD_DIR=<build dir> <pyzwebkitgtk>/scripts/setup-runtime.sh`, then point
-`LD_LIBRARY_PATH`/`GI_TYPELIB_PATH`/`WEBKIT_EXEC_PATH` at that directory.
+`/usr/local/libexec/webkitgtk-6.0`, so to run a from-source build, stage the
+helper processes there (see the top-level README), then point
+`LD_LIBRARY_PATH` and `WEBKIT_INJECTED_BUNDLE_PATH` at `<build>/lib` and
+`GI_TYPELIB_PATH` at `<build>`.
 The 2.52.6 build tree is kept only for archaeology; `PIN` names the supported
 release and image CI is authoritative.
 

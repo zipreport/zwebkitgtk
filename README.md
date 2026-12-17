@@ -6,7 +6,6 @@ patched WebKitGTK library — not a new ABI and not an application framework.
 
 - **Library fork:** source, patches, build and release tooling in this repo.
 - **Python bindings:** [`zipreport/pyzwebkitgtk`](https://github.com/zipreport/pyzwebkitgtk).
-- **Reference consumer:** [`zipreport/webprint`](https://github.com/zipreport/webprint).
 
 ZWebKitGTK keeps the upstream WebKitGTK 6.0 API/ABI (`libwebkitgtk-6.0.so.4`,
 GI namespace `WebKit` 6.0, helper processes and injected bundle) so existing
@@ -109,8 +108,7 @@ The build tree contains:
 
 For an **installed** copy, place them on the standard library/typelib/helper
 paths. For a **from-source/uninstalled** copy, stage the helper processes and
-injected bundle where WebKitGTK looks for them (the Python bindings project
-provides `pyzwebkitgtk/scripts/setup-runtime.sh`):
+injected bundle where WebKitGTK looks for them:
 
 ```
 $BUILD/bin/WebKit*Process          -> /usr/local/libexec/webkitgtk-6.0/
@@ -123,8 +121,16 @@ and point the environment at the build:
 ```sh
 export GI_TYPELIB_PATH=$BUILD:/usr/lib/x86_64-linux-gnu/girepository-1.0
 export LD_LIBRARY_PATH=$BUILD/lib
-export WEBKIT_EXEC_PATH=$BUILD/bin
+export WEBKIT_INJECTED_BUNDLE_PATH=$BUILD/lib
 ```
+
+`WEBKIT_EXEC_PATH` is read only by a build configured with `-DDEVELOPER_MODE=ON`,
+which the fork's image is not; otherwise WebKit finds the helper processes only
+where they are staged above.
+
+WebKit's bubblewrap sandbox stays on; in a container it needs user and network
+namespaces, or `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1` with the container
+providing the isolation (see pyzwebkitgtk's guide).
 
 Headless use requires a display (e.g. `xvfb-run -a`). Untrusted documents should
 run with network egress disabled (e.g. bubblewrap `--unshare-net`); see
@@ -136,12 +142,11 @@ Python code consumes the library through the separate
 [`pyzwebkitgtk`](https://github.com/zipreport/pyzwebkitgtk) project:
 
 ```python
-from pyzwebkitgtk import WebKitEngine
-WebKitEngine().render("document.html", "out.pdf")
-```
+from pyzwebkitgtk import Policy, Renderer
 
-The reference consumer (`zipreport/webprint`) pins the library release in
-`engine/webkit.lock` (`ZWEBKITGTK_REF=zwebkitgtk-2.54.5-r2`).
+with Renderer(Policy(timeout=60)) as r:
+    r.render_html("<h1>Hello</h1>", "out.pdf")
+```
 
 ## Known limitations
 

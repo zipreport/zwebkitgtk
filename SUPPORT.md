@@ -9,7 +9,7 @@ requirements, known limitations, and how to get help or report a problem.
 |---|---|---|---|
 | `zwebkitgtk-2.54.5-r4` | 2.54.5 | **Supported** | 71 patches, 55 files, 126 hunks; patch 0071 (CSSOM edits next to an `@page` rule no longer abort the web process); otherwise as r3 |
 | `zwebkitgtk-2.54.5-r3` | 2.54.5 | Superseded | 70 patches, 55 files, 125 hunks; patch 0070 (embedder `zwebkit-*` print settings, CSS `@page` size for the print job); the `data-webprint-target-pages-only` marker is gone |
-| `zwebkitgtk-2.54.5-r2` | 2.54.5 | Superseded | 69 patches, 52 files, 115 hunks; consumers that still set `data-webprint-target-pages-only` (webprint) stay on r2 until they use `zwebkit-target-pages-only` |
+| `zwebkitgtk-2.54.5-r2` | 2.54.5 | Superseded | 69 patches, 52 files, 115 hunks; consumers that still set `data-webprint-target-pages-only` stay on r2 until they use `zwebkit-target-pages-only` |
 | `zwebkitgtk-2.54.5-r1` | 2.54.5 | Superseded | 68 patches (the r2 patch set without 0069) |
 | `webprint-2.54.5-r1` | 2.54.5 | Legacy alias | Same tree as r1, old tag name |
 | `webprint-2.54.1-r1`, `webprint-2.52.6-r1` | 2.54.1 / 2.52.6 | Archived / unsupported | Historical forks |
@@ -28,7 +28,6 @@ branches for superseded releases.
 | Compiler / build | GCC 13, CMake, Ninja, Skia/PDF print backend (WebKitGTK default) |
 | Optional ABI | GTK 3 / WebKitGTK 4.1 (`GTK4=OFF`) builds, but is not validated by the fork's tests/CI |
 | Python bindings | `zipreport/pyzwebkitgtk` 0.3.0, which requires r3 or later (PyGObject + GTK 4 + WebKit 6.0 typelib) |
-| Reference consumer | `zipreport/webprint` (`engine/webkit.lock` pins `zwebkitgtk-2.54.5-r2`) |
 
 The fork does **not** change the WebKitGTK 6.0 ABI: soname, GI namespace,
 helper process names, injected bundle path and `pkg-config` name stay compatible
@@ -44,7 +43,7 @@ A built library needs:
 - injected bundle `libwebkitgtkinjectedbundle.so`
 
 For a **from-source/uninstalled** build, stage the helper processes and injected
-bundle first (see `pyzwebkitgtk/scripts/setup-runtime.sh` or README):
+bundle first (see the README):
 
 - binaries → `/usr/local/libexec/webkitgtk-6.0/`
 - injected bundle → `/usr/local/lib/webkitgtk-6.0/injected-bundle/`
@@ -54,7 +53,7 @@ Then set:
 ```sh
 export GI_TYPELIB_PATH=<build>:/usr/lib/x86_64-linux-gnu/girepository-1.0
 export LD_LIBRARY_PATH=<build>/lib
-export WEBKIT_EXEC_PATH=<build>/bin
+export WEBKIT_INJECTED_BUNDLE_PATH=<build>/lib
 ```
 
 Headless rendering requires a display (`xvfb-run -a`). For untrusted documents,
@@ -81,7 +80,7 @@ source=https://github.com/zipreport/zwebkitgtk
 
 ## Getting help and reporting problems
 
-This is a preview library fork maintained for the WebPrint ecosystem;
+This is a preview library fork maintained by the zipreport project;
 support is best-effort from the maintainers, with no SLA.
 
 Open an issue in `zipreport/zwebkitgtk` with:
@@ -103,7 +102,7 @@ public issue.
 
 | Symptom | Likely cause / fix |
 |---|---|
-| `WebKitWebProcess` not found / blank page | Helper processes not staged or `WEBKIT_EXEC_PATH` wrong; run the runtime staging script and verify the three helper binaries exist in `/usr/local/libexec/webkitgtk-6.0/` |
+| `WebKitWebProcess` not found / blank page | Helper processes not staged (see the README; `WEBKIT_EXEC_PATH` is ignored unless built with `-DDEVELOPER_MODE=ON`); verify the three helper binaries exist in `/usr/local/libexec/webkitgtk-6.0/` |
 | `Typelib file for namespace 'WebKit' not found` | `GI_TYPELIB_PATH` does not include the build directory or typelib is missing |
 | Library load errors (ICUs, GTK) | `LD_LIBRARY_PATH` missing the build's `lib/`; use the build image (Ubuntu 24.04) rather than a mismatched host |
 | JavaScript/Paged.js never finishes | Helper/injected-bundle mismatch between build and staged runtime; re-run staging from the same build tree |

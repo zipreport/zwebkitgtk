@@ -4,9 +4,7 @@ This directory is the source-of-truth tooling for **ZWebKitGTK**, the patched
 WebKitGTK 6.0 **library fork** with native CSS Paged Media (margin boxes, running
 content, target-counter page map, footnotes, vertical writing). ZWebKitGTK is
 just the library fork; consumers use it through the separate Python bindings
-project [`zipreport/pyzwebkitgtk`](https://github.com/zipreport/pyzwebkitgtk)
-(the WebPrint engine in `zipreport/webprint` pins the artifact via
-`engine/webkit.lock`).
+project [`zipreport/pyzwebkitgtk`](https://github.com/zipreport/pyzwebkitgtk).
 
 The rest of this repository is the WebKitGTK source snapshot history: each
 `webkitgtk-<version>` tag is a pristine upstream tarball snapshot, and the
@@ -47,10 +45,9 @@ GTK4=ON ./build.sh                  # builds zwebkitgtk:2.54.5-gtk4-ON
 JOBS=8 GTK4=ON ./build.sh           # default ninja parallelism
 ```
 
-Consumers use this image or its `/build` tree. The Python bindings project
-(`zipreport/pyzwebkitgtk`) provides `scripts/setup-runtime.sh` to stage the
-helper processes and injected bundle into the runtime container; the reference
-consumer (`zipreport/webprint`) pins the release in `engine/webkit.lock`.
+Consumers use this image or its `/build` tree. For an uninstalled `/build`
+tree, stage the helper processes and injected bundle and set the environment
+as the top-level README describes.
 
 ## Release/support docs
 
@@ -74,4 +71,4 @@ and parts of WTF are **BSD-2-Clause**. ZWebKitGTK is a modified WebKitGTK
 distribution; redistributing a binary/image requires making the corresponding
 source (this repository plus the upstream tarball identified by `PIN`/
 `SHA256SUMS`) available and preserving upstream notices. See the repository
-root and the consumer's `THIRD_PARTY_NOTICES.md` / `docs/licensing-signoff.md`.
+root and, for the Python bindings, pyzwebkitgtk's `THIRD_PARTY_NOTICES.md`.
