@@ -23,8 +23,7 @@ Keep existing copyright and license headers intact.
    ./zwebkitgtk/regen.sh --check
    GTK4=ON ./zwebkitgtk/build.sh
    ```
-   and run the consumer integration suite in `zipreport/webprint` against the
-   build before proposing a release.
+   and run `./zwebkitgtk/test.sh` against the build before proposing a release.
 4. Keep changes surgical: prefer additive files and localized parser/print
    edits over refactors, to keep upstream rebases cheap (see `UPSTREAM.md`).
 

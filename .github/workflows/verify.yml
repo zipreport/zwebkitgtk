@@ -46,3 +46,5 @@ jobs:
               "https://webkitgtk.org/releases/webkitgtk-${PIN}.tar.xz"
           fi
           JOBS=8 GTK4=ON bash zwebkitgtk/build.sh
+      - name: Fork tests
+        run: bash zwebkitgtk/test.sh

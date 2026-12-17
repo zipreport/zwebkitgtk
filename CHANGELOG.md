@@ -4,6 +4,11 @@ All notable changes to **ZWebKitGTK** are recorded here. Versions are
 `zwebkitgtk-<upstream-webkitgtk>-r<N>`; upstream base tags are
 `webkitgtk-<version>`.
 
+## Unreleased
+
+- The fork now carries its own paged-media test suite and C++ mutation patches
+  (`zwebkitgtk/test.sh`), ported from webprint.
+
 ## zwebkitgtk-2.54.5-r4 — 2026-12-16
 
 Fork revision 4 (71 patches, 55 files, 126 hunks) on upstream **WebKitGTK 2.54.5**.
