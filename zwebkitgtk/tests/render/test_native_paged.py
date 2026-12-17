@@ -375,6 +375,38 @@ def main():
     c.check("engine renders a real document after a failed print",
             failed and "REUSEMARK" in txt, f"failed={failed} text={txt[:60]!r}")
 
+    # Issue #9: an engine keeps working after a failed load. WebKit's default
+    # load-failed handler loads an error page into the view; a later render must
+    # neither be cancelled by that load nor print the error page.
+    # Two documents with distinct markers, so a render that printed the
+    # previous render's view is caught too.
+    after_load = [write(os.path.join(work, f"after_load{i}.html"),
+                        '<style>@page{size:A5;margin:18mm}body{font-family:sans-serif}</style>'
+                        f'<body><p>LOADMARK{i} after a failed load</p></body>')
+                  for i in range(2)]
+    load_eng = WebKitEngine(timeout=30)
+    try:
+        load_eng.render(os.path.join(work, "no_such_file.html"), os.path.join(work, "nf.pdf"))
+        load_failed = False
+    except RuntimeError as e:
+        load_failed = "No such file" in str(e)
+    errors, texts = [], []
+    for i in range(2):
+        out = os.path.join(work, f"after_load{i}.pdf")
+        try:
+            load_eng.render(after_load[i], out)
+            texts.append("\n".join(pdf_page_texts(out)))
+        except RuntimeError as e:
+            errors.append(str(e))
+    load_eng.close()
+    # Which of the two failures shows (a cancelled render, or the error page
+    # printed) depends on timing, so one check asserts both renders are right.
+    c.check("issue9: renders after a failed load print the document without error",
+            load_failed and not errors and len(texts) == 2
+            and all(f"LOADMARK{i}" in t and f"LOADMARK{1 - i}" not in t
+                    and "Error opening" not in t for i, t in enumerate(texts)),
+            f"load_failed={load_failed} errors={errors} texts={[t[:50] for t in texts]}")
+
     # P4: page declarations that follow a margin box must still apply.
     decl = write(os.path.join(work, "declafter.html"),
                  '<style>@page{@top-center{content:"DECLAFT";}'

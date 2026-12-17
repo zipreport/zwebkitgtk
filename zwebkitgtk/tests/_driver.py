@@ -57,7 +57,9 @@ class WebKitEngine:
         if self._st is not None:
             self._st["load_error"] = f"{uri}: {error.message}"
             self._grace()
-        return False
+        # Handled: stop WebKit's default handler from loading its error page into
+        # the view, which would cancel or replace the next render's load (#9).
+        return True
 
     def _on_terminated(self, _view, reason):
         if self._st is not None and reason != WebKit.WebProcessTerminationReason.TERMINATED_BY_API:
