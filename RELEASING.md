@@ -28,11 +28,12 @@ consumer pins consistent.
    GTK4/WebKit 6.0 ABI). If `JOBS` is constrained use `JOBS=2` etc. Verify
    `/usr/share/zwebkitgtk/version` in the image.
 4. **Fork tests.** `./zwebkitgtk/test.sh` against the new image, in strict mode
-   (the default), with zero FAIL lines. The suite runs with the WebKit sandbox
-   off, as webprint's CI did. A sandbox regression is caught only by a
-   sandbox-on consumer run, such as pyzwebkitgtk's `scripts/test-container.sh`,
-   which is an additional, optional check. CI's `image` job (manual dispatch)
-   builds `zwebkitgtk/PIN` with `GTK4=ON` and runs this suite against it.
+   (the default), with zero FAIL lines, and once more with the WebKit sandbox on:
+   `WEBKIT_SANDBOX=1 ./zwebkitgtk/test.sh`, with zero FAIL lines. The sandbox-on
+   run needs a host whose Docker allows the container options `test.sh` adds
+   (seccomp and apparmor unconfined, `SYS_ADMIN`, `NET_ADMIN`). CI's `image` job
+   (manual dispatch) builds `zwebkitgtk/PIN` with `GTK4=ON` and runs the
+   sandbox-off suite against it.
 5. **C++ mutation patches** (if any) apply to the new tree
    (`./zwebkitgtk/test.sh --mutations --check-patches`), plus
    `./zwebkitgtk/test.sh --mutations --with-cpp` when a patch touched a file a

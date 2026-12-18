@@ -26,13 +26,22 @@ class RenderCrash(RuntimeError):
 
 
 class WebKitEngine:
-    def __init__(self, js=False, timeout=60):
+    def __init__(self, js=False, timeout=60, sandbox_paths=(), grant=True):
         self._timeout = timeout
         # A fresh context per engine: each context has its own web process, spawned
         # at the first load with the environment of that moment. The tests set
         # WEBPRINT_TARGET_PAGES_FILE / WEBPRINT_FOOTNOTE_DUMP just before
         # constructing an engine, so sharing a context would leak stale dumps.
         self._context = WebKit.WebContext()
+        # Under WebKit's sandbox the web process writes only to granted paths, and
+        # grants must precede its first spawn: grant the dump directories and
+        # sandbox_paths now. With the sandbox off they change nothing.
+        if grant:
+            dirs = [os.path.dirname(os.path.abspath(os.environ[k]))
+                    for k in ("WEBPRINT_TARGET_PAGES_FILE", "WEBPRINT_FOOTNOTE_DUMP")
+                    if os.environ.get(k)]
+            for d in dict.fromkeys(dirs + [os.path.abspath(p) for p in sandbox_paths]):
+                self._context.add_path_to_sandbox(d, False)
         settings = WebKit.Settings()
         settings.set_enable_javascript(js)
         self._view = WebKit.WebView(settings=settings, web_context=self._context)
