@@ -106,7 +106,7 @@ index 577c76f8..6716492c 100644
 +        Color borderLeftColor;
 +    };
 +
-     // WebPrint: CSS Paged Media margin boxes (@page { @top-left { .. } }) that
+     // ZWebKit: CSS Paged Media margin boxes (@page { @top-left { .. } }) that
      // match the given page, with `content` resolved (strings + counters).
      struct MarginBox {
 @@ -119,6 +135,7 @@ public:

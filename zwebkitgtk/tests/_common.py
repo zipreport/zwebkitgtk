@@ -63,7 +63,7 @@ class Checker:
         # documented limitation ("known limitation: ..."), which stay visible in
         # the output instead of silently passing.
         known = reason.startswith("known limitation:")
-        if os.environ.get("WEBPRINT_STRICT_TESTS") == "1" and not known \
+        if os.environ.get("ZWEBKIT_STRICT_TESTS") == "1" and not known \
                 and "bwrap" not in reason and "namespace" not in reason:
             self.results.append((label, False))
             print(f"FAIL  {label}  [unexpected skip: {reason}]")
@@ -84,7 +84,7 @@ class Checker:
         sys.stderr.flush()
         # Coverage measurement: flush and save explicitly, then hard-exit as
         # usual (GTK teardown would crash and lose the data).
-        if os.environ.get("WEBPRINT_COVERAGE") == "1":
+        if os.environ.get("ZWEBKIT_COVERAGE") == "1":
             try:
                 import coverage
                 collector = coverage.Coverage.current()

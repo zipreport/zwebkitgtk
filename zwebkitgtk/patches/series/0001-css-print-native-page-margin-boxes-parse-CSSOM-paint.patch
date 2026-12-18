@@ -29,7 +29,7 @@ index 00000000..b20402f1
 +++ b/Source/WebCore/css/CSSMarginRule.cpp
 @@ -0,0 +1,59 @@
 +/*
-+ * Copyright (C) 2026 WebPrint contributors.
++ * Copyright (C) 2026 ZWebKitGTK contributors.
 + *
 + * This library is free software; you can redistribute it and/or
 + * modify it under the terms of the GNU Library General Public
@@ -94,7 +94,7 @@ index 00000000..4b28d729
 +++ b/Source/WebCore/css/CSSMarginRule.h
 @@ -0,0 +1,46 @@
 +/*
-+ * Copyright (C) 2026 WebPrint contributors.
++ * Copyright (C) 2026 ZWebKitGTK contributors.
 + *
 + * This library is free software; you can redistribute it and/or
 + * modify it under the terms of the GNU Library General Public
@@ -146,7 +146,7 @@ index 00000000..747fd412
 +++ b/Source/WebCore/css/CSSMarginRule.idl
 @@ -0,0 +1,19 @@
 +/*
-+ * Copyright (C) 2026 WebPrint contributors.
++ * Copyright (C) 2026 ZWebKitGTK contributors.
 + *
 + * This library is free software; you can redistribute it and/or
 + * modify it under the terms of the GNU Library General Public
@@ -771,7 +771,7 @@ index b51c509e..1228a9a3 100644
  
      WEBCORE_EXPORT void spoolRect(GraphicsContext& ctx, const IntRect&);
  
-+    // WebPrint: CSS Paged Media margin boxes (@page { @top-left { .. } }) that
++    // ZWebKit: CSS Paged Media margin boxes (@page { @top-left { .. } }) that
 +    // match the given page, with `content` resolved (strings + counters).
 +    struct MarginBox {
 +        String name;
@@ -845,7 +845,7 @@ index abf5caf8..7c45d064 100644
      WebCore::GraphicsContextSkia graphicsContext(*m_pageCanvas, WebCore::RenderingMode::Unaccelerated, WebCore::RenderingPurpose::Unspecified);
      m_printContext->spoolPage(graphicsContext, pageNumber, pageWidth / m_scale);
 +
-+    // WebPrint M3: paint the page's CSS margin boxes (@page { @top-* .. }) into
++    // ZWebKit M3: paint the page's CSS margin boxes (@page { @top-* .. }) into
 +    // the page margins, driven by the parsed stylesheet (see PrintContext).
 +    {
 +        using namespace WebCore;

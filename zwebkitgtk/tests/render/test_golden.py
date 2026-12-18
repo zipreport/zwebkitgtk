@@ -9,7 +9,7 @@ stored as text in tests/fixtures/golden/ (see tests/_golden.py).
 
 Regenerate after an intended visual change:
 
-    WEBPRINT_UPDATE_GOLDEN=1 python3 tests/render/test_golden.py
+    ZWEBKIT_UPDATE_GOLDEN=1 python3 tests/render/test_golden.py
 
 then review the baseline diff like any other expected change.
 """

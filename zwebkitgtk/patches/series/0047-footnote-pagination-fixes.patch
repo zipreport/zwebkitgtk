@@ -86,15 +86,15 @@ index 5c863da7..460e9741 100644
 +                    footnote.dropped = true;
                  height = footnote.lines.size() * footnote.lineSpacing;
              }
-             RELEASE_LOG(Printing, "WebPrint footnote %u shrunk to %.0f%% (%zu lines)", footnote.number, scale * 100.0f, footnote.lines.size());
+             RELEASE_LOG(Printing, "ZWebKit footnote %u shrunk to %.0f%% (%zu lines)", footnote.number, scale * 100.0f, footnote.lines.size());
 @@ -1194,6 +1249,9 @@ void PrintContext::computeFootnotes() const
  
      // Debug dump for tests/inspection: `page reserved lineSpacing lines text`.
      // Truncate once per print job, then append one record per page with notes.
-+    // Operator-controlled debug sink, equivalent to WEBPRINT_TARGET_PAGES_FILE:
++    // Operator-controlled debug sink, equivalent to ZWEBKIT_TARGET_PAGES_FILE:
 +    // test-only, read from the process environment, and must never be exposed
 +    // to or influenced by untrusted document input.
-     if (const char* dumpPath = getenv("WEBPRINT_FOOTNOTE_DUMP")) {
+     if (const char* dumpPath = getenv("ZWEBKIT_FOOTNOTE_DUMP")) {
          if (FILE* file = fopen(dumpPath, "w")) {
              for (size_t pageIndex = 0; pageIndex < pageRects().size(); ++pageIndex) {
 diff --git a/Source/WebCore/page/PrintContext.h b/Source/WebCore/page/PrintContext.h
@@ -152,7 +152,7 @@ index 4c84055a..1f345d8b 100644
 +                            float needed = available / totalHeight;
 +                            footnoteScale = std::max(0.5f, needed);
 +                            if (needed < 0.5f)
-+                                RELEASE_LOG(Printing, "WebPrint footnote fallback: needs %.0f%% of the margin band, clamped at 50%%", needed * 100.0f);
++                                RELEASE_LOG(Printing, "ZWebKit footnote fallback: needs %.0f%% of the margin band, clamped at 50%%", needed * 100.0f);
 +                            startY = contentBottom;
 +                        }
                      }

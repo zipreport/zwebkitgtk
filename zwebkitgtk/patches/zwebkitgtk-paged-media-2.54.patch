@@ -50,12 +50,12 @@ index 8cde05b7adad243510877f959297c529cf1a216c..d141a0fce1811d90b5228575aa3655cc
 +style/values/content/StylePageName.cpp
 diff --git a/Source/WebCore/css/CSSMarginRule.cpp b/Source/WebCore/css/CSSMarginRule.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..b20402f1b7184bd83503da307b7c053497c22e2c
+index 0000000000000000000000000000000000000000..4c1418b9bdf2b800aad78aacd4bd9f2b4d04b35b
 --- /dev/null
 +++ b/Source/WebCore/css/CSSMarginRule.cpp
 @@ -0,0 +1,59 @@
 +/*
-+ * Copyright (C) 2026 WebPrint contributors.
++ * Copyright (C) 2026 ZWebKitGTK contributors.
 + *
 + * This library is free software; you can redistribute it and/or
 + * modify it under the terms of the GNU Library General Public
@@ -115,12 +115,12 @@ index 0000000000000000000000000000000000000000..b20402f1b7184bd83503da307b7c0534
 +} // namespace WebCore
 diff --git a/Source/WebCore/css/CSSMarginRule.h b/Source/WebCore/css/CSSMarginRule.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..4b28d7296b0ad129c9dff1adf26cf57552156d0c
+index 0000000000000000000000000000000000000000..696d9eff38d8bbdc3b135598e384451187496364
 --- /dev/null
 +++ b/Source/WebCore/css/CSSMarginRule.h
 @@ -0,0 +1,46 @@
 +/*
-+ * Copyright (C) 2026 WebPrint contributors.
++ * Copyright (C) 2026 ZWebKitGTK contributors.
 + *
 + * This library is free software; you can redistribute it and/or
 + * modify it under the terms of the GNU Library General Public
@@ -167,12 +167,12 @@ index 0000000000000000000000000000000000000000..4b28d7296b0ad129c9dff1adf26cf575
 +SPECIALIZE_TYPE_TRAITS_CSS_RULE(CSSMarginRule, StyleRuleType::Margin)
 diff --git a/Source/WebCore/css/CSSMarginRule.idl b/Source/WebCore/css/CSSMarginRule.idl
 new file mode 100644
-index 0000000000000000000000000000000000000000..747fd41268fe60c65e9d319844fc17270e0d1d11
+index 0000000000000000000000000000000000000000..193490e9d4f087597ac1a576f35f4825df89d906
 --- /dev/null
 +++ b/Source/WebCore/css/CSSMarginRule.idl
 @@ -0,0 +1,19 @@
 +/*
-+ * Copyright (C) 2026 WebPrint contributors.
++ * Copyright (C) 2026 ZWebKitGTK contributors.
 + *
 + * This library is free software; you can redistribute it and/or
 + * modify it under the terms of the GNU Library General Public
@@ -1508,20 +1508,20 @@ index 2efc075018394d4cce90bd456c1dc921769d6113..acc495a28f25edf0c7c7ed16b99651b0
              case CSSSelector::PseudoElement::Part:
              case CSSSelector::PseudoElement::Slotted:
 diff --git a/Source/WebCore/layout/integration/inline/LayoutIntegrationLineLayout.h b/Source/WebCore/layout/integration/inline/LayoutIntegrationLineLayout.h
-index 5c1ccb6c464613f047ee552032c1ba2c63415430..55c8f936107859be904b943f3132a1615c05e930 100644
+index 5c1ccb6c464613f047ee552032c1ba2c63415430..18b62ce1a2e43bf013c1d3941645cb1b8b6eaab5 100644
 --- a/Source/WebCore/layout/integration/inline/LayoutIntegrationLineLayout.h
 +++ b/Source/WebCore/layout/integration/inline/LayoutIntegrationLineLayout.h
 @@ -149,6 +149,8 @@ public:
      FloatRect applySVGTextFragments(SVGTextFragmentMap&&);
  
      bool NODELETE hasBlocks() const;
-+    // WebPrint: read-only access for print-side content (margin boxes).
++    // ZWebKit: read-only access for print-side content (margin boxes).
 +    const InlineContent* inlineContent() const { return m_inlineContent.get(); }
  
  private:
      void preparePlacedFloats();
 diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
-index bb751e12490e4cdbeacf06b59251549383ff2208..bbcb7bb9cb1a14bb93bc6777dd0741128cc49523 100644
+index bb751e12490e4cdbeacf06b59251549383ff2208..3c774ec7059cb7e775540a505cd205b89402e433 100644
 --- a/Source/WebCore/page/PrintContext.cpp
 +++ b/Source/WebCore/page/PrintContext.cpp
 @@ -27,16 +27,58 @@
@@ -1596,7 +1596,7 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..bbcb7bb9cb1a14bb93bc6777dd074112
          }
      }
  
-+    // WebPrint: capture the supported-shape predicate and the base page height
++    // ZWebKit: capture the supported-shape predicate and the base page height
 +    // before the solver mutates m_pageRects. m_oneTilePerPage is the tile count
 +    // from the slicing loop above; after the solver m_pageRects.size() is the
 +    // slice count, which is a different number.
@@ -1609,7 +1609,7 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..bbcb7bb9cb1a14bb93bc6777dd074112
 +    collectFootnoteData(static_cast<float>(pageLogicalWidth));
 +    m_footnoteReflowFallback = !footnoteReflowSupported();
 +
-+    // WebPrint: reserve space for footnotes and recompute page breaks until the
++    // ZWebKit: reserve space for footnotes and recompute page breaks until the
 +    // call -> page mapping is stable. Approximation only: horizontal,
 +    // single-column, supported inline notes. Every other shape uses the
 +    // painter's bottom-margin fallback.
@@ -1712,7 +1712,7 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..bbcb7bb9cb1a14bb93bc6777dd074112
 +                m_nonconverged = true;
 +                m_footnoteParts.clear();
 +                m_footnotePartsValid = false;
-+                RELEASE_LOG(Printing, "WebPrint footnotes: pagination did not converge; using %zu bounded slices", m_pageRects.size());
++                RELEASE_LOG(Printing, "ZWebKit footnotes: pagination did not converge; using %zu bounded slices", m_pageRects.size());
 +            } else {
 +                m_pageRects.clear();
 +                int pageLogicalLeft = inlineDirectionEnd > inlineDirectionStart
@@ -3182,7 +3182,7 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..bbcb7bb9cb1a14bb93bc6777dd074112
 +            if (!remaining)
 +                continue;
 +            if (partCount[index] >= maxParts) {
-+                RELEASE_LOG(Printing, "WebPrint footnotes: continuation cap reached for note %u; truncating tail", canonical.number);
++                RELEASE_LOG(Printing, "ZWebKit footnotes: continuation cap reached for note %u; truncating tail", canonical.number);
 +                continue;
 +            }
 +            float lineHeight = canonical.lineSpacing;
@@ -3321,10 +3321,10 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..bbcb7bb9cb1a14bb93bc6777dd074112
 +                }
 +                height = footnote.lines.size() * footnote.lineSpacing;
 +            }
-+            RELEASE_LOG(Printing, "WebPrint footnote %u shrunk to %.0f%% (%zu lines)", footnote.number, scale * 100.0f, footnote.lines.size());
++            RELEASE_LOG(Printing, "ZWebKit footnote %u shrunk to %.0f%% (%zu lines)", footnote.number, scale * 100.0f, footnote.lines.size());
 +        }
 +        if (footnote.lines.isEmpty())
-+            RELEASE_LOG(Printing, "WebPrint footnote %u skipped: no line fits the reserved band", footnote.number);
++            RELEASE_LOG(Printing, "ZWebKit footnote %u skipped: no line fits the reserved band", footnote.number);
 +
 +        footnote.paintFontSize = baseSize * scale;
 +        footnote.reservedHeight = height;
@@ -3334,7 +3334,7 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..bbcb7bb9cb1a14bb93bc6777dd074112
 +
 +    // Debug dump for tests/inspection: `page reserved lineSpacing lines text`.
 +    // Truncate once per print job, then append one record per page with notes.
-+    // Operator-controlled debug sink, equivalent to WEBPRINT_TARGET_PAGES_FILE:
++    // Operator-controlled debug sink, equivalent to ZWEBKIT_TARGET_PAGES_FILE:
 +    // test-only, read from the process environment, and must never be exposed
 +    // to or influenced by untrusted document input.
 +    // Plan 014: a note that ends up with no painted lines must not leave its
@@ -3354,7 +3354,7 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..bbcb7bb9cb1a14bb93bc6777dd074112
 +    for (auto& entry : m_footnoteParts)
 +        hideCall(entry.second);
 +
-+    if (const char* dumpPath = getenv("WEBPRINT_FOOTNOTE_DUMP")) {
++    if (const char* dumpPath = getenv("ZWEBKIT_FOOTNOTE_DUMP")) {
 +        if (FILE* file = fopen(dumpPath, "w")) {
 +            // Metadata records start with `meta <key> <value>`; read_dump()
 +            // skips them when building the per-page records.
@@ -3970,7 +3970,7 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..bbcb7bb9cb1a14bb93bc6777dd074112
  {
      IntSize pageSize(width, height);
 diff --git a/Source/WebCore/page/PrintContext.h b/Source/WebCore/page/PrintContext.h
-index b51c509ece68950b0fc6b1ae152a150be5606cf0..763d2a408db1cb3f59c75ad1ab05eb57fc53f61a 100644
+index b51c509ece68950b0fc6b1ae152a150be5606cf0..0b0dd2cb03ee16a884c56368f0a125dc5a148285 100644
 --- a/Source/WebCore/page/PrintContext.h
 +++ b/Source/WebCore/page/PrintContext.h
 @@ -21,11 +21,16 @@
@@ -4039,7 +4039,7 @@ index b51c509ece68950b0fc6b1ae152a150be5606cf0..763d2a408db1cb3f59c75ad1ab05eb57
 +        Color borderLeftColor;
 +    };
 +
-+    // WebPrint: one resolved `content: element(name)` layout for a specific
++    // ZWebKit: one resolved `content: element(name)` layout for a specific
 +    // margin-box width. Plan 011 keeps one per distinct width.
 +    struct RunningLayout {
 +        float width { 0 }; // CSS px
@@ -4055,7 +4055,7 @@ index b51c509ece68950b0fc6b1ae152a150be5606cf0..763d2a408db1cb3f59c75ad1ab05eb57
 +        bool reflowable { false };
 +    };
 +
-+    // WebPrint: CSS Paged Media margin boxes (@page { @top-left { .. } }) that
++    // ZWebKit: CSS Paged Media margin boxes (@page { @top-left { .. } }) that
 +    // match the given page, with `content` resolved (strings + counters).
 +    struct MarginBox {
 +        String name;
@@ -4097,7 +4097,7 @@ index b51c509ece68950b0fc6b1ae152a150be5606cf0..763d2a408db1cb3f59c75ad1ab05eb57
 +    WEBCORE_EXPORT Vector<MarginBox> marginBoxesForPage(int pageIndex, size_t totalPages) const;
 +    WEBCORE_EXPORT WritingMode pageWritingMode() const;
 +
-+    // WebPrint: footnotes (`float: footnote`) belonging to a page, in document
++    // ZWebKit: footnotes (`float: footnote`) belonging to a page, in document
 +    // order, with their 1-based footnote number.
 +    struct Footnote {
 +        String text;
@@ -4149,28 +4149,28 @@ index b51c509ece68950b0fc6b1ae152a150be5606cf0..763d2a408db1cb3f59c75ad1ab05eb57
 +    };
 +    WEBCORE_EXPORT Vector<Footnote> footnotesForPage(int pageIndex) const;
 +
-+    // WebPrint: true when pagination/measurement can no longer be trusted for
++    // ZWebKit: true when pagination/measurement can no longer be trusted for
 +    // the supported horizontal single-column shape and the painter must use the
 +    // bottom-margin fallback. Captured while computing page rects.
 +    bool footnoteReflowFallback() const { return m_footnoteReflowFallback; }
 +
-+    // WebPrint: true only when the call -> page solver exhausted its passes
++    // ZWebKit: true only when the call -> page solver exhausted its passes
 +    // without a stable slice set. Distinct from footnoteReflowFallback(), which
 +    // is also set for unsupported document shapes.
 +    bool footnoteNonConverged() const { return m_nonconverged; }
 +
-+    // WebPrint: PDF points per layout unit, supplied by the painter from the
++    // ZWebKit: PDF points per layout unit, supplied by the painter from the
 +    // selected paper/margins. Test-only dump metadata; 0 until set.
 +    void setPointsPerLayoutUnit(float value) { m_pointsPerLayoutUnit = value; }
 +
-+    // WebPrint: constrain wide running elements to the margin-box width before
++    // ZWebKit: constrain wide running elements to the margin-box width before
 +    // print layout so their subtrees reflow instead of being scaled. CSS px;
 +    // 0 disables the pass. Originals are restored in end().
 +    void setRunningElementWidth(float cssPx) { m_runningElementWidth = cssPx; }
-+    // WebPrint: additional margin-box widths to clone/layout per box (plan 011).
++    // ZWebKit: additional margin-box widths to clone/layout per box (plan 011).
 +    void setRunningElementWidths(const Vector<float>& widths) { m_runningElementWidths = widths; }
 +
-+    // WebPrint: element id -> 1-based page, the basis for target-counter
++    // ZWebKit: element id -> 1-based page, the basis for target-counter
 +    // (cross-references). Computed from the laid-out page rects.
 +    WEBCORE_EXPORT const HashMap<String, unsigned>& targetPages() const;
 +
@@ -4193,7 +4193,7 @@ index b51c509ece68950b0fc6b1ae152a150be5606cf0..763d2a408db1cb3f59c75ad1ab05eb57
      std::unique_ptr<HashMap<String, Ref<Element>>> m_linkedDestinations;
      // Used to prevent misuses of begin() and end() (e.g., call end without begin).
      bool m_isPrinting { false };
-+    // WebPrint: `string-set` entries (name, document top, value) walked once per
++    // ZWebKit: `string-set` entries (name, document top, value) walked once per
 +    // print job; marginBoxesForPage resolves per-page values from this cache
 +    // instead of re-walking the render tree for every page.
 +    mutable bool m_runningStringsComputed { false };
@@ -4224,7 +4224,7 @@ index b51c509ece68950b0fc6b1ae152a150be5606cf0..763d2a408db1cb3f59c75ad1ab05eb57
 +    Vector<RunningElementStyle> m_runningElementStyles;
 +    Vector<RefPtr<Element>> m_runningElementClones;
 +
-+    // WebPrint (plan 014): during print, a note element is rewritten to its call
++    // ZWebKit (plan 014): during print, a note element is rewritten to its call
 +    // marker so the call is real inline content (reserved advance, direction,
 +    // layout placement). The body text and original style are captured here and
 +    // restored in end(); the collector measures the captured body.
@@ -4245,7 +4245,7 @@ index b51c509ece68950b0fc6b1ae152a150be5606cf0..763d2a408db1cb3f59c75ad1ab05eb57
 +    Vector<float> m_runningElementWidths; // CSS px candidates (plan 011)
 +    float m_runningElementWidth { 0 }; // CSS px; 0 = disabled
 +    void restoreRunningElementStyles();
-+    // WebPrint: per-page blankness (for `@page :blank`), computed once.
++    // ZWebKit: per-page blankness (for `@page :blank`), computed once.
 +    mutable bool m_pageBlankComputed { false };
 +    mutable Vector<bool> m_pageBlank;
 +    mutable bool m_targetPagesComputed { false };
@@ -4280,22 +4280,19 @@ index b51c509ece68950b0fc6b1ae152a150be5606cf0..763d2a408db1cb3f59c75ad1ab05eb57
  
  } // namespace WebCore
 diff --git a/Source/WebCore/page/Settings.yaml b/Source/WebCore/page/Settings.yaml
-index 84160bcc4650df32ba745525984403c105325769..c6417c324bff271a6553f500e9263b6642aca3f2 100644
+index 84160bcc4650df32ba745525984403c105325769..514602d81a69221a7d269cfa7ba2d49e64acb7fe 100644
 --- a/Source/WebCore/page/Settings.yaml
 +++ b/Source/WebCore/page/Settings.yaml
-@@ -496,6 +496,12 @@ WebGLErrorsToConsoleEnabled:
+@@ -507,3 +507,9 @@ WebkitImageReadyEventEnabled:
+   defaultValue:
      WebCore:
-       default: true
- 
-+WebPrintPagedMedia:
+       default: false
++
++ZWebKitPagedMedia:
 +  type: bool
 +  defaultValue:
 +    WebCore:
 +      default: true
-+
- WebRTCEncryptionEnabled:
-   type: bool
-   defaultValue:
 diff --git a/Source/WebCore/rendering/style/RenderStyleConstants.cpp b/Source/WebCore/rendering/style/RenderStyleConstants.cpp
 index 07c9e7f50583d1e1fd0acff43a2b10e7b15ef3b7..6d524b5d1db29f2fe3541cad12ae7639c72a409d 100644
 --- a/Source/WebCore/rendering/style/RenderStyleConstants.cpp
@@ -4778,12 +4775,12 @@ index 072c7edc17880201c2a59247a5d11f9be82c3af6..4e9adc4c59b1461ce4f485f0561f5b7e
      // FIXME: This struct could be optimized down to a pointer when unused by using TrailingArray.
 diff --git a/Source/WebCore/style/values/content/StyleNamedStrings.cpp b/Source/WebCore/style/values/content/StyleNamedStrings.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..0e3c92908d4db6455f5bf70c550e19be3201bcbc
+index 0000000000000000000000000000000000000000..b9cb237efeba572899b9817c0a1276317676401f
 --- /dev/null
 +++ b/Source/WebCore/style/values/content/StyleNamedStrings.cpp
 @@ -0,0 +1,111 @@
 +/*
-+ * Copyright (C) 2026 WebPrint contributors.
++ * Copyright (C) 2026 ZWebKitGTK contributors.
 + *
 + * This library is free software; you can redistribute it and/or
 + * modify it under the terms of the GNU Library General Public
@@ -4895,12 +4892,12 @@ index 0000000000000000000000000000000000000000..0e3c92908d4db6455f5bf70c550e19be
 +} // namespace WebCore
 diff --git a/Source/WebCore/style/values/content/StyleNamedStrings.h b/Source/WebCore/style/values/content/StyleNamedStrings.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..7a33f2f1eae77a14edbb48e083477462017577d0
+index 0000000000000000000000000000000000000000..7e889eac1abd50886a354db7dae6fcc885e1f8e8
 --- /dev/null
 +++ b/Source/WebCore/style/values/content/StyleNamedStrings.h
 @@ -0,0 +1,72 @@
 +/*
-+ * Copyright (C) 2026 WebPrint contributors.
++ * Copyright (C) 2026 ZWebKitGTK contributors.
 + *
 + * This library is free software; you can redistribute it and/or
 + * modify it under the terms of the GNU Library General Public
@@ -4973,12 +4970,12 @@ index 0000000000000000000000000000000000000000..7a33f2f1eae77a14edbb48e083477462
 +DEFINE_VARIANT_LIKE_CONFORMANCE(WebCore::Style::NamedStrings)
 diff --git a/Source/WebCore/style/values/content/StylePageName.cpp b/Source/WebCore/style/values/content/StylePageName.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..48a9818a78c906aec8c2b7aded90bd2877dd07fe
+index 0000000000000000000000000000000000000000..4d0488586b7be3391b7f8fe7583c3c46234bcad2
 --- /dev/null
 +++ b/Source/WebCore/style/values/content/StylePageName.cpp
 @@ -0,0 +1,57 @@
 +/*
-+ * Copyright (C) 2026 WebPrint contributors.
++ * Copyright (C) 2026 ZWebKitGTK contributors.
 + *
 + * This library is free software; you can redistribute it and/or
 + * modify it under the terms of the GNU Library General Public
@@ -5036,12 +5033,12 @@ index 0000000000000000000000000000000000000000..48a9818a78c906aec8c2b7aded90bd28
 +} // namespace WebCore
 diff --git a/Source/WebCore/style/values/content/StylePageName.h b/Source/WebCore/style/values/content/StylePageName.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..efa3d0eb6e027befa7c9814a0e59ff1fa437e5aa
+index 0000000000000000000000000000000000000000..d5317970704922149ae690613e73e2cc7da78ada
 --- /dev/null
 +++ b/Source/WebCore/style/values/content/StylePageName.h
 @@ -0,0 +1,59 @@
 +/*
-+ * Copyright (C) 2026 WebPrint contributors.
++ * Copyright (C) 2026 ZWebKitGTK contributors.
 + *
 + * This library is free software; you can redistribute it and/or
 + * modify it under the terms of the GNU Library General Public
@@ -5304,7 +5301,7 @@ index 979839e2396326ac68091ad651bc76e80a3f925f..393c1beac7ab3cf9c9d34d73364daae1
  
      // PrintContext::begin() performed a synchronous layout which might have executed a
 diff --git a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
-index abf5caf89c43ec3ad9d69a5896cc67223456281a..aae147e523d036dc91bf976e7845f09653f6bd41 100644
+index abf5caf89c43ec3ad9d69a5896cc67223456281a..daae7eca1350b86773c1a49cb71c1b8b873aa7f7 100644
 --- a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
 +++ b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
 @@ -26,16 +26,30 @@
@@ -5354,14 +5351,14 @@ index abf5caf89c43ec3ad9d69a5896cc67223456281a..aae147e523d036dc91bf976e7845f096
  
      prepareContextToDraw();
  
-+    // WebPrint Phase 1: optionally dump the element id -> page map (the basis
++    // ZWebKit Phase 1: optionally dump the element id -> page map (the basis
 +    // for target-counter) for testing/inspection.
 +    if (pageNumber == 0) {
 +        // The embedder names the file per print job (`zwebkit-target-pages-file`);
 +        // the environment variable remains an operator debug sink.
 +        const char* dumpPath = gtk_print_settings_get(m_printSettings.get(), "zwebkit-target-pages-file");
 +        if (!dumpPath)
-+            dumpPath = getenv("WEBPRINT_TARGET_PAGES_FILE");
++            dumpPath = getenv("ZWEBKIT_TARGET_PAGES_FILE");
 +        if (dumpPath) {
 +            const auto& pages = m_printContext->targetPages();
 +            FILE* file = fopen(dumpPath, "w");
@@ -5387,7 +5384,7 @@ index abf5caf89c43ec3ad9d69a5896cc67223456281a..aae147e523d036dc91bf976e7845f096
 +        }
 +    }
 +
-+    // WebPrint: measure-only pass (target-counter pass 1). The page map is
++    // ZWebKit: measure-only pass (target-counter pass 1). The page map is
 +    // already dumped above; skip content/margin/footnote painting and emit a
 +    // blank page so the page count stays accurate.
 +    if (m_targetPagesOnly) {
@@ -5409,9 +5406,9 @@ index abf5caf89c43ec3ad9d69a5896cc67223456281a..aae147e523d036dc91bf976e7845f096
 +        m_pageCanvas->resetMatrix();
 +    }
 +
-+    // WebPrint M3: paint the page's CSS margin boxes (@page { @top-* .. }) into
++    // ZWebKit M3: paint the page's CSS margin boxes (@page { @top-* .. }) into
 +    // the page margins, driven by the parsed stylesheet (see PrintContext).
-+    if (m_printContext->frame() && m_printContext->frame()->settings().webPrintPagedMedia()) {
++    if (m_printContext->frame() && m_printContext->frame()->settings().zWebKitPagedMedia()) {
 +        using namespace WebCore;
 +        double marginLeftPx = gtk_page_setup_get_left_margin(m_pageSetup.get(), GTK_UNIT_INCH) * m_xDPI;
 +        double marginTopPx = gtk_page_setup_get_top_margin(m_pageSetup.get(), GTK_UNIT_INCH) * m_yDPI;
@@ -5808,7 +5805,7 @@ index abf5caf89c43ec3ad9d69a5896cc67223456281a..aae147e523d036dc91bf976e7845f096
 +                    float heightScale = 1.0f;
 +                    if (reflow && bandHeight > 0 && totalHeight > bandHeight) {
 +                        heightScale = bandHeight / totalHeight;
-+                        RELEASE_LOG(Printing, "WebPrint element() reflow: scaling %.2f to fit the margin band", heightScale);
++                        RELEASE_LOG(Printing, "ZWebKit element() reflow: scaling %.2f to fit the margin band", heightScale);
 +                    }
 +
 +                    GraphicsContextStateSaver saver(graphicsContext);
@@ -5970,7 +5967,7 @@ index abf5caf89c43ec3ad9d69a5896cc67223456281a..aae147e523d036dc91bf976e7845f096
 +                    drawBox(box, midRight, midRight, contentTop + contentHeight * 5.0f / 6.0f, Anchor::Center, 1.5707963f, false, contentHeight);
 +            }
 +
-+            // WebPrint: footnotes (`float: footnote`) at the bottom of the page.
++            // ZWebKit: footnotes (`float: footnote`) at the bottom of the page.
 +            if (!footnotes.isEmpty()) {
 +                float lineH = 14.0f * m_yDPI / 96.0f;
 +                graphicsContext.setStrokeColor(Color::black);
@@ -6017,7 +6014,7 @@ index abf5caf89c43ec3ad9d69a5896cc67223456281a..aae147e523d036dc91bf976e7845f096
 +                        bool supportedMargin = marginBottomPt + 0.01f >= 8.5f * 72.0f / 25.4f;
 +                        float band = footerTop - contentBottom;
 +                        if (!supportedMargin)
-+                            RELEASE_LOG(Printing, "WebPrint footnote fallback: bottom margin %.1fpt is below the supported 8.5mm; the note tail will be truncated", marginBottomPt);
++                            RELEASE_LOG(Printing, "ZWebKit footnote fallback: bottom margin %.1fpt is below the supported 8.5mm; the note tail will be truncated", marginBottomPt);
 +                        // For a supported margin the note is scaled to the real
 +                        // band. Flooring `available` at lineH here would leave a
 +                        // single-line note unscaled, so the footerTop check below
@@ -6027,7 +6024,7 @@ index abf5caf89c43ec3ad9d69a5896cc67223456281a..aae147e523d036dc91bf976e7845f096
 +                        float available = supportedMargin ? band : std::max(lineH, band);
 +                        if (available > 0 && totalHeight > available) {
 +                            footnoteScale = std::min(1.0f, available / totalHeight);
-+                            RELEASE_LOG(Printing, "WebPrint footnote fallback: scaling note to %.2f (%.0f%% of the margin band)", footnoteScale, footnoteScale * 100.0f);
++                            RELEASE_LOG(Printing, "ZWebKit footnote fallback: scaling note to %.2f (%.0f%% of the margin band)", footnoteScale, footnoteScale * 100.0f);
 +                            startY = contentBottom;
 +                        }
 +                        if (!supportedMargin && band > 0) {
@@ -6150,7 +6147,7 @@ index abf5caf89c43ec3ad9d69a5896cc67223456281a..aae147e523d036dc91bf976e7845f096
 +                        if (truncated && !loggedTruncation) {
 +                            // Keep going: a later note with a smaller line
 +                            // advance may still fit above footerTop.
-+                            RELEASE_LOG(Printing, "WebPrint footnote fallback: truncated note tail at the footer (bottom margin below 8.5 mm)");
++                            RELEASE_LOG(Printing, "ZWebKit footnote fallback: truncated note tail at the footer (bottom margin below 8.5 mm)");
 +                            loggedTruncation = true;
 +                        }
 +                    }
@@ -6209,14 +6206,14 @@ index abf5caf89c43ec3ad9d69a5896cc67223456281a..aae147e523d036dc91bf976e7845f096
  }
  
 diff --git a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.h b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.h
-index b4ab0763dbb0e3ff6d554351c6aab1c1c499fa61..db43c09ec5c9c3ffa62394582e4c1d429313fd91 100644
+index b4ab0763dbb0e3ff6d554351c6aab1c1c499fa61..fc993e782c5c36d9a45845fc6a8a8b239d373673 100644
 --- a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.h
 +++ b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.h
 @@ -128,6 +128,9 @@ private:
      size_t m_pagePosition { 0 };
      GMallocSpan<GtkPageRange> m_pageRanges;
      bool m_needsRotation { false };
-+    // WebPrint: measure-only print pass for target-counter (skip page painting).
++    // ZWebKit: measure-only print pass for target-counter (skip page painting).
 +    bool m_targetPagesOnly { false };
 +    bool m_pageMapWriteFailed { false };
  

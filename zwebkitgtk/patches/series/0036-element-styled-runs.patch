@@ -115,7 +115,7 @@ index 0cdff3e2..f4760a2c 100644
 +        Color color;
 +    };
 +
-     // WebPrint: CSS Paged Media margin boxes (@page { @top-left { .. } }) that
+     // ZWebKit: CSS Paged Media margin boxes (@page { @top-left { .. } }) that
      // match the given page, with `content` resolved (strings + counters).
      struct MarginBox {
 @@ -99,6 +109,8 @@ public:
@@ -132,7 +132,7 @@ index 0cdff3e2..f4760a2c 100644
      };
      mutable HashMap<AtomString, RunningStyle> m_runningStringStyles;
 +    mutable HashMap<AtomString, Vector<RunningTextRun>> m_runningStringRuns;
-     // WebPrint: per-page blankness (for `@page :blank`), computed once.
+     // ZWebKit: per-page blankness (for `@page :blank`), computed once.
      mutable bool m_pageBlankComputed { false };
      mutable Vector<bool> m_pageBlank;
 diff --git a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp

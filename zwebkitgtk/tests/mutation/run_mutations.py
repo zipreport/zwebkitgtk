@@ -32,15 +32,15 @@ def load_manifest():
 
 def cpp_config():
     """(source root, build command) for C++ mutations, from the environment."""
-    src = os.environ.get("WEBPRINT_FORK_SRC", "")
-    build = os.environ.get("WEBPRINT_BUILD_CMD", "")
-    missing = [n for n, v in (("WEBPRINT_FORK_SRC", src),
-                              ("WEBPRINT_BUILD_CMD", build)) if not v]
+    src = os.environ.get("ZWEBKIT_FORK_SRC", "")
+    build = os.environ.get("ZWEBKIT_BUILD_CMD", "")
+    missing = [n for n, v in (("ZWEBKIT_FORK_SRC", src),
+                              ("ZWEBKIT_BUILD_CMD", build)) if not v]
     if missing:
         sys.exit("--with-cpp needs " + " and ".join(missing) +
                  " (./zwebkitgtk/test.sh --mutations sets them)")
     if not os.path.isdir(src):
-        sys.exit(f"WEBPRINT_FORK_SRC is not a directory: {src}")
+        sys.exit(f"ZWEBKIT_FORK_SRC is not a directory: {src}")
     return src, build
 
 
@@ -137,7 +137,7 @@ def main(argv=None):
                          "traceback also exits 1 and then counts as 'caught'")
     ap.add_argument("--with-cpp", action="store_true",
                     help="apply each patch, rebuild, test, revert, rebuild; needs "
-                         "WEBPRINT_FORK_SRC and WEBPRINT_BUILD_CMD")
+                         "ZWEBKIT_FORK_SRC and ZWEBKIT_BUILD_CMD")
     ap.add_argument("--build-timeout", type=int, default=7200,
                     help="per-rebuild timeout for --with-cpp (s)")
     ap.add_argument("--check-patches", action="store_true",
@@ -159,9 +159,9 @@ def main(argv=None):
         return 0
 
     if args.check_patches:
-        src = os.environ.get("WEBPRINT_FORK_SRC", "")
+        src = os.environ.get("ZWEBKIT_FORK_SRC", "")
         if not src or not os.path.isdir(src):
-            sys.exit("--check-patches needs WEBPRINT_FORK_SRC (a source tree)")
+            sys.exit("--check-patches needs ZWEBKIT_FORK_SRC (a source tree)")
         stale = []
         for e in entries:
             patch_path = os.path.join(HERE, e["patch"])

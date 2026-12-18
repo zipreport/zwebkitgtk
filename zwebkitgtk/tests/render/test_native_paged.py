@@ -3,8 +3,8 @@
 string-set/string() running content, rendered natively.
 
 Exercises the fork's parse -> CSSOM -> paint path. Requires the from-source
-WebKitGTK 6.0 build that carries the fork patches (scripts/webprint6.sh sets the
-env; scripts/webprint-test.sh runs this in the container).
+WebKitGTK 6.0 build that carries the fork patches (`zwebkitgtk/test.sh` runs
+this in the test image).
 """
 import os
 import re

@@ -126,7 +126,7 @@ index b26d9d58..6dc4d459 100644
 +                    drawBox(box, midRight, midRight, contentTop + contentHeight * 5.0f / 6.0f, Anchor::Center, 1.5707963f, false, contentHeight);
              }
  
-             // WebPrint: footnotes (`float: footnote`) at the bottom of the page.
+             // ZWebKit: footnotes (`float: footnote`) at the bottom of the page.
 @@ -738,7 +786,7 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                      for (auto& fn : footnotes) {
                          PrintContext::MarginBox footnoteBox = fn.marker;

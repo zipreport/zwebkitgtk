@@ -7,7 +7,7 @@ index 0fccecd2..1f9d2f42 100644
                      m_pageRects = basePageRects;
                  m_footnoteReflowFallback = true;
 +                m_nonconverged = true;
-                 RELEASE_LOG(Printing, "WebPrint footnotes: pagination did not converge; using %zu bounded slices", m_pageRects.size());
+                 RELEASE_LOG(Printing, "ZWebKit footnotes: pagination did not converge; using %zu bounded slices", m_pageRects.size());
              } else {
                  m_pageRects.clear();
 @@ -398,6 +399,8 @@ void PrintContext::begin(float width, float height)
@@ -66,7 +66,7 @@ index 0fccecd2..1f9d2f42 100644
          // line rects. Reuse the conversion used by the positioned-run walk in
 @@ -1290,6 +1327,11 @@ void PrintContext::computeFootnotes() const
      // to or influenced by untrusted document input.
-     if (const char* dumpPath = getenv("WEBPRINT_FOOTNOTE_DUMP")) {
+     if (const char* dumpPath = getenv("ZWEBKIT_FOOTNOTE_DUMP")) {
          if (FILE* file = fopen(dumpPath, "w")) {
 +            // Metadata records start with `meta <key> <value>`; read_dump()
 +            // skips them when building the per-page records.
@@ -84,16 +84,16 @@ index 2bea8fdf..5464bfb5 100644
      // bottom-margin fallback. Captured while computing page rects.
      bool footnoteReflowFallback() const { return m_footnoteReflowFallback; }
  
-+    // WebPrint: true only when the call -> page solver exhausted its passes
++    // ZWebKit: true only when the call -> page solver exhausted its passes
 +    // without a stable slice set. Distinct from footnoteReflowFallback(), which
 +    // is also set for unsupported document shapes.
 +    bool footnoteNonConverged() const { return m_nonconverged; }
 +
-+    // WebPrint: PDF points per layout unit, supplied by the painter from the
++    // ZWebKit: PDF points per layout unit, supplied by the painter from the
 +    // selected paper/margins. Test-only dump metadata; 0 until set.
 +    void setPointsPerLayoutUnit(float value) { m_pointsPerLayoutUnit = value; }
 +
-     // WebPrint: element id -> 1-based page, the basis for target-counter
+     // ZWebKit: element id -> 1-based page, the basis for target-counter
      // (cross-references). Computed from the laid-out page rects.
      WEBCORE_EXPORT const HashMap<String, unsigned>& targetPages() const;
 @@ -268,6 +277,8 @@ private:
@@ -145,7 +145,7 @@ index 2f66aa3a..421dca1e 100644
 +                        bool supportedMargin = marginBottomPt + 0.01f >= 8.5f * 72.0f / 25.4f;
 +                        float band = footerTop - contentBottom;
 +                        if (!supportedMargin)
-+                            RELEASE_LOG(Printing, "WebPrint footnote fallback: bottom margin %.1fpt is below the supported 8.5mm; the note tail will be truncated", marginBottomPt);
++                            RELEASE_LOG(Printing, "ZWebKit footnote fallback: bottom margin %.1fpt is below the supported 8.5mm; the note tail will be truncated", marginBottomPt);
 +                        // For a supported margin the note is scaled to the real
 +                        // band. Flooring `available` at lineH here would leave a
 +                        // single-line note unscaled, so the footerTop check below
@@ -155,7 +155,7 @@ index 2f66aa3a..421dca1e 100644
 +                        float available = supportedMargin ? band : std::max(lineH, band);
 +                        if (available > 0 && totalHeight > available) {
                              footnoteScale = std::min(1.0f, available / totalHeight);
-                             RELEASE_LOG(Printing, "WebPrint footnote fallback: scaling note to %.2f (%.0f%% of the margin band)", footnoteScale, footnoteScale * 100.0f);
+                             RELEASE_LOG(Printing, "ZWebKit footnote fallback: scaling note to %.2f (%.0f%% of the margin band)", footnoteScale, footnoteScale * 100.0f);
                              startY = contentBottom;
                          }
 +                        if (!supportedMargin && band > 0) {
@@ -211,7 +211,7 @@ index 2f66aa3a..421dca1e 100644
 +                        if (truncated && !loggedTruncation) {
 +                            // Keep going: a later note with a smaller line
 +                            // advance may still fit above footerTop.
-+                            RELEASE_LOG(Printing, "WebPrint footnote fallback: truncated note tail at the footer (bottom margin below 8.5 mm)");
++                            RELEASE_LOG(Printing, "ZWebKit footnote fallback: truncated note tail at the footer (bottom margin below 8.5 mm)");
 +                            loggedTruncation = true;
                          }
 -                        startY += fn.lines.size() * fn.lineSpacing * footnoteScale * layoutToDevice;

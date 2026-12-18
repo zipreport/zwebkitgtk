@@ -121,6 +121,6 @@ index 53ae7895..0cdff3e2 100644
 +        Color color;
 +    };
 +    mutable HashMap<AtomString, RunningStyle> m_runningStringStyles;
-     // WebPrint: per-page blankness (for `@page :blank`), computed once.
+     // ZWebKit: per-page blankness (for `@page :blank`), computed once.
      mutable bool m_pageBlankComputed { false };
      mutable Vector<bool> m_pageBlank;

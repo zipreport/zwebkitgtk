@@ -8,11 +8,9 @@ requirements, known limitations, and how to get help or report a problem.
 | Release tag | Upstream WebKitGTK | Status | Notes |
 |---|---|---|---|
 | `zwebkitgtk-2.54.5-r4` | 2.54.5 | **Supported** | 71 patches, 55 files, 126 hunks; patch 0071 (CSSOM edits next to an `@page` rule no longer abort the web process); otherwise as r3 |
-| `zwebkitgtk-2.54.5-r3` | 2.54.5 | Superseded | 70 patches, 55 files, 125 hunks; patch 0070 (embedder `zwebkit-*` print settings, CSS `@page` size for the print job); the `data-webprint-target-pages-only` marker is gone |
-| `zwebkitgtk-2.54.5-r2` | 2.54.5 | Superseded | 69 patches, 52 files, 115 hunks; consumers that still set `data-webprint-target-pages-only` stay on r2 until they use `zwebkit-target-pages-only` |
+| `zwebkitgtk-2.54.5-r3` | 2.54.5 | Superseded | 70 patches, 55 files, 125 hunks; patch 0070 (embedder `zwebkit-*` print settings, CSS `@page` size for the print job); the root-marker attribute is gone |
+| `zwebkitgtk-2.54.5-r2` | 2.54.5 | Superseded | 69 patches, 52 files, 115 hunks; consumers that still set the root-marker attribute stay on r2 until they use `zwebkit-target-pages-only` |
 | `zwebkitgtk-2.54.5-r1` | 2.54.5 | Superseded | 68 patches (the r2 patch set without 0069) |
-| `webprint-2.54.5-r1` | 2.54.5 | Legacy alias | Same tree as r1, old tag name |
-| `webprint-2.54.1-r1`, `webprint-2.52.6-r1` | 2.54.1 / 2.52.6 | Archived / unsupported | Historical forks |
 
 The supported line is derived from an even-minor **WebKitGTK stable** release
 (`PIN`). Security and bug fixes are expected to land forward on the current
@@ -72,11 +70,11 @@ source=https://github.com/zipreport/zwebkitgtk
 
 | Variable / setting | Purpose |
 |---|---|
-| `WebPrintPagedMedia` (WebCore setting, default `true`) | gates the fork's paged-media margin-box/footnote painting |
+| `ZWebKitPagedMedia` (WebCore setting, default `true`) | gates the fork's paged-media margin-box/footnote painting |
 | `zwebkit-css-page-size` (print setting, bool) | apply the document's `@page` size/margins to the print job |
 | `zwebkit-target-pages-only` (print setting, bool) | measure-only target-counter pass: dump the page map, paint blank pages |
 | `zwebkit-target-pages-file` (print setting, path) | file for the element-id → page map (line format `id page`) of this print job |
-| `WEBPRINT_TARGET_PAGES_FILE=<path>` | debug fallback for the page-map file when the print setting is not set |
+| `ZWEBKIT_TARGET_PAGES_FILE=<path>` | debug fallback for the page-map file when the print setting is not set |
 
 ## Getting help and reporting problems
 
@@ -93,7 +91,7 @@ Open an issue in `zipreport/zwebkitgtk` with:
    result, and whether it reproduces with the upstream WebKitGTK build without
    the fork.
 4. Relevant logs: `WEBKIT_DEBUG=Printing` for margin-box/footnote/target-map
-   diagnostics; `WEBPRINT_TARGET_PAGES_FILE` dump for target-counter issues.
+   diagnostics; `ZWEBKIT_TARGET_PAGES_FILE` dump for target-counter issues.
 
 For vulnerabilities, follow [SECURITY.md](SECURITY.md) instead of opening a
 public issue.
@@ -106,7 +104,7 @@ public issue.
 | `Typelib file for namespace 'WebKit' not found` | `GI_TYPELIB_PATH` does not include the build directory or typelib is missing |
 | Library load errors (ICUs, GTK) | `LD_LIBRARY_PATH` missing the build's `lib/`; use the build image (Ubuntu 24.04) rather than a mismatched host |
 | JavaScript/Paged.js never finishes | Helper/injected-bundle mismatch between build and staged runtime; re-run staging from the same build tree |
-| Margin boxes/footnotes missing | `WebPrintPagedMedia` disabled, or a superseded/incorrect patch build; verify manifest/version |
+| Margin boxes/footnotes missing | `ZWebKitPagedMedia` disabled, or a superseded/incorrect patch build; verify manifest/version |
 | `target-counter()` leaves placeholders or is blank | Use the current release (`zwebkitgtk-2.54.5-r4`) and a consumer that performs the two-pass override (pyzwebkitgtk 0.3.0 `Renderer`); check the page-map dump |
 | Footnotes scaled very small / truncated | Bottom margin below the supported 8.5 mm band, or a very long note with no minimum scale; see limitations below |
 

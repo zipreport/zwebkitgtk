@@ -14,7 +14,7 @@ index 9b9afe6..512da6c 100644
      m_printContext = printContext;
      m_completionHandler = WTF::move(completionHandler);
  
-+    // WebPrint: a measure-only pass (target-counter pass 1) is requested by
++    // ZWebKit: a measure-only pass (target-counter pass 1) is requested by
 +    // marking the root element in the served HTML. Consume the marker here so
 +    // a subsequent print of the same loaded page (pass 2) paints normally.
 +    m_targetPagesOnly = false;
@@ -22,7 +22,7 @@ index 9b9afe6..512da6c 100644
 +        if (auto* frame = m_printContext->frame()) {
 +            if (RefPtr document = frame->document()) {
 +                if (RefPtr root = document->documentElement()) {
-+                    AtomString marker("data-webprint-target-pages-only"_s);
++                    AtomString marker("data-zwebkit-target-pages-only"_s);
 +                    if (root->hasAttribute(marker)) {
 +                        m_targetPagesOnly = true;
 +                        root->removeAttribute(marker);
@@ -39,7 +39,7 @@ index 9b9afe6..512da6c 100644
          }
      }
  
-+    // WebPrint: measure-only pass (target-counter pass 1). The page map is
++    // ZWebKit: measure-only pass (target-counter pass 1). The page map is
 +    // already dumped above; skip content/margin/footnote painting and emit a
 +    // blank page so the page count stays accurate.
 +    if (m_targetPagesOnly) {
@@ -59,7 +59,7 @@ index b4ab076..f7517fe 100644
      size_t m_pagePosition { 0 };
      GMallocSpan<GtkPageRange> m_pageRanges;
      bool m_needsRotation { false };
-+    // WebPrint: measure-only print pass for target-counter (skip page painting).
++    // ZWebKit: measure-only print pass for target-counter (skip page painting).
 +    bool m_targetPagesOnly { false };
  
      // Manual capabilities.

@@ -17,12 +17,12 @@ small, rebasable, and (where possible) upstreamable.
 | ref | contents |
 |---|---|
 | `webkitgtk-2.54.5` (tag) / `upstream` | pristine upstream base |
-| `webprint/paged-media-2.54` | **our delta on 2.54.5** — the supported feature branch |
+| `zwebkitgtk/paged-media-2.54` | **our delta on 2.54.5** — the supported feature branch |
 | `master` | integrated fork (2.54.5 base + delta) |
-| `webkitgtk-2.54.1`, `webkitgtk-2.52.6`, `webprint/paged-media` | **archived / unsupported** |
+| `webkitgtk-2.54.1`, `webkitgtk-2.52.6`, the 2.52.6 feature branch | **archived / unsupported** |
 
-Review: `git log webkitgtk-2.54.5..webprint/paged-media-2.54` and
-`git diff webkitgtk-2.54.5..webprint/paged-media-2.54 --stat`.
+Review: `git log webkitgtk-2.54.5..zwebkitgtk/paged-media-2.54` and
+`git diff webkitgtk-2.54.5..zwebkitgtk/paged-media-2.54 --stat`.
 
 ## Rebase to 2.54.5 (performed)
 
@@ -44,8 +44,8 @@ rejects, reproduces the tree byte-for-byte, `regen.sh --check` reports 52 files
 / 115 hunks (69 patches), and all C++ mutation patches apply.
 
 The fork history carries the logical delta commits of the 71-patch series on the 2.54.5 snapshot
-(`master` and `webprint/paged-media-2.54`); the previous 68-patch state is
-preserved as `zwebkitgtk-2.54.5-r1`/`webprint-2.54.5-r1`; `upstream` and
+(`master` and `zwebkitgtk/paged-media-2.54`); the previous 68-patch state is
+preserved as `zwebkitgtk-2.54.5-r1`; `upstream` and
 `webkitgtk-2.54.5` point at the pristine snapshot, `zwebkitgtk-2.54.5-r2` tags
 the 69-patch tree (patch 0069: target-counter measure-only pass), and
 `zwebkitgtk-2.54.5-r3` tags the 70-patch tree (patch 0070: embedder print
@@ -54,8 +54,8 @@ CSSOM edits next to an `@page` rule).
 
 **Historical: rebase to 2.54.1 (performed)
 
-`git rebase webkitgtk-2.54.1 webprint/paged-media` was run for real and pushed as
-branch **`webprint/paged-media-2.54`**; `master` is now the integrated 2.54.1
+The 2.52.6 feature branch was rebased onto `webkitgtk-2.54.1` for real and pushed as
+branch **`zwebkitgtk/paged-media-2.54`**; `master` is now the integrated 2.54.1
 tree (2.52.6 branches are archived).
 
 Git-level result: both commits replayed. Conflicts resolved — 6 files in the
@@ -89,7 +89,7 @@ release and image CI is authoritative.
 
 ## Rebase trial notes (reference)
 
-`git rebase webkitgtk-2.54.1 webprint/paged-media` replayed both commits.
+Rebasing the 2.52.6 feature branch onto `webkitgtk-2.54.1` replayed both commits.
 **Result: 6 of 20 files in commit 1 conflicted** (1–2 hunks each); the rest
 applied cleanly.
 
@@ -104,7 +104,7 @@ Cleanly applied: `CMakeLists.txt`, the new `CSSMarginRule.*`, `CSSPageRule.h/.id
 Typical conflict cause is context/API drift (e.g. 2.54.1 added `LIFETIME_BOUND` to
 `StyleRulePage::selector()`), so resolution is manual but localized — roughly a
 half-day rebase, not a re-port. The trial was aborted (branch left clean) and is
-reproducible: `git rebase webkitgtk-2.54.1 webprint/paged-media`.
+reproducible by the same rebase.
 
 ## How versions are tracked
 
@@ -122,7 +122,7 @@ reproducible: `git rebase webkitgtk-2.54.1 webprint/paged-media`.
    `PrintContext.cpp`, `WebPrintOperationGtk.cpp`).
 3. **Verify.** Build in Docker (`build.sh`, ccache) and run the gates below.
 4. **Pin.** On green, update `PIN`, bump the fork to a new base tag + patch series,
-   and tag `zwebkitgtk-<ver>-rN` (keep the historical `webprint-*` tags).
+   and tag `zwebkitgtk-<ver>-rN`.
 
 ## Verification gates (per rebase)
 
