@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Import a new upstream WebKitGTK release and re-apply the WebPrint change set.
+# Import a new upstream WebKitGTK release and re-apply the fork's paged-media patch series.
 #   ./rebase.sh 2.54.5
 # Steps: fetch+checksum the tarball, extract, apply patches/series/*.patch,
 # report conflicts. Building/verify are separate (see build.sh / the test suite).
@@ -27,7 +27,7 @@ WORK="$ROOT/build/webkitgtk-$VER"
 rm -rf "$WORK"; mkdir -p "$ROOT/build"
 tar xJf "$TB" -C "$ROOT/build"
 
-echo "applying WebPrint series ..."
+echo "applying the paged-media patch series ..."
 status=0
 applied=0
 for p in "$ROOT"/patches/series/*.patch; do
@@ -49,6 +49,6 @@ echo "next:"
 echo "  1. resolve conflicts (rejects under $WORK, see the .rej/.orig files)"
 echo "  2. regenerate the series for the new base (see UPSTREAM.md)"
 echo "  3. build + test:  BUILD_DIR=$WORK ninja -j8   (or ./build.sh with WEBKIT=$VER)"
-echo "  4. on green:  mv PIN.new PIN; tag fork 'webprint-$VER-r1'"
+echo "  4. on green:  mv PIN.new PIN; tag fork 'zwebkitgtk-$VER-r1' (a new upstream base starts at r1)"
 [ "$rejects" -eq 0 ] || exit 1
 exit $status
