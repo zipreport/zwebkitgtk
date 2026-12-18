@@ -23,7 +23,8 @@ Keep existing copyright and license headers intact.
    ./zwebkitgtk/regen.sh --check
    GTK4=ON ./zwebkitgtk/build.sh
    ```
-   and run `./zwebkitgtk/test.sh` against the build before proposing a release.
+   and run `./zwebkitgtk/test.sh` against the build before proposing a release
+   (and once with `WEBKIT_SANDBOX=1`; see `RELEASING.md`).
 4. Keep changes surgical: prefer additive files and localized parser/print
    edits over refactors, to keep upstream rebases cheap (see `UPSTREAM.md`).
 
