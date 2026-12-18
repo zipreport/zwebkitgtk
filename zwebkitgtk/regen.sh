@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Regenerate the portable patch artifacts from patches/series/*.patch:
 #
-#   patches/webprint-paged-media-2.54.patch   squashed diff (pristine -> series)
+#   patches/zwebkitgtk-paged-media-2.54.patch   squashed diff (pristine -> series)
 #   patches/MANIFEST.txt                      counts + file list
 #
 # Why: the series is authoritative, but hand-regenerating the aggregate (and its
@@ -17,7 +17,7 @@ ROOT="$HERE"  # PIN, cache/ and SHA256SUMS live next to this script
 PIN="$(cat "$ROOT/PIN")"
 TARBALL="$ROOT/cache/webkitgtk-${PIN}.tar.xz"
 SERIES_DIR="$HERE/patches/series"
-AGGREGATE="$HERE/patches/webprint-paged-media-${PIN%.*}.patch"
+AGGREGATE="$HERE/patches/zwebkitgtk-paged-media-${PIN%.*}.patch"
 MANIFEST="$HERE/patches/MANIFEST.txt"
 CHECK_ONLY=0
 [ "${1:-}" = "--check" ] && CHECK_ONLY=1
@@ -71,7 +71,7 @@ fi
 
 echo "== writing artifacts =="
 {
-  echo "WebPrint WebKit fork — patch"
+  echo "ZWebKitGTK fork — patch"
   echo
   echo "Base : WebKitGTK $PIN (cache/webkitgtk-$PIN.tar.xz)"
   echo "SHA  : $(grep "  webkitgtk-$PIN.tar.xz\$" "$ROOT/SHA256SUMS" | awk '{print $1}') (upstream tarball, tag webkitgtk-$PIN)"

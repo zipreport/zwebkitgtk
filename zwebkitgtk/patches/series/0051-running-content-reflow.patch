@@ -132,7 +132,7 @@ index 0d7c6ee0..7256b2c1 100644
      mutable HashMap<AtomString, RunningStyle> m_runningStringStyles;
      mutable HashMap<AtomString, Vector<RunningTextRun>> m_runningStringRuns;
 +    mutable HashMap<AtomString, Vector<RunningTextRun>> m_runningStringFlowRuns;
-     // WebPrint: per-page blankness (for `@page :blank`), computed once.
+     // ZWebKit: per-page blankness (for `@page :blank`), computed once.
      mutable bool m_pageBlankComputed { false };
      mutable Vector<bool> m_pageBlank;
 diff --git a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
@@ -219,7 +219,7 @@ index 5395d44a..c7bc4396 100644
 +                    float heightScale = 1.0f;
 +                    if (reflow && bandHeight > 0 && totalHeight > bandHeight) {
 +                        heightScale = bandHeight / totalHeight;
-+                        RELEASE_LOG(Printing, "WebPrint element() reflow: scaling %.2f to fit the margin band", heightScale);
++                        RELEASE_LOG(Printing, "ZWebKit element() reflow: scaling %.2f to fit the margin band", heightScale);
 +                    }
 +
                      GraphicsContextStateSaver saver(graphicsContext);

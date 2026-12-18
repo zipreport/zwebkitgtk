@@ -20,7 +20,7 @@ def main():
     work = tempfile.mkdtemp(prefix="wp_fn_")
     dump_path = os.path.join(work, "footnote-dump.txt")
     # The WebProcess reads this at spawn time; set it before the first render.
-    os.environ["WEBPRINT_FOOTNOTE_DUMP"] = dump_path
+    os.environ["ZWEBKIT_FOOTNOTE_DUMP"] = dump_path
     c = Checker("footnotes")
     meta = {}
 

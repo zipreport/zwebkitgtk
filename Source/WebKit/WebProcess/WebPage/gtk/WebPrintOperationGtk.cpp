@@ -557,14 +557,14 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
 
     prepareContextToDraw();
 
-    // WebPrint Phase 1: optionally dump the element id -> page map (the basis
+    // ZWebKit Phase 1: optionally dump the element id -> page map (the basis
     // for target-counter) for testing/inspection.
     if (pageNumber == 0) {
         // The embedder names the file per print job (`zwebkit-target-pages-file`);
         // the environment variable remains an operator debug sink.
         const char* dumpPath = gtk_print_settings_get(m_printSettings.get(), "zwebkit-target-pages-file");
         if (!dumpPath)
-            dumpPath = getenv("WEBPRINT_TARGET_PAGES_FILE");
+            dumpPath = getenv("ZWEBKIT_TARGET_PAGES_FILE");
         if (dumpPath) {
             const auto& pages = m_printContext->targetPages();
             FILE* file = fopen(dumpPath, "w");
@@ -590,7 +590,7 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
         }
     }
 
-    // WebPrint: measure-only pass (target-counter pass 1). The page map is
+    // ZWebKit: measure-only pass (target-counter pass 1). The page map is
     // already dumped above; skip content/margin/footnote painting and emit a
     // blank page so the page count stays accurate.
     if (m_targetPagesOnly) {
@@ -612,9 +612,9 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
         m_pageCanvas->resetMatrix();
     }
 
-    // WebPrint M3: paint the page's CSS margin boxes (@page { @top-* .. }) into
+    // ZWebKit M3: paint the page's CSS margin boxes (@page { @top-* .. }) into
     // the page margins, driven by the parsed stylesheet (see PrintContext).
-    if (m_printContext->frame() && m_printContext->frame()->settings().webPrintPagedMedia()) {
+    if (m_printContext->frame() && m_printContext->frame()->settings().zWebKitPagedMedia()) {
         using namespace WebCore;
         double marginLeftPx = gtk_page_setup_get_left_margin(m_pageSetup.get(), GTK_UNIT_INCH) * m_xDPI;
         double marginTopPx = gtk_page_setup_get_top_margin(m_pageSetup.get(), GTK_UNIT_INCH) * m_yDPI;
@@ -1011,7 +1011,7 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                     float heightScale = 1.0f;
                     if (reflow && bandHeight > 0 && totalHeight > bandHeight) {
                         heightScale = bandHeight / totalHeight;
-                        RELEASE_LOG(Printing, "WebPrint element() reflow: scaling %.2f to fit the margin band", heightScale);
+                        RELEASE_LOG(Printing, "ZWebKit element() reflow: scaling %.2f to fit the margin band", heightScale);
                     }
 
                     GraphicsContextStateSaver saver(graphicsContext);
@@ -1173,7 +1173,7 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                     drawBox(box, midRight, midRight, contentTop + contentHeight * 5.0f / 6.0f, Anchor::Center, 1.5707963f, false, contentHeight);
             }
 
-            // WebPrint: footnotes (`float: footnote`) at the bottom of the page.
+            // ZWebKit: footnotes (`float: footnote`) at the bottom of the page.
             if (!footnotes.isEmpty()) {
                 float lineH = 14.0f * m_yDPI / 96.0f;
                 graphicsContext.setStrokeColor(Color::black);
@@ -1220,7 +1220,7 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                         bool supportedMargin = marginBottomPt + 0.01f >= 8.5f * 72.0f / 25.4f;
                         float band = footerTop - contentBottom;
                         if (!supportedMargin)
-                            RELEASE_LOG(Printing, "WebPrint footnote fallback: bottom margin %.1fpt is below the supported 8.5mm; the note tail will be truncated", marginBottomPt);
+                            RELEASE_LOG(Printing, "ZWebKit footnote fallback: bottom margin %.1fpt is below the supported 8.5mm; the note tail will be truncated", marginBottomPt);
                         // For a supported margin the note is scaled to the real
                         // band. Flooring `available` at lineH here would leave a
                         // single-line note unscaled, so the footerTop check below
@@ -1230,7 +1230,7 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                         float available = supportedMargin ? band : std::max(lineH, band);
                         if (available > 0 && totalHeight > available) {
                             footnoteScale = std::min(1.0f, available / totalHeight);
-                            RELEASE_LOG(Printing, "WebPrint footnote fallback: scaling note to %.2f (%.0f%% of the margin band)", footnoteScale, footnoteScale * 100.0f);
+                            RELEASE_LOG(Printing, "ZWebKit footnote fallback: scaling note to %.2f (%.0f%% of the margin band)", footnoteScale, footnoteScale * 100.0f);
                             startY = contentBottom;
                         }
                         if (!supportedMargin && band > 0) {
@@ -1353,7 +1353,7 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                         if (truncated && !loggedTruncation) {
                             // Keep going: a later note with a smaller line
                             // advance may still fit above footerTop.
-                            RELEASE_LOG(Printing, "WebPrint footnote fallback: truncated note tail at the footer (bottom margin below 8.5 mm)");
+                            RELEASE_LOG(Printing, "ZWebKit footnote fallback: truncated note tail at the footer (bottom margin below 8.5 mm)");
                             loggedTruncation = true;
                         }
                     }

@@ -10,7 +10,7 @@ stays inside the per-cell tolerance.
 Baselines live in ``tests/fixtures/golden/<name>.txt`` (text, so a regression
 shows up as a reviewable diff). Regenerate them with::
 
-    WEBPRINT_UPDATE_GOLDEN=1 python3 tests/render/test_golden.py
+    ZWEBKIT_UPDATE_GOLDEN=1 python3 tests/render/test_golden.py
 """
 import os
 import subprocess
@@ -125,7 +125,7 @@ def check_golden(checker, label, pdf_path, page, name,
     """Compare one page against its baseline (or write it when updating)."""
     actual = fingerprint(pdf_path, page)
     path = baseline_path(name)
-    update = os.environ.get("WEBPRINT_UPDATE_GOLDEN") == "1"
+    update = os.environ.get("ZWEBKIT_UPDATE_GOLDEN") == "1"
     if update:
         os.makedirs(GOLDEN_DIR, exist_ok=True)
         with open(path, "w", encoding="utf-8") as f:
@@ -134,7 +134,7 @@ def check_golden(checker, label, pdf_path, page, name,
         return checker.check(label, True, f"baseline written to {path}")
     if not os.path.exists(path):
         return checker.check(label, False, f"missing baseline {path}; "
-                                          "run WEBPRINT_UPDATE_GOLDEN=1")
+                                          "run ZWEBKIT_UPDATE_GOLDEN=1")
     with open(path, "r", encoding="utf-8") as f:
         expected = _parse(f.read())
     if len(expected) != len(actual) or len(expected[0]) != len(actual[0]):

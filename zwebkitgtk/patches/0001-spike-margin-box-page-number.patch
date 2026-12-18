@@ -25,7 +25,7 @@ one or two compile iterations; treat as a spike, not final code.
      outputLinkedDestinations(ctx, *frame.protectedDocument(), pageRect);
      ctx.restore();
 +
-+    // ---- WebPrint M0 spike: hard-coded bottom-center margin box ----
++    // ---- ZWebKit M0 spike: hard-coded bottom-center margin box ----
 +    // (throws away the @page selector logic; static text + counter(page)/counter(pages))
 +    {
 +        FontCascade font(FontCascadeDescription());

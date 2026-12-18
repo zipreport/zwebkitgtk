@@ -6,8 +6,16 @@ All notable changes to **ZWebKitGTK** are recorded here. Versions are
 
 ## Unreleased
 
+- **Breaking renames:** the environment variables `WEBPRINT_TARGET_PAGES_FILE`
+  and `WEBPRINT_FOOTNOTE_DUMP` are now `ZWEBKIT_TARGET_PAGES_FILE` and
+  `ZWEBKIT_FOOTNOTE_DUMP`, and the WebCore setting `WebPrintPagedMedia` is now
+  `ZWebKitPagedMedia`. Embedders setting the old names must switch; the
+  `zwebkit-*` print settings are unchanged. The test harness's `WEBPRINT_*`
+  variables are `ZWEBKIT_*`, the portable patch is
+  `zwebkitgtk/patches/zwebkitgtk-paged-media-2.54.patch`, and the feature branch
+  is `zwebkitgtk/paged-media-2.54`.
 - The fork now carries its own paged-media test suite and C++ mutation patches
-  (`zwebkitgtk/test.sh`), ported from webprint.
+  (`zwebkitgtk/test.sh`).
 - Docs: the fork never normalised multi-column print heights; that was a
   rewrite in pyzwebkitgtk 0.2.0, removed in 0.3.0. The docs now record the
   limitation: multi-column content prints as one column, and when it overflows
@@ -43,10 +51,10 @@ Fork revision 3 (70 patches, 55 files, 125 hunks) on upstream **WebKitGTK 2.54.5
   or over-200in margin, a non-finite length) discards the whole CSS geometry,
   size included: the job's paper and margins are used for paper and layout.
 - `zwebkit-target-pages-only` requests the measure-only target-counter pass,
-  **replacing the `data-webprint-target-pages-only` root marker** (breaking for
-  consumers that set the attribute); document content can no longer trigger it.
+  **replacing the root-marker attribute** (breaking for consumers that set the
+  attribute); document content can no longer trigger it.
 - `zwebkit-target-pages-file` names the page-map file per print job;
-  `WEBPRINT_TARGET_PAGES_FILE` remains a debug fallback. A failed write fails
+  `ZWEBKIT_TARGET_PAGES_FILE` remains a debug fallback. A failed write fails
   the print job (print error `Generic`) and removes the partial file when the
   path named it directly when opened (not a symlink or a device).
 - Python bindings: [`pyzwebkitgtk`](https://github.com/zipreport/pyzwebkitgtk)
@@ -84,11 +92,10 @@ Fork revision 1 (68 patches) on upstream **WebKitGTK 2.54.5**.
   `counter-reset: footnote`, `footnote-policy`, page-bottom reservation,
   continuation, RTL/bidi layout) and vertical writing modes for margin
   boxes/footnotes.
-- Historical tag aliases: `webprint-2.54.5-r1` points to the same tree.
 
 ## Earlier history (archived)
 
-- **WebPrint 2.54.1** (`webprint-2.54.1-r1`) — series on WebKitGTK 2.54.1;
+- **2.54.1** — series on WebKitGTK 2.54.1;
   superseded by the 2.54.5 rebase.
-- **WebPrint 2.52.6** (`webprint-2.52.6-r1`) — initial fork with native `@page`
+- **2.52.6** — initial fork with native `@page`
   margin boxes and `string-set`; archived.

@@ -51,8 +51,8 @@ index 460e9741..0fccecd2 100644
 +                else
 +                    m_pageRects = basePageRects;
                  m_footnoteReflowFallback = true;
--                RELEASE_LOG(Printing, "WebPrint footnotes: pagination did not converge");
-+                RELEASE_LOG(Printing, "WebPrint footnotes: pagination did not converge; using %zu bounded slices", m_pageRects.size());
+-                RELEASE_LOG(Printing, "ZWebKit footnotes: pagination did not converge");
++                RELEASE_LOG(Printing, "ZWebKit footnotes: pagination did not converge; using %zu bounded slices", m_pageRects.size());
              } else {
                  m_pageRects.clear();
                  int pageLogicalLeft = inlineDirectionEnd > inlineDirectionStart
@@ -187,9 +187,9 @@ index 1f345d8b..2f66aa3a 100644
 -                            float needed = available / totalHeight;
 -                            footnoteScale = std::max(0.5f, needed);
 -                            if (needed < 0.5f)
--                                RELEASE_LOG(Printing, "WebPrint footnote fallback: needs %.0f%% of the margin band, clamped at 50%%", needed * 100.0f);
+-                                RELEASE_LOG(Printing, "ZWebKit footnote fallback: needs %.0f%% of the margin band, clamped at 50%%", needed * 100.0f);
 +                            footnoteScale = std::min(1.0f, available / totalHeight);
-+                            RELEASE_LOG(Printing, "WebPrint footnote fallback: scaling note to %.2f (%.0f%% of the margin band)", footnoteScale, footnoteScale * 100.0f);
++                            RELEASE_LOG(Printing, "ZWebKit footnote fallback: scaling note to %.2f (%.0f%% of the margin band)", footnoteScale, footnoteScale * 100.0f);
                              startY = contentBottom;
                          }
                      }

@@ -6,7 +6,7 @@ implements, how it behaves, and what is missing or intentionally bounded.
 
 The implementation lives in the WebKitGTK fork itself (WebCore layout/print and
 the GTK print path), not in a JavaScript pagination polyfill. It is active by
-default through the WebCore setting **`WebPrintPagedMedia`** (default `true`);
+default through the WebCore setting **`ZWebKitPagedMedia`** (default `true`);
 setting it to `false` restores upstream WebKitGTK print behaviour.
 
 The Python binding layer (`zipreport/pyzwebkitgtk`) adds two-pass
@@ -145,7 +145,7 @@ interactive/media content are out of scope.
 - The fork parses the typed `target-counter()` content item and exposes an
   **element-id → 1-based page map** computed from the laid-out page rects
   (written as `id page` lines to the file named by the `zwebkit-target-pages-file`
-  print setting, or by `WEBPRINT_TARGET_PAGES_FILE` for inspection).
+  print setting, or by `ZWEBKIT_TARGET_PAGES_FILE` for inspection).
 - The Python binding layer (`pyzwebkitgtk`) resolves the common table-of-
   contents pattern in two passes:
   1. **Measure-only pass:** the page map is dumped and page painting is skipped
@@ -264,7 +264,7 @@ footnote areas and tiled pages are unsupported (see §1.5).
 | Typed `content` values (`string()`, `element()`, `target-counter()`) | WebCore CSS value/parser model |
 | Page layout, margin-box model, running content clones, footnote solver, page map | `Source/WebCore/page/PrintContext.{h,cpp}` |
 | Painting margin boxes, running subtrees and footnotes into PDF | `Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp` |
-| Runtime gate | WebCore `Settings` key `WebPrintPagedMedia` (default `true`) |
+| Runtime gate | WebCore `Settings` key `ZWebKitPagedMedia` (default `true`) |
 | Print optimisation (patch 0069) | measure-only pass skipping painting when only the target page map is needed |
 
 The delta is split into **69 logical patches** (`zwebkitgtk/patches/series/`,

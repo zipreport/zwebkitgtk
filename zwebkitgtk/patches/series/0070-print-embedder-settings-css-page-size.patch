@@ -286,7 +286,7 @@ index 512da6c3..aae147e5 100644
      m_printContext = printContext;
      m_completionHandler = WTF::move(completionHandler);
  
--    // WebPrint: a measure-only pass (target-counter pass 1) is requested by
+-    // ZWebKit: a measure-only pass (target-counter pass 1) is requested by
 -    // marking the root element in the served HTML. Consume the marker here so
 -    // a subsequent print of the same loaded page (pass 2) paints normally.
 -    m_targetPagesOnly = false;
@@ -294,7 +294,7 @@ index 512da6c3..aae147e5 100644
 -        if (auto* frame = m_printContext->frame()) {
 -            if (RefPtr document = frame->document()) {
 -                if (RefPtr root = document->documentElement()) {
--                    AtomString marker("data-webprint-target-pages-only"_s);
+-                    AtomString marker("data-zwebkit-target-pages-only"_s);
 -                    if (root->hasAttribute(marker)) {
 -                        m_targetPagesOnly = true;
 -                        root->removeAttribute(marker);
@@ -311,15 +311,15 @@ index 512da6c3..aae147e5 100644
      const char* outputFormat = gtk_print_settings_get(m_printSettings.get(), GTK_PRINT_SETTINGS_OUTPUT_FILE_FORMAT);
      RELEASE_ASSERT(!g_strcmp0(outputFormat, "pdf"));
 @@ -572,12 +560,32 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
-     // WebPrint Phase 1: optionally dump the element id -> page map (the basis
+     // ZWebKit Phase 1: optionally dump the element id -> page map (the basis
      // for target-counter) for testing/inspection.
      if (pageNumber == 0) {
--        if (const char* dumpPath = getenv("WEBPRINT_TARGET_PAGES_FILE")) {
+-        if (const char* dumpPath = getenv("ZWEBKIT_TARGET_PAGES_FILE")) {
 +        // The embedder names the file per print job (`zwebkit-target-pages-file`);
 +        // the environment variable remains an operator debug sink.
 +        const char* dumpPath = gtk_print_settings_get(m_printSettings.get(), "zwebkit-target-pages-file");
 +        if (!dumpPath)
-+            dumpPath = getenv("WEBPRINT_TARGET_PAGES_FILE");
++            dumpPath = getenv("ZWEBKIT_TARGET_PAGES_FILE");
 +        if (dumpPath) {
              const auto& pages = m_printContext->targetPages();
 -            if (FILE* file = fopen(dumpPath, "w")) {
@@ -376,7 +376,7 @@ index f7517fe7..db43c09e 100644
 +++ b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.h
 @@ -130,6 +130,7 @@ private:
      bool m_needsRotation { false };
-     // WebPrint: measure-only print pass for target-counter (skip page painting).
+     // ZWebKit: measure-only print pass for target-counter (skip page painting).
      bool m_targetPagesOnly { false };
 +    bool m_pageMapWriteFailed { false };
  

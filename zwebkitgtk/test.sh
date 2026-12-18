@@ -9,7 +9,7 @@
 #     (a privileged container: seccomp/apparmor unconfined, SYS_ADMIN, NET_ADMIN)
 # Needs a Docker daemon that can see this checkout's path (it is bind-mounted):
 # not a remote DOCKER_HOST, not docker-in-docker.
-# The container runs as root: WEBPRINT_UPDATE_GOLDEN=1 writes root-owned files
+# The container runs as root: ZWEBKIT_UPDATE_GOLDEN=1 writes root-owned files
 # into tests/fixtures/golden/ (fix with: sudo chown -R "$USER" zwebkitgtk/tests/fixtures).
 set -euo pipefail
 
@@ -25,9 +25,9 @@ case "$MODE" in
 esac
 
 if [ "$MODE" = "--mutations" ] && [[ " $* " == *" --check-patches "* ]]; then
-  SRC="${WEBPRINT_FORK_SRC:-$HERE/..}"
+  SRC="${ZWEBKIT_FORK_SRC:-$HERE/..}"
   echo "src=$SRC"
-  WEBPRINT_FORK_SRC="$SRC" exec python3 "$HERE/tests/mutation/run_mutations.py" --check-patches
+  ZWEBKIT_FORK_SRC="$SRC" exec python3 "$HERE/tests/mutation/run_mutations.py" --check-patches
 fi
 
 BASE_IMAGE="${BASE_IMAGE:-zwebkitgtk:${PIN}-gtk4-ON}"
@@ -40,7 +40,7 @@ fi
 
 if [ "${ALLOW_STALE_IMAGE:-}" != "1" ]; then
   stale=0
-  if ! docker run --rm "$BASE_IMAGE" cat /src/webprint-paged-media-2.54.patch 2>/dev/null | cmp -s - "$HERE/patches/webprint-paged-media-2.54.patch"; then
+  if ! docker run --rm "$BASE_IMAGE" cat /src/zwebkitgtk-paged-media-2.54.patch 2>/dev/null | cmp -s - "$HERE/patches/zwebkitgtk-paged-media-2.54.patch"; then
     echo "$BASE_IMAGE: its patch series differs from this checkout's aggregate patch" >&2; stale=1
   fi
   up="$(docker run --rm "$BASE_IMAGE" sed -n 's/^upstream=//p' /usr/share/zwebkitgtk/version)"
@@ -69,8 +69,8 @@ if [ "${WEBKIT_SANDBOX:-0}" = "1" ]; then
 fi
 run() {
   local extra=()
-  [ -n "${WEBPRINT_UPDATE_GOLDEN:-}" ] && extra+=(-e WEBPRINT_UPDATE_GOLDEN)
-  [ -n "${WEBPRINT_PERF_CEILING_S:-}" ] && extra+=(-e WEBPRINT_PERF_CEILING_S)
+  [ -n "${ZWEBKIT_UPDATE_GOLDEN:-}" ] && extra+=(-e ZWEBKIT_UPDATE_GOLDEN)
+  [ -n "${ZWEBKIT_PERF_CEILING_S:-}" ] && extra+=(-e ZWEBKIT_PERF_CEILING_S)
   extra+=("${EXTRA_ENV[@]}")
   docker run --rm --init -v "$HERE/tests:/tests" -w /tests \
     -e GI_TYPELIB_PATH=/build:/usr/lib/x86_64-linux-gnu/girepository-1.0 \
@@ -79,7 +79,7 @@ run() {
     "${SANDBOX_ARGS[@]}" \
     -e LIBGL_ALWAYS_SOFTWARE=1 -e GSK_RENDERER=cairo -e GTK_A11Y=none \
     -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONUNBUFFERED=1 \
-    -e WEBPRINT_STRICT_TESTS="${WEBPRINT_STRICT_TESTS:-1}" \
+    -e ZWEBKIT_STRICT_TESTS="${ZWEBKIT_STRICT_TESTS:-1}" \
     "${extra[@]}" "$TEST_IMAGE" "${ENTRY[@]}" xvfb-run -a python3 "$@"
 }
 
@@ -88,7 +88,7 @@ case "$MODE" in
     run /tests/run_all.py ;;
   --mutations)
     shift
-    EXTRA_ENV=(-e "WEBPRINT_FORK_SRC=/src/webkitgtk-$PIN" -e "WEBPRINT_BUILD_CMD=ninja -C /build -j ${JOBS:-8}")
+    EXTRA_ENV=(-e "ZWEBKIT_FORK_SRC=/src/webkitgtk-$PIN" -e "ZWEBKIT_BUILD_CMD=ninja -C /build -j ${JOBS:-8}")
     run /tests/mutation/run_mutations.py "$@" ;;
   *)
     for p in "$@"; do

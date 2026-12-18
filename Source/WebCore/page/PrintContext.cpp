@@ -256,7 +256,7 @@ void PrintContext::computePageRectsWithPageSizeInternal(const FloatSize& pageSiz
         }
     }
 
-    // WebPrint: capture the supported-shape predicate and the base page height
+    // ZWebKit: capture the supported-shape predicate and the base page height
     // before the solver mutates m_pageRects. m_oneTilePerPage is the tile count
     // from the slicing loop above; after the solver m_pageRects.size() is the
     // slice count, which is a different number.
@@ -269,7 +269,7 @@ void PrintContext::computePageRectsWithPageSizeInternal(const FloatSize& pageSiz
     collectFootnoteData(static_cast<float>(pageLogicalWidth));
     m_footnoteReflowFallback = !footnoteReflowSupported();
 
-    // WebPrint: reserve space for footnotes and recompute page breaks until the
+    // ZWebKit: reserve space for footnotes and recompute page breaks until the
     // call -> page mapping is stable. Approximation only: horizontal,
     // single-column, supported inline notes. Every other shape uses the
     // painter's bottom-margin fallback.
@@ -372,7 +372,7 @@ void PrintContext::computePageRectsWithPageSizeInternal(const FloatSize& pageSiz
                 m_nonconverged = true;
                 m_footnoteParts.clear();
                 m_footnotePartsValid = false;
-                RELEASE_LOG(Printing, "WebPrint footnotes: pagination did not converge; using %zu bounded slices", m_pageRects.size());
+                RELEASE_LOG(Printing, "ZWebKit footnotes: pagination did not converge; using %zu bounded slices", m_pageRects.size());
             } else {
                 m_pageRects.clear();
                 int pageLogicalLeft = inlineDirectionEnd > inlineDirectionStart
@@ -1890,7 +1890,7 @@ Vector<std::pair<unsigned, PrintContext::Footnote>> PrintContext::allocateFootno
             if (!remaining)
                 continue;
             if (partCount[index] >= maxParts) {
-                RELEASE_LOG(Printing, "WebPrint footnotes: continuation cap reached for note %u; truncating tail", canonical.number);
+                RELEASE_LOG(Printing, "ZWebKit footnotes: continuation cap reached for note %u; truncating tail", canonical.number);
                 continue;
             }
             float lineHeight = canonical.lineSpacing;
@@ -2029,10 +2029,10 @@ void PrintContext::computeFootnotes() const
                 }
                 height = footnote.lines.size() * footnote.lineSpacing;
             }
-            RELEASE_LOG(Printing, "WebPrint footnote %u shrunk to %.0f%% (%zu lines)", footnote.number, scale * 100.0f, footnote.lines.size());
+            RELEASE_LOG(Printing, "ZWebKit footnote %u shrunk to %.0f%% (%zu lines)", footnote.number, scale * 100.0f, footnote.lines.size());
         }
         if (footnote.lines.isEmpty())
-            RELEASE_LOG(Printing, "WebPrint footnote %u skipped: no line fits the reserved band", footnote.number);
+            RELEASE_LOG(Printing, "ZWebKit footnote %u skipped: no line fits the reserved band", footnote.number);
 
         footnote.paintFontSize = baseSize * scale;
         footnote.reservedHeight = height;
@@ -2042,7 +2042,7 @@ void PrintContext::computeFootnotes() const
 
     // Debug dump for tests/inspection: `page reserved lineSpacing lines text`.
     // Truncate once per print job, then append one record per page with notes.
-    // Operator-controlled debug sink, equivalent to WEBPRINT_TARGET_PAGES_FILE:
+    // Operator-controlled debug sink, equivalent to ZWEBKIT_TARGET_PAGES_FILE:
     // test-only, read from the process environment, and must never be exposed
     // to or influenced by untrusted document input.
     // Plan 014: a note that ends up with no painted lines must not leave its
@@ -2062,7 +2062,7 @@ void PrintContext::computeFootnotes() const
     for (auto& entry : m_footnoteParts)
         hideCall(entry.second);
 
-    if (const char* dumpPath = getenv("WEBPRINT_FOOTNOTE_DUMP")) {
+    if (const char* dumpPath = getenv("ZWEBKIT_FOOTNOTE_DUMP")) {
         if (FILE* file = fopen(dumpPath, "w")) {
             // Metadata records start with `meta <key> <value>`; read_dump()
             // skips them when building the per-page records.

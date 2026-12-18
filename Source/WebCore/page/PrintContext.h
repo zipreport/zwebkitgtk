@@ -119,7 +119,7 @@ public:
         Color borderLeftColor;
     };
 
-    // WebPrint: one resolved `content: element(name)` layout for a specific
+    // ZWebKit: one resolved `content: element(name)` layout for a specific
     // margin-box width. Plan 011 keeps one per distinct width.
     struct RunningLayout {
         float width { 0 }; // CSS px
@@ -135,7 +135,7 @@ public:
         bool reflowable { false };
     };
 
-    // WebPrint: CSS Paged Media margin boxes (@page { @top-left { .. } }) that
+    // ZWebKit: CSS Paged Media margin boxes (@page { @top-left { .. } }) that
     // match the given page, with `content` resolved (strings + counters).
     struct MarginBox {
         String name;
@@ -177,7 +177,7 @@ public:
     WEBCORE_EXPORT Vector<MarginBox> marginBoxesForPage(int pageIndex, size_t totalPages) const;
     WEBCORE_EXPORT WritingMode pageWritingMode() const;
 
-    // WebPrint: footnotes (`float: footnote`) belonging to a page, in document
+    // ZWebKit: footnotes (`float: footnote`) belonging to a page, in document
     // order, with their 1-based footnote number.
     struct Footnote {
         String text;
@@ -229,28 +229,28 @@ public:
     };
     WEBCORE_EXPORT Vector<Footnote> footnotesForPage(int pageIndex) const;
 
-    // WebPrint: true when pagination/measurement can no longer be trusted for
+    // ZWebKit: true when pagination/measurement can no longer be trusted for
     // the supported horizontal single-column shape and the painter must use the
     // bottom-margin fallback. Captured while computing page rects.
     bool footnoteReflowFallback() const { return m_footnoteReflowFallback; }
 
-    // WebPrint: true only when the call -> page solver exhausted its passes
+    // ZWebKit: true only when the call -> page solver exhausted its passes
     // without a stable slice set. Distinct from footnoteReflowFallback(), which
     // is also set for unsupported document shapes.
     bool footnoteNonConverged() const { return m_nonconverged; }
 
-    // WebPrint: PDF points per layout unit, supplied by the painter from the
+    // ZWebKit: PDF points per layout unit, supplied by the painter from the
     // selected paper/margins. Test-only dump metadata; 0 until set.
     void setPointsPerLayoutUnit(float value) { m_pointsPerLayoutUnit = value; }
 
-    // WebPrint: constrain wide running elements to the margin-box width before
+    // ZWebKit: constrain wide running elements to the margin-box width before
     // print layout so their subtrees reflow instead of being scaled. CSS px;
     // 0 disables the pass. Originals are restored in end().
     void setRunningElementWidth(float cssPx) { m_runningElementWidth = cssPx; }
-    // WebPrint: additional margin-box widths to clone/layout per box (plan 011).
+    // ZWebKit: additional margin-box widths to clone/layout per box (plan 011).
     void setRunningElementWidths(const Vector<float>& widths) { m_runningElementWidths = widths; }
 
-    // WebPrint: element id -> 1-based page, the basis for target-counter
+    // ZWebKit: element id -> 1-based page, the basis for target-counter
     // (cross-references). Computed from the laid-out page rects.
     WEBCORE_EXPORT const HashMap<String, unsigned>& targetPages() const;
 
@@ -298,7 +298,7 @@ private:
     std::unique_ptr<HashMap<String, Ref<Element>>> m_linkedDestinations;
     // Used to prevent misuses of begin() and end() (e.g., call end without begin).
     bool m_isPrinting { false };
-    // WebPrint: `string-set` entries (name, document top, value) walked once per
+    // ZWebKit: `string-set` entries (name, document top, value) walked once per
     // print job; marginBoxesForPage resolves per-page values from this cache
     // instead of re-walking the render tree for every page.
     mutable bool m_runningStringsComputed { false };
@@ -329,7 +329,7 @@ private:
     Vector<RunningElementStyle> m_runningElementStyles;
     Vector<RefPtr<Element>> m_runningElementClones;
 
-    // WebPrint (plan 014): during print, a note element is rewritten to its call
+    // ZWebKit (plan 014): during print, a note element is rewritten to its call
     // marker so the call is real inline content (reserved advance, direction,
     // layout placement). The body text and original style are captured here and
     // restored in end(); the collector measures the captured body.
@@ -350,7 +350,7 @@ private:
     Vector<float> m_runningElementWidths; // CSS px candidates (plan 011)
     float m_runningElementWidth { 0 }; // CSS px; 0 = disabled
     void restoreRunningElementStyles();
-    // WebPrint: per-page blankness (for `@page :blank`), computed once.
+    // ZWebKit: per-page blankness (for `@page :blank`), computed once.
     mutable bool m_pageBlankComputed { false };
     mutable Vector<bool> m_pageBlank;
     mutable bool m_targetPagesComputed { false };

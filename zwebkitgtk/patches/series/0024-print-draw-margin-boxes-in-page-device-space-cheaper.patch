@@ -48,9 +48,9 @@ index b79005e5..4a68cf89 100644
 +        m_pageCanvas->resetMatrix();
 +    }
 +
-     // WebPrint M3: paint the page's CSS margin boxes (@page { @top-* .. }) into
+     // ZWebKit M3: paint the page's CSS margin boxes (@page { @top-* .. }) into
      // the page margins, driven by the parsed stylesheet (see PrintContext).
-     if (m_printContext->frame() && m_printContext->frame()->settings().webPrintPagedMedia()) {
+     if (m_printContext->frame() && m_printContext->frame()->settings().zWebKitPagedMedia()) {
 @@ -575,26 +584,14 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
          double marginBottomPx = gtk_page_setup_get_bottom_margin(m_pageSetup.get(), GTK_UNIT_INCH) * m_yDPI;
          double paperWidthPx = gtk_page_setup_get_paper_width(m_pageSetup.get(), GTK_UNIT_INCH) * m_xDPI;

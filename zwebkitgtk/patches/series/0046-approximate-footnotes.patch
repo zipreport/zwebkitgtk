@@ -44,7 +44,7 @@ index a55fbb43..5c863da7 100644
          }
      }
  
-+    // WebPrint: capture the supported-shape predicate and the base page height
++    // ZWebKit: capture the supported-shape predicate and the base page height
 +    // before the solver mutates m_pageRects. m_oneTilePerPage is the tile count
 +    // from the slicing loop above; after the solver m_pageRects.size() is the
 +    // slice count, which is a different number.
@@ -57,7 +57,7 @@ index a55fbb43..5c863da7 100644
 +    collectFootnoteData(static_cast<float>(pageLogicalWidth));
 +    m_footnoteReflowFallback = !footnoteReflowSupported();
 +
-     // WebPrint: reserve space for footnotes and recompute page breaks until the
+     // ZWebKit: reserve space for footnotes and recompute page breaks until the
 -    // call -> page mapping is stable. Horizontal, single-column only for now;
 -    // other writing modes keep the uniform/margin path.
 -    // Tiling is enabled by the GTK print path even for one column; only solve
@@ -128,7 +128,7 @@ index a55fbb43..5c863da7 100644
 +                // page count cannot drift; the painter uses the margin fallback.
 +                m_pageRects = basePageRects;
 +                m_footnoteReflowFallback = true;
-+                RELEASE_LOG(Printing, "WebPrint footnotes: pagination did not converge");
++                RELEASE_LOG(Printing, "ZWebKit footnotes: pagination did not converge");
 +            } else {
 +                m_pageRects.clear();
 +                int pageLogicalLeft = inlineDirectionEnd > inlineDirectionStart
@@ -405,10 +405,10 @@ index a55fbb43..5c863da7 100644
 +                    footnote.lines.shrink(fits);
 +                height = footnote.lines.size() * footnote.lineSpacing;
 +            }
-+            RELEASE_LOG(Printing, "WebPrint footnote %u shrunk to %.0f%% (%zu lines)", footnote.number, scale * 100.0f, footnote.lines.size());
++            RELEASE_LOG(Printing, "ZWebKit footnote %u shrunk to %.0f%% (%zu lines)", footnote.number, scale * 100.0f, footnote.lines.size());
 +        }
 +        if (footnote.lines.isEmpty())
-+            RELEASE_LOG(Printing, "WebPrint footnote %u skipped: no line fits the reserved band", footnote.number);
++            RELEASE_LOG(Printing, "ZWebKit footnote %u skipped: no line fits the reserved band", footnote.number);
 +
 +        footnote.paintFontSize = baseSize * scale;
 +        footnote.reservedHeight = height;
@@ -417,7 +417,7 @@ index a55fbb43..5c863da7 100644
 +
 +    // Debug dump for tests/inspection: `page reserved lineSpacing lines text`.
 +    // Truncate once per print job, then append one record per page with notes.
-+    if (const char* dumpPath = getenv("WEBPRINT_FOOTNOTE_DUMP")) {
++    if (const char* dumpPath = getenv("ZWEBKIT_FOOTNOTE_DUMP")) {
 +        if (FILE* file = fopen(dumpPath, "w")) {
 +            for (size_t pageIndex = 0; pageIndex < pageRects().size(); ++pageIndex) {
 +                unsigned page = pageIndex + 1;
@@ -468,12 +468,12 @@ index 58e88200..881990e2 100644
      };
      WEBCORE_EXPORT Vector<Footnote> footnotesForPage(int pageIndex) const;
  
-+    // WebPrint: true when pagination/measurement can no longer be trusted for
++    // ZWebKit: true when pagination/measurement can no longer be trusted for
 +    // the supported horizontal single-column shape and the painter must use the
 +    // bottom-margin fallback. Captured while computing page rects.
 +    bool footnoteReflowFallback() const { return m_footnoteReflowFallback; }
 +
-     // WebPrint: element id -> 1-based page, the basis for target-counter
+     // ZWebKit: element id -> 1-based page, the basis for target-counter
      // (cross-references). Computed from the laid-out page rects.
      WEBCORE_EXPORT const HashMap<String, unsigned>& targetPages() const;
 @@ -241,10 +251,18 @@ private:

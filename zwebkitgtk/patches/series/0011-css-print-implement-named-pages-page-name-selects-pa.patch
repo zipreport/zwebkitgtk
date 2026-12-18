@@ -141,7 +141,7 @@ index fa3bc3ad..b1fd2a4a 100644
 --- a/Source/WebCore/page/PrintContext.h
 +++ b/Source/WebCore/page/PrintContext.h
 @@ -139,6 +139,7 @@ private:
-     // WebPrint: per-page blankness (for `@page :blank`), computed once.
+     // ZWebKit: per-page blankness (for `@page :blank`), computed once.
      mutable bool m_pageBlankComputed { false };
      mutable Vector<bool> m_pageBlank;
 +    mutable Vector<String> m_pageNames;
@@ -254,7 +254,7 @@ index 00000000..eede8dbd
 +++ b/Source/WebCore/style/values/content/StylePageName.cpp
 @@ -0,0 +1,57 @@
 +/*
-+ * Copyright (C) 2026 WebPrint contributors.
++ * Copyright (C) 2026 ZWebKitGTK contributors.
 + *
 + * This library is free software; you can redistribute it and/or
 + * modify it under the terms of the GNU Library General Public
@@ -317,7 +317,7 @@ index 00000000..efa3d0eb
 +++ b/Source/WebCore/style/values/content/StylePageName.h
 @@ -0,0 +1,59 @@
 +/*
-+ * Copyright (C) 2026 WebPrint contributors.
++ * Copyright (C) 2026 ZWebKitGTK contributors.
 + *
 + * This library is free software; you can redistribute it and/or
 + * modify it under the terms of the GNU Library General Public

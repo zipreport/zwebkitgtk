@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Plan 013 P0: fixtures that reproduce the documented footnote limitations.
 
-Each case renders a document that exercises one limitation listed in
-`webprint_status.md` §5 and records what actually happens: whether the note used
+Each case renders a document that exercises one documented footnote limitation
+and records what actually happens: whether the note used
 the reservation path, fell back to the bottom margin, lost words, or was scaled.
 Every case is a SKIP with a `known limitation:` reason so strict mode stays
 green, and the reason carries the measurement — the acceptance target for the
@@ -23,7 +23,7 @@ Cases that stopped reproducing their limitation were promoted into real checks
 in `test_footnotes.py` (styled runs 0058, insets 0059, inline images 0060,
 RTL call anchoring 0061) and removed from this module.
 
-Set WEBPRINT_FOOTNOTE_GAPS_JSON=<path> to dump the observations as JSON.
+Set ZWEBKIT_FOOTNOTE_GAPS_JSON=<path> to dump the observations as JSON.
 """
 import json
 import os
@@ -162,7 +162,7 @@ def main():
 
     work = tempfile.mkdtemp(prefix="wp_fn_gaps_")
     dump = os.path.join(work, "dump.txt")
-    os.environ["WEBPRINT_FOOTNOTE_DUMP"] = dump
+    os.environ["ZWEBKIT_FOOTNOTE_DUMP"] = dump
     c = Checker("footnote_gaps")
     engine = WebKitEngine(timeout=120)
     observed = []
@@ -249,8 +249,8 @@ def main():
     c.check("call marker advance is reserved in layout", shifted,
             "BBBB starts at %s mm with the call, %s mm without" % (with_x, without_x))
 
-    if os.environ.get("WEBPRINT_FOOTNOTE_GAPS_JSON"):
-        with open(os.environ["WEBPRINT_FOOTNOTE_GAPS_JSON"], "w",
+    if os.environ.get("ZWEBKIT_FOOTNOTE_GAPS_JSON"):
+        with open(os.environ["ZWEBKIT_FOOTNOTE_GAPS_JSON"], "w",
                   encoding="utf-8") as f:
             json.dump(observed, f, indent=2)
 

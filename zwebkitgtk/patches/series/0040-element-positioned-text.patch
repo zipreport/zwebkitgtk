@@ -6,7 +6,7 @@ index 5c1ccb6c..55c8f936 100644
      FloatRect applySVGTextFragments(SVGTextFragmentMap&&);
  
      bool NODELETE hasBlocks() const;
-+    // WebPrint: read-only access for print-side content (margin boxes).
++    // ZWebKit: read-only access for print-side content (margin boxes).
 +    const InlineContent* inlineContent() const { return m_inlineContent.get(); }
  
  private:

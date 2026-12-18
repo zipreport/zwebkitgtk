@@ -30,7 +30,7 @@ class WebKitEngine:
         self._timeout = timeout
         # A fresh context per engine: each context has its own web process, spawned
         # at the first load with the environment of that moment. The tests set
-        # WEBPRINT_TARGET_PAGES_FILE / WEBPRINT_FOOTNOTE_DUMP just before
+        # ZWEBKIT_TARGET_PAGES_FILE / ZWEBKIT_FOOTNOTE_DUMP just before
         # constructing an engine, so sharing a context would leak stale dumps.
         self._context = WebKit.WebContext()
         # Under WebKit's sandbox the web process writes only to granted paths, and
@@ -38,7 +38,7 @@ class WebKitEngine:
         # sandbox_paths now. With the sandbox off they change nothing.
         if grant:
             dirs = [os.path.dirname(os.path.abspath(os.environ[k]))
-                    for k in ("WEBPRINT_TARGET_PAGES_FILE", "WEBPRINT_FOOTNOTE_DUMP")
+                    for k in ("ZWEBKIT_TARGET_PAGES_FILE", "ZWEBKIT_FOOTNOTE_DUMP")
                     if os.environ.get(k)]
             for d in dict.fromkeys(dirs + [os.path.abspath(p) for p in sandbox_paths]):
                 self._context.add_path_to_sandbox(d, False)

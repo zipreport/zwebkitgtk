@@ -94,7 +94,7 @@ index 1f9d2f42..ebcc025d 100644
                  m_nonconverged = true;
 +                m_footnoteParts.clear();
 +                m_footnotePartsValid = false;
-                 RELEASE_LOG(Printing, "WebPrint footnotes: pagination did not converge; using %zu bounded slices", m_pageRects.size());
+                 RELEASE_LOG(Printing, "ZWebKit footnotes: pagination did not converge; using %zu bounded slices", m_pageRects.size());
              } else {
                  m_pageRects.clear();
 @@ -370,6 +375,8 @@ void PrintContext::computePageRectsWithPageSizeInternal(const FloatSize& pageSiz
@@ -191,7 +191,7 @@ index 1f9d2f42..ebcc025d 100644
 +            if (!remaining)
 +                continue;
 +            if (partCount[index] >= maxParts) {
-+                RELEASE_LOG(Printing, "WebPrint footnotes: continuation cap reached for note %u; truncating tail", canonical.number);
++                RELEASE_LOG(Printing, "ZWebKit footnotes: continuation cap reached for note %u; truncating tail", canonical.number);
 +                continue;
 +            }
 +            float lineHeight = canonical.lineSpacing;
