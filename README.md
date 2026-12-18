@@ -45,8 +45,8 @@ Implemented natively in WebCore/WebKit's print path (not a JavaScript polyfill):
   reservation, continuation parts, RTL/bidi note layout and base direction.
 - **Writing modes** — vertical page layout, rotated margin boxes and vertical
   footnote areas.
-- **Engine fixes** — WebKitGTK 2.54 API adaptation, multi-column print height
-  normalisation, margin-content hang, and print-path fixes carried by the series.
+- **Engine fixes** — WebKitGTK 2.54 API adaptation, margin-content hang, and
+  print-path fixes carried by the series.
 
 The complete, ordered change set is `zwebkitgtk/patches/series/`; the squashed
 portable patch is `zwebkitgtk/patches/webprint-paged-media-2.54.patch`.
@@ -158,6 +158,9 @@ limitations are also tracked in [SUPPORT.md](SUPPORT.md#known-limitations) and
   `auto` (no gateable difference in the current solver).
 - Multi-column / tiled footnote shapes use the bottom-margin fallback; print
   forces a single column for body content.
+- Multi-column content prints as one column; when it overflows a `height` or
+  `max-height`, the document shrinks and part of it can be missing. Leave both
+  unset on multi-column content (#10).
 - Bottom margins below 8.5 mm use a scaled/truncated footnote fallback; very long
   notes with supported margins scale down (no minimum scale) or continue over up
   to four continuation parts.

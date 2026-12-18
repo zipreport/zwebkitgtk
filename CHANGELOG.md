@@ -8,6 +8,11 @@ All notable changes to **ZWebKitGTK** are recorded here. Versions are
 
 - The fork now carries its own paged-media test suite and C++ mutation patches
   (`zwebkitgtk/test.sh`), ported from webprint.
+- Docs: the fork never normalised multi-column print heights; that was a
+  rewrite in pyzwebkitgtk 0.2.0, removed in 0.3.0. The docs now record the
+  limitation: multi-column content prints as one column, and when it overflows
+  a `height` or `max-height` the printed document shrinks and part of that
+  content can be missing; leave both unset (#10).
 
 ## zwebkitgtk-2.54.5-r4 — 2026-12-16
 
