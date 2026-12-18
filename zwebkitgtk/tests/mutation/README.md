@@ -10,7 +10,7 @@ Run through `./zwebkitgtk/test.sh --mutations`:
 ```sh
 ./zwebkitgtk/test.sh --mutations --list
 ./zwebkitgtk/test.sh --mutations --check-patches     # host only, no image: do all patches apply?
-./zwebkitgtk/test.sh --mutations --with-cpp          # all 9 (hours)
+./zwebkitgtk/test.sh --mutations --with-cpp          # all 12 (hours)
 ./zwebkitgtk/test.sh --mutations --with-cpp --only cpp-target-page-map
 ```
 

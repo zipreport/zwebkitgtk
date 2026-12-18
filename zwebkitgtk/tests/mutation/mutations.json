@@ -72,6 +72,30 @@
       "patch": "cpp/10-footnote-rtl-body.patch",
       "test": "render/test_footnotes.py",
       "note": "forces LTR painting; the RTL note placement check must fail"
+    },
+    {
+      "name": "cpp-identity-margin-space",
+      "kind": "cpp",
+      "file": "Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp",
+      "patch": "cpp/11-identity-margin-space.patch",
+      "test": "render/test_margin_boxes.py",
+      "note": "#11 - margin boxes drawn through the print scale; the 50% scale placement check must fail (added for issue 11)"
+    },
+    {
+      "name": "cpp-margin-variables",
+      "kind": "cpp",
+      "file": "Source/WebCore/page/PrintContext.cpp",
+      "patch": "cpp/12-margin-variables.patch",
+      "test": "render/test_margin_boxes.py",
+      "note": "#12 - var() in margin-box values stays unresolved; the var() check must fail (added for issue 11)"
+    },
+    {
+      "name": "cpp-page-rule-group-cast",
+      "kind": "cpp",
+      "file": "Source/WebCore/css/StyleRule.h",
+      "patch": "cpp/13-page-rule-group-cast.patch",
+      "test": "render/test_native_paged.py",
+      "note": "#13 - patch 0071 reverted; the CSSOM edit next to @page aborts the web process (added for issue 11)"
     }
   ]
 }

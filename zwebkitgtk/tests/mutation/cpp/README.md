@@ -122,3 +122,41 @@ Keeps the note floating, so the call advance is never reserved. Caught by
 painting; the RTL note placement check must fail. Caught by
 `render/test_footnotes.py`.
 
+
+## 11. Margin boxes through the print scale (`11-identity-margin-space.patch`)
+
+`Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp`, in
+`renderPage`: `useIdentityMarginSpace = false`, so margin boxes are drawn
+through the content's print scale. Caught by `render/test_margin_boxes.py`
+(`issue11: margin boxes keep their page position under a 50% print scale`).
+
+Why: patch 0024 draws margin boxes in page-device space; it replaced patch
+0007's inverse-scale correction, deleting it. The mutant therefore reverts both
+at once: margin boxes go back through the scaled canvas with no correction. A
+revert of 0024 alone, restoring 0007's block, is not run. At the default scale
+of 1 all three paths agree, so only a non-unit print scale shows it.
+
+## 12. Margin-box `var()` (`12-margin-variables.patch`)
+
+`Source/WebCore/page/PrintContext.cpp`: `resolveMarginVariables` returns its
+input unchanged. Caught by `render/test_margin_boxes.py`
+(`issue11: margin box var() values resolve`).
+
+Why: patch 0029 resolves margin-box values (custom properties, lengths,
+colours, the font shorthand) itself; without it, `content: var(--x)` prints
+nothing.
+
+## 13. `@page` cast as a group rule (`13-page-rule-group-cast.patch`)
+
+`Source/WebCore/css/StyleRule.h`: the `StyleRuleGroup` type trait no longer
+accepts `StyleRulePage`, reverting patch 0071. Caught by
+`render/test_native_paged.py`
+(`issue11: a CSSOM edit next to an @page rule prints`): the web process aborts
+(SIGABRT, the `downcast` release assert reached from
+`CSSGroupingRule::reattach`), and the check fails with `RenderCrash`. The driver
+sees the crash when the web process's connection closes, which is when the
+process exits; on a host whose `core_pattern` pipes to a core dumper, that waits
+for the dump, and a dump slower than the load timeout makes the check fail with
+`load timed out` instead.
+
+The header is widely included, so this mutant rebuilds most of WebCore.

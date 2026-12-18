@@ -12,7 +12,7 @@ pypdf; no mocks.
 GTK4=ON ./zwebkitgtk/build.sh                     # the image under test (hours), once per revision
 ./zwebkitgtk/test.sh                              # the whole suite
 ./zwebkitgtk/test.sh render/test_golden.py        # single modules, paths relative to zwebkitgtk/tests
-./zwebkitgtk/test.sh --mutations --check-patches  # do the 9 C++ mutation patches apply to this checkout?
+./zwebkitgtk/test.sh --mutations --check-patches  # do the 12 C++ mutation patches apply to this checkout?
 ./zwebkitgtk/test.sh --mutations --with-cpp       # run the mutants (hours: two incremental rebuilds each)
 ```
 
@@ -97,9 +97,29 @@ move with it or with the fonts.
 
 ## Known gaps
 
-No direct test for patches 0003 (an API adaptation), 0007 (margin boxes under a
-non-unit scale/DPI: no test sets `dpi`), 0024 (margin-box drawing in page device
-space, covered only implicitly), 0029 (margin computed values) and 0071
-(`StyleRule.h`: `StyleRulePage` as a group rule for casts; its regression test
-lives in pyzwebkitgtk). Only the 9 mutated patches are proven to have a failing
-test. Filling these is a follow-up.
+No direct test for:
+
+- patch 0003, an API adaptation with no behaviour of its own (the build is its
+  test);
+- patch 0024's page-blank scan in `PrintContext.cpp`, a `lower_bound` that skips
+  pages a box cannot intersect. It gives the loop's output for boxes inside the
+  page rects; a box at or below the last page's bottom no longer marks the last
+  page, where the old loop's open-ended last page did. Also its device-space
+  drawing of footnotes under a non-unit print scale (only margin boxes are
+  checked, by mutant 11);
+- patch 0029's margin-box `color`; relative lengths (em, rem, %, vw, vh);
+  `height`, `min-height` and `max-height` (absolute `width`, `min-width` and
+  `max-width` are checked by `test_native_paged.py`, SZMAX/SZMIN); font-size
+  keywords and `smaller`/`larger`; `font-weight`; and the size, style and weight
+  parts of the `font` shorthand (P15/P17 checks only its family). Its `var()`
+  resolution is checked by `test_native_paged.py` (P15/P17, content) and
+  `test_margin_boxes.py` (issue 11, content and `font-size`), and pinned by
+  mutant 12;
+- patch 0071's second behaviour: rule traversal now descends into `@page`
+  children, which changes sheet caching, nesting-rule detection, subresource
+  loading state and subresource URL collection for a sheet whose `@page` holds
+  other at-rules. Only the CSSOM reattach path is checked, by mutant 13.
+
+Patch 0007's inverse-scale correction is no longer in the tree: 0024 replaced
+it. The 12 mutants pin 11 fork patches (mutants 06 and 09 both mutate 0064); no
+other patch is proven to have a failing test.

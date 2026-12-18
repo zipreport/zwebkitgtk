@@ -1,0 +1,15 @@
+# mutation: 11-identity-margin-space
+# draws margin boxes through the content's print scale (legacy path)
+# revert with: patch -p1 -R < 11-identity-margin-space.patch
+diff --git a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+--- a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
++++ b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+@@ -606,7 +606,7 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+     // Paint margin boxes/footnotes in page-device coordinates, unaffected by
+     // the content's print scale (the legacy transform path is kept for
+     // rotation/N-up, which the engine does not use).
+-    bool useIdentityMarginSpace = m_numberUp < 2 && !m_needsRotation;
++    bool useIdentityMarginSpace = false;
+     if (useIdentityMarginSpace) {
+         m_pageCanvas->save();
+         m_pageCanvas->resetMatrix();

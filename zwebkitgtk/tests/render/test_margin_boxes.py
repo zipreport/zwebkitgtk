@@ -282,6 +282,46 @@ body { font-family: sans-serif; font-size: 10pt }
             ink_rows and top_mm >= top - 2 and bottom_mm <= bottom + 2,
             f"y={top_mm:.1f}-{bottom_mm:.1f}mm band={top:.0f}-{bottom:.0f}")
 
+    # Issue #11 (patches 0007/0024): margin boxes are drawn in page-device space,
+    # so a non-unit print scale shrinks the content but leaves them in place.
+    scale_html = write(os.path.join(work, "scale.html"),
+                       '<style>@page{size:A5;margin:20mm;'
+                       '@top-right{content:"SCALEMARK"}@bottom-left{content:"SCALEFOOT"}}'
+                       'body{font-family:sans-serif}</style><body><p>Scaled body.</p></body>')
+    placed = {}
+    for scale in (None, 50.0):
+        out = os.path.join(work, f"scale_{scale}.pdf")
+        WebKitEngine().render(scale_html, out, print_scale=scale)
+        placed[scale] = page_words(out)
+    full, half = placed[None], placed[50.0]
+    moved = {k: (max(abs(a - b) for a, b in zip(full[k], half[k]))
+                 if k in full and k in half else None)
+             for k in ("SCALEMARK", "SCALEFOOT")}
+    # Precondition: the scale took effect, so the body word is about half height.
+    bh = {s: (w["Scaled"][3] - w["Scaled"][1]) if "Scaled" in w else 0 for s, w in placed.items()}
+    c.check("issue11: margin boxes keep their page position under a 50% print scale",
+            bh[None] > 0 and 0 < bh[50.0] <= 0.6 * bh[None]
+            and all(v is not None and v <= 1.0 for v in moved.values())
+            and half["SCALEMARK"][3] <= 21 and half["SCALEFOOT"][1] >= 210 - 21,
+            f"body_h_mm={bh} moved_mm={moved} half={ {k: half.get(k) for k in moved} }")
+
+    # Issue #11 (patch 0029): var() in margin-box values resolves from the @page
+    # custom properties, for content and for font-size.
+    var_html = write(os.path.join(work, "var.html"),
+                     '<style>@page{size:A5;margin:20mm;--mtext:"VARTXT";--msize:24pt;'
+                     '@top-center{content:var(--mtext);font-size:var(--msize)}'
+                     '@bottom-center{content:"CONTROLTXT";font-size:12pt}}'
+                     'body{font-family:sans-serif}</style><body><p>Variables.</p></body>')
+    var_pdf = os.path.join(work, "var.pdf")
+    WebKitEngine().render(var_html, var_pdf)
+    vw = page_words(var_pdf)
+    vh = (vw["VARTXT"][3] - vw["VARTXT"][1]) if "VARTXT" in vw else 0
+    ch = (vw["CONTROLTXT"][3] - vw["CONTROLTXT"][1]) if "CONTROLTXT" in vw else 0
+    c.check("issue11: margin box var() values resolve",
+            "VARTXT" in vw and vw["VARTXT"][3] <= 21
+            and ch > 0 and vh >= 1.6 * ch,
+            f"varcontent={vw.get('VARTXT')} height={vh:.2f}mm control={ch:.2f}mm")
+
     return c.done()
 
 

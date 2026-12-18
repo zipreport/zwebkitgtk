@@ -1,0 +1,15 @@
+# mutation: 13-page-rule-group-cast
+# StyleRulePage no longer passes the StyleRuleGroup cast (patch 0071 reverted)
+# revert with: patch -p1 -R < 13-page-rule-group-cast.patch
+diff --git a/Source/WebCore/css/StyleRule.h b/Source/WebCore/css/StyleRule.h
+--- a/Source/WebCore/css/StyleRule.h
++++ b/Source/WebCore/css/StyleRule.h
+@@ -564,7 +564,7 @@ SPECIALIZE_TYPE_TRAITS_END()
+ // descends into those children (a sheet whose @page holds, say, an @font-face
+ // with a url() is no longer cached).
+ SPECIALIZE_TYPE_TRAITS_BEGIN(WebCore::StyleRuleGroup)
+-    static bool isType(const WebCore::StyleRuleBase& rule) { return rule.isGroupRule() || rule.isPageRule(); }
++    static bool isType(const WebCore::StyleRuleBase& rule) { return rule.isGroupRule(); }
+ SPECIALIZE_TYPE_TRAITS_END()
+ 
+ SPECIALIZE_TYPE_TRAITS_BEGIN(WebCore::StyleRuleFontFace)
