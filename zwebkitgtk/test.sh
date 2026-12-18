@@ -5,6 +5,8 @@
 #   ./test.sh --mutations --check-patches      # do the C++ mutation patches apply? (host only)
 #   ./test.sh --mutations --with-cpp [ARGS]    # run the C++ mutants (hours)
 #   BASE_IMAGE=ghcr.io/zipreport/zwebkitgtk:2.54.5-r4 ./test.sh
+#   WEBKIT_SANDBOX=1 ./test.sh                  # with WebKit's bubblewrap sandbox on
+#     (a privileged container: seccomp/apparmor unconfined, SYS_ADMIN, NET_ADMIN)
 # Needs a Docker daemon that can see this checkout's path (it is bind-mounted):
 # not a remote DOCKER_HOST, not docker-in-docker.
 # The container runs as root: WEBPRINT_UPDATE_GOLDEN=1 writes root-owned files
@@ -52,6 +54,19 @@ docker build -q -f "$HERE/tests/Dockerfile" --build-arg BASE_IMAGE="$BASE_IMAGE"
 docker run --rm "$TEST_IMAGE" cat /usr/share/zwebkitgtk/version
 
 EXTRA_ENV=()
+# Sandbox on: the container needs namespaces, and the helper processes must be
+# real files, because the sandbox does not mount /build, where the image's
+# libexec symlinks point.
+SANDBOX_ARGS=(-e WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1)
+ENTRY=()
+if [ "${WEBKIT_SANDBOX:-0}" = "1" ]; then
+  SANDBOX_ARGS=(-e WEBKIT_SANDBOX=1
+                --security-opt seccomp=unconfined --security-opt apparmor=unconfined
+                --cap-add SYS_ADMIN --cap-add NET_ADMIN)
+  ENTRY=(sh -c 'd="$(sed -n "s/^LIBEXEC_INSTALL_DIR:PATH=//p" /build/CMakeCache.txt)" &&
+    cp --remove-destination /build/bin/WebKitWebProcess /build/bin/WebKitNetworkProcess \
+      /build/bin/WebKitGPUProcess "$d"/ && exec "$@"' sh)
+fi
 run() {
   local extra=()
   [ -n "${WEBPRINT_UPDATE_GOLDEN:-}" ] && extra+=(-e WEBPRINT_UPDATE_GOLDEN)
@@ -61,11 +76,11 @@ run() {
     -e GI_TYPELIB_PATH=/build:/usr/lib/x86_64-linux-gnu/girepository-1.0 \
     -e LD_LIBRARY_PATH=/build/lib -e WEBKIT_INJECTED_BUNDLE_PATH=/build/lib \
     -e WEBKIT_DISABLE_COMPOSITING_MODE=1 -e WEBKIT_DISABLE_DMABUF_RENDERER=1 \
-    -e WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 \
+    "${SANDBOX_ARGS[@]}" \
     -e LIBGL_ALWAYS_SOFTWARE=1 -e GSK_RENDERER=cairo -e GTK_A11Y=none \
     -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONUNBUFFERED=1 \
     -e WEBPRINT_STRICT_TESTS="${WEBPRINT_STRICT_TESTS:-1}" \
-    "${extra[@]}" "$TEST_IMAGE" xvfb-run -a python3 "$@"
+    "${extra[@]}" "$TEST_IMAGE" "${ENTRY[@]}" xvfb-run -a python3 "$@"
 }
 
 case "$MODE" in

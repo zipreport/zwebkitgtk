@@ -68,7 +68,7 @@ def main():
     m_pdf = os.path.join(work, "measure.pdf")
     m_map = os.path.join(work, "measure_pages.txt")
     after = os.path.join(work, "after_measure.pdf")
-    eng = WebKitEngine(timeout=180)
+    eng = WebKitEngine(timeout=180, sandbox_paths=(work,))
     try:
         eng.render(html, m_pdf, measure_only=True, target_pages_file=m_map)
         m_pages = {}
@@ -115,7 +115,7 @@ def main():
                   '.fn{float:footnote;font-size:9pt}body{font-family:sans-serif}</style>'
                   '<body>' + combo_body + '</body>')
     combo_pdf = os.path.join(work, "combo.pdf")
-    ceng = WebKitEngine(timeout=180)
+    ceng = WebKitEngine(timeout=180, sandbox_paths=(work,))
     try:
         ceng.render(combo, os.path.join(work, "combo_measure.pdf"), measure_only=True,
                     target_pages_file=os.path.join(work, "combo_pages.txt"))
@@ -128,6 +128,35 @@ def main():
         c.check("footnote painted after a measure-only pass", False, str(e))
     finally:
         ceng.close()
+
+    # Issue #12: under the sandbox the web process sees only the directories the
+    # driver grants, so an ungranted page-map directory must not be written.
+    label = "sandbox: an ungranted page-map directory is not written"
+    if os.environ.get("WEBKIT_SANDBOX") != "1":
+        c.skip(label, "sandbox off: bwrap not in use")
+    elif os.environ.get("WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS", "0") != "0":
+        c.check(label, False, "WEBKIT_SANDBOX=1 but the sandbox is disabled")
+    else:
+        ungranted = tempfile.mkdtemp(prefix="wp_ungranted_")
+        u_map = os.path.join(ungranted, "pages.txt")
+        # The env path is one the driver would grant, so grant=False is what
+        # keeps this directory out of the sandbox.
+        os.environ["WEBPRINT_TARGET_PAGES_FILE"] = u_map
+        try:
+            ueng = WebKitEngine(timeout=60, grant=False)
+        finally:
+            os.environ.pop("WEBPRINT_TARGET_PAGES_FILE", None)
+        try:
+            ueng.render(html, os.path.join(work, "ungranted.pdf"), measure_only=True,
+                        target_pages_file=u_map)
+            err = ""
+        except RuntimeError as e:
+            err = str(e)
+        finally:
+            ueng.close()
+        c.check(label, "Could not write the target-counter page map" in err
+                and not os.path.exists(u_map),
+                f"error={err!r} written={os.path.exists(u_map)}")
 
     return c.done()
 

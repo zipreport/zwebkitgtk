@@ -24,9 +24,14 @@ GTK4=ON ./zwebkitgtk/build.sh                     # the image under test (hours)
 - It bind-mounts this checkout, so the Docker daemon must see its path: no
   remote `DOCKER_HOST`, no docker-in-docker.
 - Strict mode (`WEBPRINT_STRICT_TESTS=1`) is the default: a skip is a FAIL unless
-  it is a `known limitation:`. The WebKit sandbox is off
-  (`WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1`); with it on, the web process
-  cannot write the page-map and footnote dumps into the tests' temp directories.
+  it is a `known limitation:` or names the environment (`bwrap`, `namespace`),
+  as the sandbox check does when the sandbox is off. The WebKit sandbox is off by default
+  (`WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1`). `WEBKIT_SANDBOX=1 ./zwebkitgtk/test.sh`
+  runs with it on, in a privileged container (seccomp and apparmor unconfined,
+  `SYS_ADMIN`, `NET_ADMIN`), with the helper processes copied into libexec. The
+  web process then writes only to directories the driver grants:
+  `WebKitEngine` grants the directories of `WEBPRINT_TARGET_PAGES_FILE` and
+  `WEBPRINT_FOOTNOTE_DUMP` and its `sandbox_paths` before its web process starts.
 - `WEBPRINT_UPDATE_GOLDEN=1 ./zwebkitgtk/test.sh render/test_golden.py`
   regenerates the golden baselines, only after a human has looked at both renders.
   The container runs as root, so the files come out root-owned: fix with
