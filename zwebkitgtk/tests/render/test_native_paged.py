@@ -407,6 +407,26 @@ def main():
                     and "Error opening" not in t for i, t in enumerate(texts)),
             f"load_failed={load_failed} errors={errors} texts={[t[:50] for t in texts]}")
 
+    # Issue #11 (patch 0071, issue #4): a script that reads the @page rule through
+    # the CSSOM and then mutates the cached sheet must not abort the web process.
+    # EDITDONE is added after the edit, so a script that never reached it fails.
+    cssom = write(os.path.join(work, "cssom_page.html"),
+                  '<style>@page{size:A5;margin:20mm}p{color:black}body{font-family:sans-serif}</style>'
+                  '<body><p>CSSOMMARK</p><script>'
+                  'var rules=document.styleSheets[0].cssRules;'
+                  'for(var i=0;i<rules.length;i++){var r=rules[i];'
+                  'if(r.selectorText==="p"){r.style.setProperty("color","red");'
+                  'document.body.insertAdjacentHTML("beforeend","<p>EDITDONE</p>");}}'
+                  '</script></body>')
+    o_cssom = os.path.join(work, "cssom_page.pdf")
+    try:
+        WebKitEngine(js=True).render(cssom, o_cssom)
+        ctext = "\n".join(pdf_page_texts(o_cssom))
+    except RuntimeError as e:
+        ctext = f"error: {type(e).__name__}: {e}"
+    c.check("issue11: a CSSOM edit next to an @page rule prints",
+            "CSSOMMARK" in ctext and "EDITDONE" in ctext, ctext[:80])
+
     # P4: page declarations that follow a margin box must still apply.
     decl = write(os.path.join(work, "declafter.html"),
                  '<style>@page{@top-center{content:"DECLAFT";}'

@@ -1,0 +1,15 @@
+# mutation: 12-margin-variables
+# margin-box values keep var() unresolved
+# revert with: patch -p1 -R < 12-margin-variables.patch
+diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
+--- a/Source/WebCore/page/PrintContext.cpp
++++ b/Source/WebCore/page/PrintContext.cpp
+@@ -773,7 +773,7 @@ static size_t matchingCloseParen(const String& value, size_t open)
+ // margin rule, its enclosing page rule, or the document root.
+ static String resolveMarginVariables(const String& value, const MarginResolveContext& context, unsigned depth = 0)
+ {
+-    if (depth > 16 || value.isEmpty())
++    if (true || depth > 16 || value.isEmpty())
+         return value;
+     size_t varPosition = findVarFunction(value, 0);
+     if (varPosition == notFound)

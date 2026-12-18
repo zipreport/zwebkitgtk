@@ -118,7 +118,7 @@ class WebKitEngine:
 
     # -- API -------------------------------------------------------------------
     def render(self, html_path, out_pdf, timeout=None, page_size=None,
-               measure_only=False, target_pages_file=None):
+               measure_only=False, target_pages_file=None, print_scale=None):
         self._remove(out_pdf)
         self._loaded = False
         self._begin(timeout)
@@ -134,23 +134,23 @@ class WebKitEngine:
             if st["load_error"]:
                 raise RenderError(st["load_error"])
             self._loaded = True
-            self._print(out_pdf, page_size, measure_only, target_pages_file)
+            self._print(out_pdf, page_size, measure_only, target_pages_file, print_scale)
         finally:
             self._end()
 
     def print_loaded(self, out_pdf, timeout=None, page_size=None,
-                     measure_only=False, target_pages_file=None):
+                     measure_only=False, target_pages_file=None, print_scale=None):
         """Print the document the last render loaded, without reloading it."""
         if not self._loaded:
             raise RenderError("nothing is loaded")
         self._remove(out_pdf)
         self._begin(timeout)
         try:
-            self._print(out_pdf, page_size, measure_only, target_pages_file)
+            self._print(out_pdf, page_size, measure_only, target_pages_file, print_scale)
         finally:
             self._end()
 
-    def _print(self, out_pdf, page_size, measure_only, target_pages_file):
+    def _print(self, out_pdf, page_size, measure_only, target_pages_file, print_scale=None):
         st = self._st
         out_pdf = os.path.abspath(out_pdf)
         settings = Gtk.PrintSettings()
@@ -164,6 +164,8 @@ class WebKitEngine:
         settings.set_bool("zwebkit-target-pages-only", measure_only)
         if target_pages_file:
             settings.set("zwebkit-target-pages-file", os.fspath(target_pages_file))
+        if print_scale is not None:
+            settings.set_scale(print_scale)  # percent, as GtkPrintSettings stores it
         op = WebKit.PrintOperation.new(self._view)
         op.set_print_settings(settings)
         if page_size is not None:
