@@ -15,7 +15,7 @@ Three properties:
 3. **Warm reuse.** Rendering the same document twice in one session must not
    cost more the second time (per-print caches reset, no accumulation).
 
-Override the ceiling on a slow host with ``WEBPRINT_PERF_CEILING_S``.
+Override the ceiling on a slow host with ``ZWEBKIT_PERF_CEILING_S``.
 """
 import os
 import sys
@@ -27,7 +27,7 @@ sys.path.insert(0, os.path.join(HERE, ".."))
 
 from _common import Checker, gtk_init, pdf_pages, write  # noqa: E402
 
-CEILING = float(os.environ.get("WEBPRINT_PERF_CEILING_S", "60"))
+CEILING = float(os.environ.get("ZWEBKIT_PERF_CEILING_S", "60"))
 SCALE_SLACK = 6.0
 
 TEMPLATE = """<!doctype html><html><head><meta charset="utf-8"><style>

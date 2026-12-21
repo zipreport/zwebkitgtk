@@ -36,7 +36,7 @@ index 4cf51cb1..53ae7895 100644
      WEBCORE_EXPORT Vector<MarginBox> marginBoxesForPage(int pageIndex, size_t totalPages) const;
 +    WEBCORE_EXPORT WritingMode pageWritingMode() const;
  
-     // WebPrint: footnotes (`float: footnote`) belonging to a page, in document
+     // ZWebKit: footnotes (`float: footnote`) belonging to a page, in document
      // order, with their 1-based footnote number.
 diff --git a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
 index a7b29acc..66f9674d 100644

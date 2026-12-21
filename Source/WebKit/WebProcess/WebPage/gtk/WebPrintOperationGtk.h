@@ -128,7 +128,7 @@ private:
     size_t m_pagePosition { 0 };
     GMallocSpan<GtkPageRange> m_pageRanges;
     bool m_needsRotation { false };
-    // WebPrint: measure-only print pass for target-counter (skip page painting).
+    // ZWebKit: measure-only print pass for target-counter (skip page painting).
     bool m_targetPagesOnly { false };
     bool m_pageMapWriteFailed { false };
 

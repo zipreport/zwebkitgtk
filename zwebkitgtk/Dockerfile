@@ -17,9 +17,9 @@ RUN sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.s
 ARG WEBKIT=2.54.5
 ARG ZWEBKIT_REVISION=dev
 COPY zwebkitgtk/cache/webkitgtk-${WEBKIT}.tar.xz /src/
-COPY zwebkitgtk/patches/webprint-paged-media-2.54.patch /src/
+COPY zwebkitgtk/patches/zwebkitgtk-paged-media-2.54.patch /src/
 RUN cd /src && tar xf webkitgtk-${WEBKIT}.tar.xz \
- && cd webkitgtk-${WEBKIT} && patch -p1 < ../webprint-paged-media-2.54.patch \
+ && cd webkitgtk-${WEBKIT} && patch -p1 < ../zwebkitgtk-paged-media-2.54.patch \
  && mkdir -p /usr/share/zwebkitgtk \
  && printf 'upstream=%s\nrevision=%s\nsource=https://github.com/zipreport/zwebkitgtk\n' \
       "${WEBKIT}" "${ZWEBKIT_REVISION}" > /usr/share/zwebkitgtk/version

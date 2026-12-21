@@ -232,9 +232,9 @@ index fbc36201..96519dc2 100644
 +                }
                  height = footnote.lines.size() * footnote.lineSpacing;
              }
-             RELEASE_LOG(Printing, "WebPrint footnote %u shrunk to %.0f%% (%zu lines)", footnote.number, scale * 100.0f, footnote.lines.size());
+             RELEASE_LOG(Printing, "ZWebKit footnote %u shrunk to %.0f%% (%zu lines)", footnote.number, scale * 100.0f, footnote.lines.size());
 @@ -1827,6 +1982,23 @@ void PrintContext::computeFootnotes() const
-     // Operator-controlled debug sink, equivalent to WEBPRINT_TARGET_PAGES_FILE:
+     // Operator-controlled debug sink, equivalent to ZWEBKIT_TARGET_PAGES_FILE:
      // test-only, read from the process environment, and must never be exposed
      // to or influenced by untrusted document input.
 +    // Plan 014: a note that ends up with no painted lines must not leave its
@@ -254,7 +254,7 @@ index fbc36201..96519dc2 100644
 +    for (auto& entry : m_footnoteParts)
 +        hideCall(entry.second);
 +
-     if (const char* dumpPath = getenv("WEBPRINT_FOOTNOTE_DUMP")) {
+     if (const char* dumpPath = getenv("ZWEBKIT_FOOTNOTE_DUMP")) {
          if (FILE* file = fopen(dumpPath, "w")) {
              // Metadata records start with `meta <key> <value>`; read_dump()
 @@ -2407,6 +2579,7 @@ void PrintContext::end()
@@ -283,7 +283,7 @@ index 192d45ac..742a15f2 100644
      Vector<RunningElementStyle> m_runningElementStyles;
      Vector<RefPtr<Element>> m_runningElementClones;
 +
-+    // WebPrint (plan 014): during print, a note element is rewritten to its call
++    // ZWebKit (plan 014): during print, a note element is rewritten to its call
 +    // marker so the call is real inline content (reserved advance, direction,
 +    // layout placement). The body text and original style are captured here and
 +    // restored in end(); the collector measures the captured body.

@@ -374,7 +374,7 @@ index 00000000..074ce5ac
 +++ b/Source/WebCore/style/values/content/StyleNamedStrings.cpp
 @@ -0,0 +1,104 @@
 +/*
-+ * Copyright (C) 2026 WebPrint contributors.
++ * Copyright (C) 2026 ZWebKitGTK contributors.
 + *
 + * This library is free software; you can redistribute it and/or
 + * modify it under the terms of the GNU Library General Public
@@ -484,7 +484,7 @@ index 00000000..0726a520
 +++ b/Source/WebCore/style/values/content/StyleNamedStrings.h
 @@ -0,0 +1,72 @@
 +/*
-+ * Copyright (C) 2026 WebPrint contributors.
++ * Copyright (C) 2026 ZWebKitGTK contributors.
 + *
 + * This library is free software; you can redistribute it and/or
 + * modify it under the terms of the GNU Library General Public

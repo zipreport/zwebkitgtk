@@ -18,7 +18,7 @@ directory carries the build, patch-series and release tooling.
 | `PIN` | pinned upstream WebKitGTK release (currently `2.54.5`) |
 | `SHA256SUMS` | pinned upstream tarball checksum |
 | `patches/series/*.patch` | authoritative 69-patch series |
-| `patches/webprint-paged-media-2.54.patch` | squashed portable aggregate |
+| `patches/zwebkitgtk-paged-media-2.54.patch` | squashed portable aggregate |
 | `patches/MANIFEST.txt` | counts + file list of the aggregate |
 | `build.sh` / `Dockerfile` | reproducible Docker image build (GTK4 ABI) |
 | `regen.sh` | regenerate/verify aggregate + manifest from the series |
@@ -32,7 +32,6 @@ directory carries the build, patch-series and release tooling.
 
 - Upstream base tags: `webkitgtk-<version>` (e.g. `webkitgtk-2.54.5`).
 - Fork releases: `zwebkitgtk-<version>-rN` (e.g. `zwebkitgtk-2.54.5-r2`).
-  Historical `webprint-*` tags and branch names are retained for compatibility.
 - The image records its manifest at `/usr/share/zwebkitgtk/version`
   (`upstream=...`, `revision=...`).
 

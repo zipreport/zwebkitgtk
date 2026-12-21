@@ -14,7 +14,7 @@ Run through `./zwebkitgtk/test.sh --mutations`:
 ./zwebkitgtk/test.sh --mutations --with-cpp --only cpp-target-page-map
 ```
 
-`--check-patches` checks this checkout (`WEBPRINT_FORK_SRC` defaults to the
+`--check-patches` checks this checkout (`ZWEBKIT_FORK_SRC` defaults to the
 repository root). After a rebase, check the tree `rebase.sh` wrote instead; see
 `../README.md`.
 

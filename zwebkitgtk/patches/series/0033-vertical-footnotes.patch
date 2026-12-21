@@ -3,7 +3,7 @@ index 66f9674d..b26d9d58 100644
 --- a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
 +++ b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
 @@ -730,15 +730,33 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
-             // WebPrint: footnotes (`float: footnote`) at the bottom of the page.
+             // ZWebKit: footnotes (`float: footnote`) at the bottom of the page.
              if (!footnotes.isEmpty()) {
                  float lineH = 14.0f * m_yDPI / 96.0f;
 -                float fy = static_cast<float>(paperHeightPx - marginBottomPx) - lineH * footnotes.size();

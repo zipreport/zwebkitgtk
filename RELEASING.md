@@ -9,7 +9,7 @@ consumer pins consistent.
 - Upstream base tag: `webkitgtk-<upstream-version>` (e.g. `webkitgtk-2.54.5`).
 - Fork release tag: `zwebkitgtk-<upstream-version>-r<N>` (e.g.
   `zwebkitgtk-2.54.5-r2`). Increment `rN` for fork changes on the same upstream
-  base; keep historical `webprint-*` tags/branches untouched.
+  base.
 - Update `zwebkitgtk/PIN` only when moving to a new upstream WebKitGTK stable.
 - Image tag: `zwebkitgtk:<upstream-version>-gtk4-ON` (plus immutable
   `@sha256:…` digest when published); image manifest at
@@ -23,7 +23,7 @@ consumer pins consistent.
    `./zwebkitgtk/regen.sh` and commit the aggregate + `MANIFEST.txt`.
 2. **Upstream checks.** `./zwebkitgtk/check-upstream.sh` — decide whether to
    rebase to a newer stable; rebase work is done on `master` /
-   `webprint/paged-media-2.54` and recorded in `zwebkitgtk/UPSTREAM.md`.
+   `zwebkitgtk/paged-media-2.54` and recorded in `zwebkitgtk/UPSTREAM.md`.
 3. **Build.** `GTK4=ON ./zwebkitgtk/build.sh` succeeds (Docker, Ubuntu 24.04,
    GTK4/WebKit 6.0 ABI). If `JOBS` is constrained use `JOBS=2` etc. Verify
    `/usr/share/zwebkitgtk/version` in the image.
@@ -47,8 +47,8 @@ consumer pins consistent.
    - `CHANGELOG.md` (new section, date, upstream base, patch/file/hunk counts);
    - `README.md` (release status table) and `SUPPORT.md` (supported releases);
    - `zwebkitgtk/README.md` / `zwebkitgtk/UPSTREAM.md` if branch/rebase notes changed.
-2. Commit on `master`; keep `webprint/paged-media-2.54` at the release commit
-   (`git push origin HEAD:refs/heads/webprint/paged-media-2.54`).
+2. Commit on `master`; keep `zwebkitgtk/paged-media-2.54` at the release commit
+   (`git push origin HEAD:refs/heads/zwebkitgtk/paged-media-2.54`).
 3. Tag: `git tag -a zwebkitgtk-<ver>-r<N> -m "ZWebKitGTK <ver> r<N>"` (ensure
    the tag contains the docs/tooling and the series-manifest state) and push
    tags + branches.

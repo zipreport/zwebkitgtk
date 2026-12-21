@@ -150,7 +150,7 @@ index e7d1882c..9103c405 100644
          Color borderLeftColor;
      };
  
-+    // WebPrint: one resolved `content: element(name)` layout for a specific
++    // ZWebKit: one resolved `content: element(name)` layout for a specific
 +    // margin-box width. Plan 011 keeps one per distinct width.
 +    struct RunningLayout {
 +        float width { 0 }; // CSS px
@@ -166,7 +166,7 @@ index e7d1882c..9103c405 100644
 +        bool reflowable { false };
 +    };
 +
-     // WebPrint: CSS Paged Media margin boxes (@page { @top-left { .. } }) that
+     // ZWebKit: CSS Paged Media margin boxes (@page { @top-left { .. } }) that
      // match the given page, with `content` resolved (strings + counters).
      struct MarginBox {
 @@ -154,6 +170,8 @@ public:
@@ -182,10 +182,10 @@ index e7d1882c..9103c405 100644
      // print layout so their subtrees reflow instead of being scaled. CSS px;
      // 0 disables the pass. Originals are restored in end().
      void setRunningElementWidth(float cssPx) { m_runningElementWidth = cssPx; }
-+    // WebPrint: additional margin-box widths to clone/layout per box (plan 011).
++    // ZWebKit: additional margin-box widths to clone/layout per box (plan 011).
 +    void setRunningElementWidths(const Vector<float>& widths) { m_runningElementWidths = widths; }
  
-     // WebPrint: element id -> 1-based page, the basis for target-counter
+     // ZWebKit: element id -> 1-based page, the basis for target-counter
      // (cross-references). Computed from the laid-out page rects.
 @@ -279,6 +299,8 @@ private:
          bool hadStyle { false };
@@ -195,7 +195,7 @@ index e7d1882c..9103c405 100644
 +    Vector<float> m_runningElementWidths; // CSS px candidates (plan 011)
      float m_runningElementWidth { 0 }; // CSS px; 0 = disabled
      void restoreRunningElementStyles();
-     // WebPrint: per-page blankness (for `@page :blank`), computed once.
+     // ZWebKit: per-page blankness (for `@page :blank`), computed once.
 diff --git a/Source/WebKit/WebProcess/WebPage/WebPage.cpp b/Source/WebKit/WebProcess/WebPage/WebPage.cpp
 index a41b21d6..199b7786 100644
 --- a/Source/WebKit/WebProcess/WebPage/WebPage.cpp

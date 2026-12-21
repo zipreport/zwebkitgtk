@@ -101,7 +101,7 @@ index fbbe172a..7176bb5b 100644
      };
      WEBCORE_EXPORT Vector<MarginBox> marginBoxesForPage(int pageIndex, size_t totalPages) const;
  
-+    // WebPrint: footnotes (`float: footnote`) belonging to a page, in document
++    // ZWebKit: footnotes (`float: footnote`) belonging to a page, in document
 +    // order, with their 1-based footnote number.
 +    struct Footnote {
 +        String text;
@@ -109,7 +109,7 @@ index fbbe172a..7176bb5b 100644
 +    };
 +    WEBCORE_EXPORT Vector<Footnote> footnotesForPage(int pageIndex) const;
 +
-     // WebPrint: element id -> 1-based page, the basis for target-counter
+     // ZWebKit: element id -> 1-based page, the basis for target-counter
      // (cross-references). Computed from the laid-out page rects.
      WEBCORE_EXPORT const HashMap<String, unsigned>& targetPages() const;
 @@ -149,6 +157,9 @@ private:
@@ -149,7 +149,7 @@ index 16e3ddf4..e7315d53 100644
                      drawBox(box, midRight, midRight, contentTop + contentHeight * 5.0f / 6.0f, Anchor::Center, 1.5707963f, false);
              }
 +
-+            // WebPrint: footnotes (`float: footnote`) at the bottom of the page.
++            // ZWebKit: footnotes (`float: footnote`) at the bottom of the page.
 +            if (!footnotes.isEmpty()) {
 +                float lineH = 14.0f * m_yDPI / 96.0f;
 +                float fy = static_cast<float>(paperHeightPx - marginBottomPx) - lineH * footnotes.size();

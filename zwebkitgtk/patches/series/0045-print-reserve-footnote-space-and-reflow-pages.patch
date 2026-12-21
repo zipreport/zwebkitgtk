@@ -31,7 +31,7 @@ index 792e44e3..a55fbb43 100644
          }
      }
  
-+    // WebPrint: reserve space for footnotes and recompute page breaks until the
++    // ZWebKit: reserve space for footnotes and recompute page breaks until the
 +    // call -> page mapping is stable. Horizontal, single-column only for now;
 +    // other writing modes keep the uniform/margin path.
 +    // Tiling is enabled by the GTK print path even for one column; only solve

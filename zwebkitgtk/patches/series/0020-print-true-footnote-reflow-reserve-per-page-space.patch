@@ -15,7 +15,7 @@ index 5e759c0a..c368cf8b 100644
          }
      }
  
-+    // WebPrint: reserve space at the bottom of each page for footnotes by
++    // ZWebKit: reserve space at the bottom of each page for footnotes by
 +    // shrinking that page's content height (variable-height pagination). Gated
 +    // to horizontal, non-tiled, footnote-bearing documents.
 +    if (isHorizontal) {

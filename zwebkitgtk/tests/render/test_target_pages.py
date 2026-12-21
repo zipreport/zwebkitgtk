@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Phase 1 of target-counter: the element id -> page map computed by
 PrintContext after pagination (dumped for inspection when
-WEBPRINT_TARGET_PAGES_FILE or the print setting zwebkit-target-pages-file is
+ZWEBKIT_TARGET_PAGES_FILE or the print setting zwebkit-target-pages-file is
 set), and the measure-only print mode (zwebkit-target-pages-only)."""
 import os
 import re
@@ -25,11 +25,11 @@ def main():
                  '<style>@page{size:A5;margin:18mm}body{font-family:sans-serif}</style>'
                  '<body>' + body + '</body>')
     dump = os.path.join(work, "pages.txt")
-    os.environ["WEBPRINT_TARGET_PAGES_FILE"] = dump
+    os.environ["ZWEBKIT_TARGET_PAGES_FILE"] = dump
     try:
         WebKitEngine(timeout=120).render(html, os.path.join(work, "out.pdf"))
     finally:
-        os.environ.pop("WEBPRINT_TARGET_PAGES_FILE", None)
+        os.environ.pop("ZWEBKIT_TARGET_PAGES_FILE", None)
 
     pages = {}
     if os.path.exists(dump):
@@ -96,8 +96,11 @@ def main():
 
     # Author HTML must not be able to assert the engine's measure-only marker
     # (which would otherwise produce a blank page in the fork's print path).
+    # Both names: early fork code read the first, patch 0069 reads the second
+    # (0070 removes it).
     spoof = write(os.path.join(work, "marker_spoof.html"),
-                  '<html data-webprint-target-pages-only="1"><body>'
+                  '<html data-webprint-target-pages-only="1"'
+                  ' data-zwebkit-target-pages-only="1"><body>'
                   '<p>VISIBLESPOOF</p></body></html>')
     spoof_pdf = os.path.join(work, "marker_spoof.pdf")
     WebKitEngine(timeout=60).render(spoof, spoof_pdf)
@@ -141,11 +144,11 @@ def main():
         u_map = os.path.join(ungranted, "pages.txt")
         # The env path is one the driver would grant, so grant=False is what
         # keeps this directory out of the sandbox.
-        os.environ["WEBPRINT_TARGET_PAGES_FILE"] = u_map
+        os.environ["ZWEBKIT_TARGET_PAGES_FILE"] = u_map
         try:
             ueng = WebKitEngine(timeout=60, grant=False)
         finally:
-            os.environ.pop("WEBPRINT_TARGET_PAGES_FILE", None)
+            os.environ.pop("ZWEBKIT_TARGET_PAGES_FILE", None)
         try:
             ueng.render(html, os.path.join(work, "ungranted.pdf"), measure_only=True,
                         target_pages_file=u_map)

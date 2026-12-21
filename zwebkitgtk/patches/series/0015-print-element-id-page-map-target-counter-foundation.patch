@@ -60,7 +60,7 @@ index b87032bb..fbbe172a 100644
      };
      WEBCORE_EXPORT Vector<MarginBox> marginBoxesForPage(int pageIndex, size_t totalPages) const;
  
-+    // WebPrint: element id -> 1-based page, the basis for target-counter
++    // ZWebKit: element id -> 1-based page, the basis for target-counter
 +    // (cross-references). Computed from the laid-out page rects.
 +    WEBCORE_EXPORT const HashMap<String, unsigned>& targetPages() const;
 +
@@ -68,7 +68,7 @@ index b87032bb..fbbe172a 100644
      WEBCORE_EXPORT void end();
  
 @@ -141,6 +145,9 @@ private:
-     // WebPrint: per-page blankness (for `@page :blank`), computed once.
+     // ZWebKit: per-page blankness (for `@page :blank`), computed once.
      mutable bool m_pageBlankComputed { false };
      mutable Vector<bool> m_pageBlank;
 +    mutable bool m_targetPagesComputed { false };
@@ -94,10 +94,10 @@ index 8aaf4c51..16e3ddf4 100644
  
      prepareContextToDraw();
  
-+    // WebPrint Phase 1: optionally dump the element id -> page map (the basis
++    // ZWebKit Phase 1: optionally dump the element id -> page map (the basis
 +    // for target-counter) for testing/inspection.
 +    if (pageNumber == 0) {
-+        if (const char* dumpPath = getenv("WEBPRINT_TARGET_PAGES_FILE")) {
++        if (const char* dumpPath = getenv("ZWEBKIT_TARGET_PAGES_FILE")) {
 +            const auto& pages = m_printContext->targetPages();
 +            if (FILE* file = fopen(dumpPath, "w")) {
 +                for (const auto& [id, page] : pages)

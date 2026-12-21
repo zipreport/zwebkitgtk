@@ -16,19 +16,16 @@ diff --git a/Source/WebCore/page/Settings.yaml b/Source/WebCore/page/Settings.ya
 index 84160bcc..c6417c32 100644
 --- a/Source/WebCore/page/Settings.yaml
 +++ b/Source/WebCore/page/Settings.yaml
-@@ -496,6 +496,12 @@ WebGLErrorsToConsoleEnabled:
+@@ -507,3 +507,9 @@ WebkitImageReadyEventEnabled:
+   defaultValue:
      WebCore:
-       default: true
- 
-+WebPrintPagedMedia:
+       default: false
++
++ZWebKitPagedMedia:
 +  type: bool
 +  defaultValue:
 +    WebCore:
 +      default: true
-+
- WebRTCEncryptionEnabled:
-   type: bool
-   defaultValue:
 diff --git a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
 index 03152fc1..5c0e6ff0 100644
 --- a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
@@ -43,10 +40,10 @@ index 03152fc1..5c0e6ff0 100644
  #include <WebCore/TextRun.h>
 @@ -550,7 +551,7 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
  
-     // WebPrint M3: paint the page's CSS margin boxes (@page { @top-* .. }) into
+     // ZWebKit M3: paint the page's CSS margin boxes (@page { @top-* .. }) into
      // the page margins, driven by the parsed stylesheet (see PrintContext).
 -    {
-+    if (m_printContext->frame() && m_printContext->frame()->settings().webPrintPagedMedia()) {
++    if (m_printContext->frame() && m_printContext->frame()->settings().zWebKitPagedMedia()) {
          using namespace WebCore;
          double marginLeftPx = gtk_page_setup_get_left_margin(m_pageSetup.get(), GTK_UNIT_INCH) * m_xDPI;
          double marginTopPx = gtk_page_setup_get_top_margin(m_pageSetup.get(), GTK_UNIT_INCH) * m_yDPI;

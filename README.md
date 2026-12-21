@@ -49,7 +49,7 @@ Implemented natively in WebCore/WebKit's print path (not a JavaScript polyfill):
   print-path fixes carried by the series.
 
 The complete, ordered change set is `zwebkitgtk/patches/series/`; the squashed
-portable patch is `zwebkitgtk/patches/webprint-paged-media-2.54.patch`.
+portable patch is `zwebkitgtk/patches/zwebkitgtk-paged-media-2.54.patch`.
 
 ## Repository layout
 
@@ -70,7 +70,7 @@ README.md / SUPPORT.md / RELEASING.md / CHANGELOG.md / SECURITY.md
 
 The `webkitgtk-<version>` tags are pristine upstream tarball snapshots; the
 delta commits and fork release tags are on `master` and
-`webprint/paged-media-2.54`. See [RELEASING.md](RELEASING.md) for the release
+`zwebkitgtk/paged-media-2.54`. See [RELEASING.md](RELEASING.md) for the release
 process and [zwebkitgtk/UPSTREAM.md](zwebkitgtk/UPSTREAM.md) for branch details.
 
 ## Building

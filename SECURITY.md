@@ -55,6 +55,6 @@ with upstream WebKitGTK where applicable. There is no bug-bounty program or SLA.
 - Helper processes and the injected bundle must match the library build; running
   mismatched staged files can cause crashes or stale JavaScript behaviour. Stage
   them from the same build tree.
-- `zwebkit-target-pages-file` and `WEBPRINT_TARGET_PAGES_FILE` write the
+- `zwebkit-target-pages-file` and `ZWEBKIT_TARGET_PAGES_FILE` write the
   element-id → page map to an embedder/operator-chosen path; do not point them
   at untrusted-writable locations.
