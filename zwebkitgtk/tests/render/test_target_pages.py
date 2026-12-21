@@ -96,9 +96,11 @@ def main():
 
     # Author HTML must not be able to assert the engine's measure-only marker
     # (which would otherwise produce a blank page in the fork's print path).
-    # The attribute keeps its old name: early fork code read exactly this one.
+    # Both names: early fork code read the first, patch 0069 reads the second
+    # (0070 removes it).
     spoof = write(os.path.join(work, "marker_spoof.html"),
-                  '<html data-webprint-target-pages-only="1"><body>'
+                  '<html data-webprint-target-pages-only="1"'
+                  ' data-zwebkit-target-pages-only="1"><body>'
                   '<p>VISIBLESPOOF</p></body></html>')
     spoof_pdf = os.path.join(work, "marker_spoof.pdf")
     WebKitEngine(timeout=60).render(spoof, spoof_pdf)
