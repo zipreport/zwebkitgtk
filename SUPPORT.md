@@ -7,7 +7,8 @@ requirements, known limitations, and how to get help or report a problem.
 
 | Release tag | Upstream WebKitGTK | Status | Notes |
 |---|---|---|---|
-| `zwebkitgtk-2.54.5-r4` | 2.54.5 | **Supported** | 71 patches, 55 files, 126 hunks; patch 0071 (CSSOM edits next to an `@page` rule no longer abort the web process); otherwise as r3 |
+| `zwebkitgtk-2.54.5-r5` | 2.54.5 | **Supported** | 71 patches, 55 files, 126 hunks; the environment variables `ZWEBKIT_TARGET_PAGES_FILE` and `ZWEBKIT_FOOTNOTE_DUMP` replace the old `WEBPRINT_*` names; otherwise as r4 |
+| `zwebkitgtk-2.54.5-r4` | 2.54.5 | Superseded | 71 patches, 55 files, 126 hunks; patch 0071 (CSSOM edits next to an `@page` rule no longer abort the web process); otherwise as r3 |
 | `zwebkitgtk-2.54.5-r3` | 2.54.5 | Superseded | 70 patches, 55 files, 125 hunks; patch 0070 (embedder `zwebkit-*` print settings, CSS `@page` size for the print job); the root-marker attribute is gone |
 | `zwebkitgtk-2.54.5-r2` | 2.54.5 | Superseded | 69 patches, 52 files, 115 hunks; consumers that still set the root-marker attribute stay on r2 until they use `zwebkit-target-pages-only` |
 | `zwebkitgtk-2.54.5-r1` | 2.54.5 | Superseded | 68 patches (the r2 patch set without 0069) |
@@ -62,7 +63,7 @@ A built image records its identity in `/usr/share/zwebkitgtk/version`:
 
 ```
 upstream=2.54.5
-revision=zwebkitgtk-2.54.5-r4
+revision=zwebkitgtk-2.54.5-r5
 source=https://github.com/zipreport/zwebkitgtk
 ```
 
@@ -105,7 +106,7 @@ public issue.
 | Library load errors (ICUs, GTK) | `LD_LIBRARY_PATH` missing the build's `lib/`; use the build image (Ubuntu 24.04) rather than a mismatched host |
 | JavaScript/Paged.js never finishes | Helper/injected-bundle mismatch between build and staged runtime; re-run staging from the same build tree |
 | Margin boxes/footnotes missing | `ZWebKitPagedMedia` disabled, or a superseded/incorrect patch build; verify manifest/version |
-| `target-counter()` leaves placeholders or is blank | Use the current release (`zwebkitgtk-2.54.5-r4`) and a consumer that performs the two-pass override (pyzwebkitgtk 0.3.0 `Renderer`); check the page-map dump |
+| `target-counter()` leaves placeholders or is blank | Use the current release (`zwebkitgtk-2.54.5-r5`) and a consumer that performs the two-pass override (pyzwebkitgtk 0.3.0 `Renderer`); check the page-map dump |
 | Footnotes scaled very small / truncated | Bottom margin below the supported 8.5 mm band, or a very long note with no minimum scale; see limitations below |
 
 ## Known limitations

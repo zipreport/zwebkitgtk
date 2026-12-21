@@ -17,7 +17,7 @@ GTK4=ON ./zwebkitgtk/build.sh                     # the image under test (hours)
 ```
 
 - `BASE_IMAGE` (default `zwebkitgtk:<PIN>-gtk4-ON`) selects the fork image, for
-  example `BASE_IMAGE=ghcr.io/zipreport/zwebkitgtk:2.54.5-r4`. `test.sh` layers
+  example `BASE_IMAGE=ghcr.io/zipreport/zwebkitgtk:2.54.5-r5`. `test.sh` layers
   `tests/Dockerfile` on it (xvfb, PyGObject, poppler, pypdf, fonts) and prints the
   image's `revision=`. It refuses a GTK 3 base, and an image whose patch series
   differs from this checkout's (`ALLOW_STALE_IMAGE=1` overrides).

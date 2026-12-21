@@ -6,6 +6,10 @@ All notable changes to **ZWebKitGTK** are recorded here. Versions are
 
 ## Unreleased
 
+## zwebkitgtk-2.54.5-r5 — 2026-12-21
+
+Fork revision 5 (71 patches, 55 files, 126 hunks) on upstream **WebKitGTK 2.54.5**.
+
 - **Breaking renames:** the environment variables `WEBPRINT_TARGET_PAGES_FILE`
   and `WEBPRINT_FOOTNOTE_DUMP` are now `ZWEBKIT_TARGET_PAGES_FILE` and
   `ZWEBKIT_FOOTNOTE_DUMP`, and the WebCore setting `WebPrintPagedMedia` is now
