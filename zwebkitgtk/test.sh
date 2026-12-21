@@ -4,7 +4,7 @@
 #   ./test.sh render/test_golden.py ...        # single modules (paths relative to tests/)
 #   ./test.sh --mutations --check-patches      # do the C++ mutation patches apply? (host only)
 #   ./test.sh --mutations --with-cpp [ARGS]    # run the C++ mutants (hours)
-#   BASE_IMAGE=ghcr.io/zipreport/zwebkitgtk:2.54.5-r4 ./test.sh
+#   BASE_IMAGE=ghcr.io/zipreport/zwebkitgtk:2.54.5-r5 ./test.sh
 #   WEBKIT_SANDBOX=1 ./test.sh                  # with WebKit's bubblewrap sandbox on
 #     (a privileged container: seccomp/apparmor unconfined, SYS_ADMIN, NET_ADMIN)
 # Needs a Docker daemon that can see this checkout's path (it is bind-mounted):
