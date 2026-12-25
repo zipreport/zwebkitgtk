@@ -6,6 +6,10 @@ All notable changes to **ZWebKitGTK** are recorded here. Versions are
 
 ## Unreleased
 
+## zwebkitgtk-2.54.5-r6 — 2026-12-25
+
+Fork revision 6 (72 patches, 58 files, 132 hunks) on upstream **WebKitGTK 2.54.5**.
+
 - **Multi-column content no longer loses or cuts text in print (patch 0072,
   #26, #10).** A box with `column-count` or `column-width` still prints as one
   column, but now breaks across pages as the same box without columns does:
