@@ -13,9 +13,13 @@ WORD_RE = re.compile(
     r'<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)"[^>]*>([^<]+)</word>')
 
 
-def _first_page_xml(pdf):
+def _pages_xml(pdf):
     return subprocess.run(["pdftotext", "-bbox", pdf, "-"], capture_output=True,
-                          text=True, timeout=30).stdout.split("</page>", 1)[0]
+                          text=True, timeout=30).stdout.split("</page>")[:-1]
+
+
+def _first_page_xml(pdf):
+    return _pages_xml(pdf)[0]
 
 
 def ink_box(pdf, text):
@@ -35,8 +39,9 @@ def ink_box(pdf, text):
     return (max(xs1) - min(xs0), max(ys1) - min(ys0))
 
 
-def first_page_xs(pdf):
-    return [float(m.group(1)) for m in WORD_RE.finditer(_first_page_xml(pdf))]
+def word_boxes(pdf):
+    """Every word with its box, one list per page."""
+    return [[m.groups() for m in WORD_RE.finditer(page)] for page in _pages_xml(pdf)]
 
 
 def main():
@@ -83,23 +88,26 @@ def main():
 
     para = "".join(f"<p>{'alpha beta gamma delta epsilon zeta eta theta ' * 10}</p>"
                    for _ in range(12))
-    col = write(os.path.join(work, "cols.html"),
-                '<style>@page{size:A5;margin:15mm}'
-                'body{column-count:2;column-fill:auto;font-family:sans-serif}</style>'
-                f'<body>{para}</body>')
-    out = os.path.join(work, "cols.pdf")
-    WebKitEngine().render(col, out)
-    pages = pdf_page_texts(out)
-    xs = first_page_xs(out)
-    if xs:
-        mid = (min(xs) + max(xs)) / 2
-        left = sum(1 for x in xs if x < mid)
-        right = sum(1 for x in xs if x >= mid)
-    else:
-        left = right = 0
-    c.check("multi-column tiles both columns across pages",
-            len(pages) >= 2 and left > 20 and right > 20,
-            f"{len(pages)}p {left}/{right}")
+    # Print lays multi-column content out as one column (PAGED_MEDIA.md), so the
+    # words must sit at the same places across the line as without column CSS.
+    # Only x is compared: a multi-column box starts lower (its margins do not
+    # collapse) and breaks pages elsewhere.
+    placed = {}
+    for name, css in (("cols", "column-count:2;column-fill:auto;"), ("plain", "")):
+        src = write(os.path.join(work, name + ".html"),
+                    '<style>@page{size:A5;margin:15mm}'
+                    f'body{{{css}font-family:sans-serif}}</style>'
+                    f'<body>{para}</body>')
+        out = os.path.join(work, name + ".pdf")
+        WebKitEngine().render(src, out)
+        placed[name] = word_boxes(out)
+    xs = {name: {(round(float(w[0])), round(float(w[2]))) for page in pages for w in page}
+          for name, pages in placed.items()}
+    c.check("multi-column body prints as one column across pages",
+            len(placed["cols"]) >= 2 and xs["cols"] == xs["plain"],
+            f"{len(placed['cols'])}p, only with columns: {sorted(xs['cols'] - xs['plain'])[:4]}")
+    count = sum(map(len, placed["cols"]))
+    c.check("multi-column body keeps all its words", count >= 12 * 80, f"{count} words")
 
     vwords = " ".join(f"B{i}" for i in range(1, 21))
     vwrap = write(os.path.join(work, "vwrap.html"),
