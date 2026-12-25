@@ -1520,6 +1520,66 @@ index 5c1ccb6c464613f047ee552032c1ba2c63415430..18b62ce1a2e43bf013c1d3941645cb1b
  
  private:
      void preparePlacedFloats();
+diff --git a/Source/WebCore/page/LocalFrame.cpp b/Source/WebCore/page/LocalFrame.cpp
+index 0f02f72c3b25050dfbee27b54b529b242a1c2ae9..c288259a81f4074808ed9aa933c45843b442d425 100644
+--- a/Source/WebCore/page/LocalFrame.cpp
++++ b/Source/WebCore/page/LocalFrame.cpp
+@@ -98,12 +98,15 @@
+ #include "PaymentSession.h"
+ #include "ProcessWarming.h"
+ #include "RemoteFrame.h"
++#include "RenderBlockFlow.h"
++#include "RenderDescendantIterator.h"
+ #include "RenderLayerCompositor.h"
+ #include "RenderObjectInlines.h"
+ #include "RenderTableCell.h"
+ #include "RenderText.h"
+ #include "RenderTextControl.h"
+ #include "RenderTheme.h"
++#include "RenderTreeBuilder.h"
+ #include "RenderView.h"
+ #include "RenderWidgetInlines.h"
+ #include "ResourceMonitor.h"
+@@ -697,14 +700,39 @@ bool LocalFrame::requestDOMPasteAccess(DOMPasteAccessCategory pasteAccessCategor
+     return false;
+ }
+ 
++// ZWebKitGTK: a box with columns has a multi-column flow on screen and none in
++// print (RenderBlockFlow::willCreateColumns). Its style need not change between
++// the two, so add or remove the flow here. The box's content keeps its renderers:
++// rebuilding them would reload an <object>, which then prints blank.
++static void updateMultiColumnFlows(Document& document)
++{
++    CheckedPtr renderView = document.renderView();
++    if (!renderView)
++        return;
++    Vector<SingleThreadWeakPtr<RenderBlockFlow>> blocks;
++    for (auto& block : descendantsOfType<RenderBlockFlow>(*renderView)) {
++        if (block.multiColumnFlow() || block.style().specifiesColumns())
++            blocks.append(block);
++    }
++    // Descendants first, as RenderTreeUpdater does.
++    RenderTreeBuilder builder(*renderView);
++    for (auto& weakBlock : blocks | std::views::reverse) {
++        if (CheckedPtr block = weakBlock.get())
++            builder.updateAfterDescendants(*block);
++    }
++}
++
+ void LocalFrame::setPrinting(bool printing, FloatSize pageSize, FloatSize originalPageSize, float maximumShrinkRatio, AdjustViewSize shouldAdjustViewSize, NotifyUIProcess notifyUIProcess)
+ {
+     if (!view() || !document())
+         return;
+ 
++    bool printingChanged = printing != isPrinting();
+     Frame::setPrinting(printing, pageSize, originalPageSize, maximumShrinkRatio, shouldAdjustViewSize, notifyUIProcess);
+ 
+     RefPtr document = m_doc;
++    if (printingChanged)
++        updateMultiColumnFlows(*document);
+     // In setting printing, we should not validate resources already cached for the document.
+     // See https://bugs.webkit.org/show_bug.cgi?id=43704
+     ResourceCacheValidationSuppressor validationSuppressor(document->cachedResourceLoader());
 diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
 index bb751e12490e4cdbeacf06b59251549383ff2208..3c774ec7059cb7e775540a505cd205b89402e433 100644
 --- a/Source/WebCore/page/PrintContext.cpp
@@ -4293,6 +4353,24 @@ index 84160bcc4650df32ba745525984403c105325769..514602d81a69221a7d269cfa7ba2d49e
 +  defaultValue:
 +    WebCore:
 +      default: true
+diff --git a/Source/WebCore/rendering/RenderBlockFlow.cpp b/Source/WebCore/rendering/RenderBlockFlow.cpp
+index 42c5128feb27877fc7e4045f7106222dfcf3c43d..de926d71d2d60d7c18084f2a50069e17833c8af8 100644
+--- a/Source/WebCore/rendering/RenderBlockFlow.cpp
++++ b/Source/WebCore/rendering/RenderBlockFlow.cpp
+@@ -475,6 +475,13 @@ bool RenderBlockFlow::willCreateColumns() const
+     if (!style().specifiesColumns())
+         return false;
+ 
++    // ZWebKitGTK: print lays columns out as one (computeColumnCountAndWidth), and
++    // a one-column flow is a single tall column: its lines are not pushed to the
++    // next page, so the page edge cuts them. Lay the box out as a plain block.
++    // LocalFrame::setPrinting updates these boxes when printing starts and ends.
++    if (document().printing())
++        return false;
++
+     // column-axis with opposite writing direction initiates MultiColumnFlow.
+     if (!style().hasInlineColumnAxis())
+         return true;
 diff --git a/Source/WebCore/rendering/style/RenderStyleConstants.cpp b/Source/WebCore/rendering/style/RenderStyleConstants.cpp
 index 07c9e7f50583d1e1fd0acff43a2b10e7b15ef3b7..6d524b5d1db29f2fe3541cad12ae7639c72a409d 100644
 --- a/Source/WebCore/rendering/style/RenderStyleConstants.cpp
@@ -4349,6 +4427,80 @@ index bede3e41b6ab0aaa9b4891b9be1ce207f2b16a4b..3bbe4211df91d728014045ff577558e3
  enum class BreakInside : uint8_t {
      Auto,
      Avoid,
+diff --git a/Source/WebCore/rendering/updating/RenderTreeBuilderMultiColumn.cpp b/Source/WebCore/rendering/updating/RenderTreeBuilderMultiColumn.cpp
+index 5a7e394ee5df12d3343b4c78ca8f6de1727ed1d7..b061a7526b6c54f3e43c6dacc0d874788c586ba8 100644
+--- a/Source/WebCore/rendering/updating/RenderTreeBuilderMultiColumn.cpp
++++ b/Source/WebCore/rendering/updating/RenderTreeBuilderMultiColumn.cpp
+@@ -28,6 +28,7 @@
+ #include "RenderChildIterator.h"
+ #include "RenderElementInlines.h"
+ #include "RenderInline.h"
++#include "RenderDescendantIterator.h"
+ #include "RenderMultiColumnFlow.h"
+ #include "RenderMultiColumnSet.h"
+ #include "RenderMultiColumnSpannerPlaceholder.h"
+@@ -324,18 +325,21 @@ void RenderTreeBuilder::MultiColumn::destroyFragmentedFlow(RenderBlockFlow& flow
+     multiColumnFlow.invalidateLineLayout(RenderBlockFlow::InvalidationReason::InternalMove);
+ 
+     // Move spanners back to their original DOM position in the tree, and destroy the placeholders.
++    // ZWebKitGTK: a placeholder stays in the tree, to mark the position, until the content is
++    // back in the container: that move can merge or wrap the spanner's siblings. Entering print
++    // removes the flow of every multi-column box (LocalFrame::setPrinting).
+     auto& spanners = multiColumnFlow.spannerMap();
+-    Vector<RenderMultiColumnSpannerPlaceholder*> placeholdersToDelete;
+-    for (auto spannerAndPlaceholder : spanners)
+-        placeholdersToDelete.append(spannerAndPlaceholder.value.get());
+-    Vector<std::pair<RenderElement*, RenderPtr<RenderObject>>> parentAndSpannerList;
+-    for (auto* placeholder : placeholdersToDelete) {
+-        auto* spannerOriginalParent = placeholder->parent();
+-        if (spannerOriginalParent == &multiColumnFlow)
+-            spannerOriginalParent = &flow;
+-        // Detaching the spanner takes care of removing the placeholder (and merges the RenderMultiColumnSets).
++    Vector<SingleThreadWeakPtr<RenderMultiColumnSpannerPlaceholder>> placeholders;
++    for (auto& placeholder : descendantsOfType<RenderMultiColumnSpannerPlaceholder>(multiColumnFlow)) {
++        if (placeholder.spanner() && spanners.get(*placeholder.spanner()) == &placeholder)
++            placeholders.append(placeholder);
++    }
++    Vector<RenderPtr<RenderObject>> detachedSpanners;
++    for (auto& placeholder : placeholders) {
+         auto* spanner = placeholder->spanner();
+-        parentAndSpannerList.append(std::make_pair(spannerOriginalParent, m_builder.detach(*spanner->parent(), *spanner, WillBeDestroyed::No, CanCollapseAnonymousBlock::No)));
++        // Without its map entry, detaching the spanner leaves the placeholder alone (and merges the RenderMultiColumnSets).
++        spanners.remove(*spanner);
++        detachedSpanners.append(m_builder.detach(*spanner->parent(), *spanner, WillBeDestroyed::No, CanCollapseAnonymousBlock::No));
+     }
+     while (auto* columnSet = multiColumnFlow.firstMultiColumnSet())
+         m_builder.destroy(*columnSet);
+@@ -353,10 +357,25 @@ void RenderTreeBuilder::MultiColumn::destroyFragmentedFlow(RenderBlockFlow& flow
+         return false;
+     }();
+     flow.setChildrenInline(!hasInitialBlockChild);
+-    m_builder.moveAllChildren(multiColumnFlow, flow, RenderTreeBuilder::NormalizeAfterInsertion::Yes);
+-    m_builder.destroy(multiColumnFlow);
+-    for (auto& parentAndSpanner : parentAndSpannerList)
+-        m_builder.attach(*parentAndSpanner.first, WTF::move(parentAndSpanner.second));
++    {
++        // An enclosing multi-column flow must not see the placeholders of the detached spanners.
++        auto restoreColumnSpannersScope = SetForScope { gRestoringColumnSpannersForContainer, true };
++        m_builder.moveAllChildren(multiColumnFlow, flow, RenderTreeBuilder::NormalizeAfterInsertion::Yes);
++        m_builder.destroy(multiColumnFlow);
++        for (size_t i = 0; i < placeholders.size(); ++i) {
++            CheckedPtr parent = placeholders[i]->parent();
++            SingleThreadWeakPtr<RenderObject> nextSibling = placeholders[i]->nextSibling();
++            m_builder.destroy(*placeholders[i], CanCollapseAnonymousBlock::No);
++            m_builder.attach(*parent, WTF::move(detachedSpanners[i]), nextSibling.get());
++        }
++    }
++    // It gets the content now that the spanners are in it.
++    SingleThreadWeakPtr<RenderObject> nextChild;
++    for (SingleThreadWeakPtr<RenderObject> child = flow.firstChild(); child; child = nextChild) {
++        nextChild = child->nextSibling();
++        if (CheckedPtr enclosingFlow = dynamicDowncast<RenderMultiColumnFlow>(child->enclosingFragmentedFlow()))
++            multiColumnDescendantInserted(*enclosingFlow, *child);
++    }
+ }
+ 
+ RenderObject* RenderTreeBuilder::MultiColumn::processPossibleSpannerDescendant(RenderMultiColumnFlow& flow, RenderObject*& subtreeRoot, RenderObject& descendant)
 diff --git a/Source/WebCore/rendering/updating/RenderTreeUpdaterGeneratedContent.cpp b/Source/WebCore/rendering/updating/RenderTreeUpdaterGeneratedContent.cpp
 index 7f533793e6e47820bfb5c3e72197ec1814e77e93..7f9434d4f8efdf2224671f9ca4c77b78a87e57ae 100644
 --- a/Source/WebCore/rendering/updating/RenderTreeUpdaterGeneratedContent.cpp

@@ -475,6 +475,13 @@ bool RenderBlockFlow::willCreateColumns() const
     if (!style().specifiesColumns())
         return false;
 
+    // ZWebKitGTK: print lays columns out as one (computeColumnCountAndWidth), and
+    // a one-column flow is a single tall column: its lines are not pushed to the
+    // next page, so the page edge cuts them. Lay the box out as a plain block.
+    // LocalFrame::setPrinting updates these boxes when printing starts and ends.
+    if (document().printing())
+        return false;
+
     // column-axis with opposite writing direction initiates MultiColumnFlow.
     if (!style().hasInlineColumnAxis())
         return true;

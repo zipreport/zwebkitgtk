@@ -96,6 +96,22 @@
       "patch": "cpp/13-page-rule-group-cast.patch",
       "test": "render/test_native_paged.py",
       "note": "#13 - patch 0071 reverted; the CSSOM edit next to @page aborts the web process (added for issue 11)"
+    },
+    {
+      "name": "cpp-multicol-print-flow",
+      "kind": "cpp",
+      "file": "Source/WebCore/rendering/RenderBlockFlow.cpp",
+      "patch": "cpp/14-multicol-print-flow.patch",
+      "test": "render/test_vertical.py",
+      "note": "#14 - print creates the multi-column flow again; the cut-line checks must fail (added for issue 26)"
+    },
+    {
+      "name": "cpp-multicol-spanner-position",
+      "kind": "cpp",
+      "file": "Source/WebCore/rendering/updating/RenderTreeBuilderMultiColumn.cpp",
+      "patch": "cpp/15-multicol-spanner-position.patch",
+      "test": "render/test_vertical.py",
+      "note": "#15 - removing the columns puts column-span boxes last in their parent; the column-span checks must fail (added for issue 26)"
     }
   ]
 }

@@ -40,13 +40,14 @@ def ink_box(pdf, text):
 
 
 def word_boxes(pdf):
-    """Every word with its box, one list per page."""
-    return [[m.groups() for m in WORD_RE.finditer(page)] for page in _pages_xml(pdf)]
+    """Every word as (x0, y0, x1, y1, text) in whole points, one list per page."""
+    return [[tuple(round(float(v)) for v in m.groups()[:4]) + (m.group(5),)
+             for m in WORD_RE.finditer(page)] for page in _pages_xml(pdf)]
 
 
 def main():
     gtk_init()
-    from _driver import WebKitEngine
+    from _driver import WebKitEngine, WebKitSession
 
     work = tempfile.mkdtemp(prefix="wp_vert_")
     c = Checker("vertical")
@@ -88,12 +89,12 @@ def main():
 
     para = "".join(f"<p>{'alpha beta gamma delta epsilon zeta eta theta ' * 10}</p>"
                    for _ in range(12))
-    # Print lays multi-column content out as one column (PAGED_MEDIA.md), so the
-    # words must sit at the same places across the line as without column CSS.
-    # Only x is compared: a multi-column box starts lower (its margins do not
-    # collapse) and breaks pages elsewhere.
+    # Print lays multi-column content out as plain blocks, one column wide: on
+    # body, column CSS must not move a single word.
     placed = {}
-    for name, css in (("cols", "column-count:2;column-fill:auto;"), ("plain", "")):
+    for name, css in (("cols", "column-count:2;column-fill:auto;"), ("plain", ""),
+                      ("cols-fixed", "column-count:2;column-fill:auto;height:120mm;"),
+                      ("plain-fixed", "height:120mm;")):
         src = write(os.path.join(work, name + ".html"),
                     '<style>@page{size:A5;margin:15mm}'
                     f'body{{{css}font-family:sans-serif}}</style>'
@@ -101,13 +102,96 @@ def main():
         out = os.path.join(work, name + ".pdf")
         WebKitEngine().render(src, out)
         placed[name] = word_boxes(out)
-    xs = {name: {(round(float(w[0])), round(float(w[2]))) for page in pages for w in page}
-          for name, pages in placed.items()}
     c.check("multi-column body prints as one column across pages",
-            len(placed["cols"]) >= 2 and xs["cols"] == xs["plain"],
-            f"{len(placed['cols'])}p, only with columns: {sorted(xs['cols'] - xs['plain'])[:4]}")
-    count = sum(map(len, placed["cols"]))
-    c.check("multi-column body keeps all its words", count >= 12 * 80, f"{count} words")
+            len(placed["cols"]) >= 2 and placed["cols"] == placed["plain"],
+            f"{len(placed['cols'])}p {sum(map(len, placed['cols']))} words, "
+            f"plain {len(placed['plain'])}p {sum(map(len, placed['plain']))}")
+    count = sum(map(len, placed["cols-fixed"]))
+    c.check("issue10: a fixed-height multi-column body keeps all its words",
+            count == 12 * 80 and placed["cols-fixed"] == placed["plain-fixed"], f"{count} words")
+
+    # A5 with 15mm margins: the content box runs from y=42.5pt to y=552.8pt. A
+    # line box may stick out by its leading, a cut line by half its height.
+    for css in ("column-count:2", "column-width:60mm", "column-count:1"):
+        src = write(os.path.join(work, "cut.html"),
+                    '<style>@page{size:A5;margin:15mm}body{font-family:sans-serif}'
+                    f'div{{{css}}}</style><body><div>{para}</div></body>')
+        out = os.path.join(work, "cut.pdf")
+        WebKitEngine().render(src, out)
+        words = [w for page in word_boxes(out) for w in page]
+        cut = [w for w in words if w[1] < 41 or w[3] > 554.5]
+        c.check(f"issue26: {css} cuts no line at a page break",
+                not cut and len(words) == 12 * 80, f"{len(words)} words, {len(cut)} cut")
+
+    # Entering print must keep a multi-column box's content: an <object> that is
+    # attached anew loads again and prints blank.
+    write(os.path.join(work, "inner.html"), "<body>OBJTEXT</body>")
+    src = write(os.path.join(work, "object.html"),
+                '<div style="column-count:2"><p>BEFORE</p>'
+                '<object type="text/html" data="inner.html" width=300 height=80></object>'
+                '<p>AFTER</p></div>')
+    out = os.path.join(work, "object.pdf")
+    WebKitEngine().render(src, out)
+    text = " ".join(" ".join(pdf_page_texts(out)).split())
+    c.check("issue26: an <object> in a multi-column box prints",
+            text == "BEFORE OBJTEXT AFTER", text)
+
+    # The columns come back on screen: beforeprint of the second print sees them.
+    src = write(os.path.join(work, "screen.html"),
+                '<div style="column-count:2"><p>ONE</p><p style="break-before:column">TWO</p></div>'
+                '<p id=log></p><script>let n = 0; addEventListener("beforeprint", () => {'
+                'const [a, b] = [...document.querySelectorAll("div p")].map(p => p.getBoundingClientRect().left);'
+                'document.getElementById("log").textContent += ` print${++n}:${b > a + 100 ? "columns" : "stacked"}`;'
+                '})</script>')
+    out = os.path.join(work, "screen.pdf")
+    session = WebKitSession(js=True)
+    try:
+        session.render(src, out)
+        session.print_loaded(out)
+    finally:
+        session.close()
+    text = " ".join(" ".join(pdf_page_texts(out)).split())
+    c.check("issue26: columns return on screen after a print",
+            "print1:columns print2:columns" in text, text)
+
+    # Removing the columns puts each column-span:all box back where it was, in
+    # print and, after it, on screen. (SIDE is a float or
+    # abspos box; its place in the text order is not checked.)
+    side = '<i style="%s">SIDE</i>'
+    spans = {
+        "between blocks": ('<p>A</p><h2>S1</h2><h2>S2</h2><p>B</p><section><p>C</p><h2>S3</h2>'
+                           '<p>D</p></section>', "A S1 S2 B C S3 D"),
+        "before text": "<h2>S1</h2>A <b>B</b> C|S1 A B C".split("|"),
+        "after text, before a float": (f'A<h2>S1</h2>{side % "float:right"}B<h2>S2</h2>C', "A S1 B S2 C"),
+        "after text, before an abspos box": (f'A<h2>S1</h2>{side % "position:absolute"}<p>B</p>', "A S1 B"),
+        "in a nested multi-column box": ('<p>A</p><div>B<h2>S1</h2>C</div><h2>S2</h2>D', "A B S1 C S2 D"),
+        "in a multi-column box two levels down": (
+            "<p>A</p><div>B<div>C<h2>S1</h2>D</div><h2>S2</h2>E</div>F", "A B C S1 D S2 E F"),
+    }
+    session = WebKitSession(js=True)
+    try:
+        for reset in ("", "@media print{div{columns:auto!important}}"):
+            for name, (body, want) in spans.items():
+                src = write(os.path.join(work, "span.html"),
+                            '<style>div{column-count:2}h2{column-span:all}'
+                            f'{reset}</style><div>{body}</div><p id=log></p><script>'
+                            'let first; addEventListener("beforeprint", () => {'
+                            'const w = document.createTreeWalker(document.querySelector("div"), 4), at = [];'
+                            'for (let n; (n = w.nextNode());) { const r = document.createRange();'
+                            'r.selectNodeContents(n); const b = r.getBoundingClientRect(); at.push([b.left, b.top]); }'
+                            'const now = JSON.stringify(at); document.getElementById("log").textContent ='
+                            ' !first ? "once" : now === first ? "same" : "moved"; first ??= now; })</script>')
+                out = os.path.join(work, "span.pdf")
+                texts = []
+                session.render(src, out)
+                for _ in range(2):
+                    texts.append("".join("".join(pdf_page_texts(out)).split()).replace("SIDE", ""))
+                    session.print_loaded(out)
+                c.check(f"issue26: column-span box {name} keeps its place"
+                        + (" (@media print reset)" if reset else ""),
+                        texts == [want.replace(" ", "") + end for end in ("once", "same")], texts)
+    finally:
+        session.close()
 
     vwords = " ".join(f"B{i}" for i in range(1, 21))
     vwrap = write(os.path.join(work, "vwrap.html"),

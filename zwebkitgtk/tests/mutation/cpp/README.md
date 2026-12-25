@@ -160,3 +160,23 @@ for the dump, and a dump slower than the load timeout makes the check fail with
 `load timed out` instead.
 
 The header is widely included, so this mutant rebuilds most of WebCore.
+
+## 14. Multi-column flow in print (`14-multicol-print-flow.patch`)
+
+`Source/WebCore/rendering/RenderBlockFlow.cpp`: `willCreateColumns` no longer
+returns false while printing, undoing patch 0072. Caught by
+`render/test_vertical.py` (`issue26: column-count:2 cuts no line at a page
+break`).
+
+Why: print forces one column, and a one-column flow is a single tall column
+whose lines are not pushed to the next page, so the page edge cuts them.
+
+## 15. Position of column-span boxes (`15-multicol-spanner-position.patch`)
+
+`Source/WebCore/rendering/updating/RenderTreeBuilderMultiColumn.cpp`:
+`destroyFragmentedFlow` puts each `column-span: all` box last in its parent, not
+where its placeholder was. Caught by `render/test_vertical.py` (`issue26:
+column-span box ... keeps its place`).
+
+Why: entering print removes the flow of every multi-column box, so a heading
+that spans the columns would print after the text that follows it.
