@@ -884,6 +884,12 @@ else ()
     )
 endif ()
 
+# ZWebKitGTK: without this, SkPDF embeds whole font files.
+if (TARGET HarfBuzz::Subset)
+    target_link_libraries(Skia PRIVATE HarfBuzz::Subset HarfBuzz::HarfBuzz)
+    target_compile_definitions(Skia PRIVATE SK_PDF_USE_HARFBUZZ_SUBSET)
+endif ()
+
 if (USE_SKIA_OPENTYPE_SVG)
     find_package(EXPAT)
     if (NOT EXPAT_FOUND)

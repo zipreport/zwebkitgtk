@@ -1,0 +1,15 @@
+# mutation: 16-pdf-webfont-unpacked
+# a WOFF font that cannot be subsetted is embedded as it is (part of patch 0073 undone)
+# revert with: patch -p1 -R < 16-pdf-webfont-unpacked.patch
+diff --git a/Source/ThirdParty/skia/src/pdf/SkPDFFont.cpp b/Source/ThirdParty/skia/src/pdf/SkPDFFont.cpp
+--- a/Source/ThirdParty/skia/src/pdf/SkPDFFont.cpp
++++ b/Source/ThirdParty/skia/src/pdf/SkPDFFont.cpp
+@@ -548,7 +548,7 @@
+         if (subsetFontData) {
+             subsetFontAsset = SkMemoryStream::Make(std::move(subsetFontData));
+         } else if (SkToBool(metrics.fFlags & SkAdvancedTypefaceMetrics::kAltDataFormat_FontFlag)) {
+-            subsetFontAsset = make_truetype_stream(typeface);
++            subsetFontAsset = std::move(fontAsset);
+         } else {
+             // If subsetting fails, fall back to original font data.
+             subsetFontAsset = std::move(fontAsset);

@@ -37,6 +37,7 @@
 #include "include/core/SkTypeface.h"
 #include "include/docs/SkPDFDocument.h"
 #include "include/effects/SkDashPathEffect.h"
+#include "include/private/SkAlign.h"
 #include "include/private/SkDebug.h"
 #include "include/private/SkTPin.h"
 #include "include/private/SkTemplates.h"
@@ -44,6 +45,7 @@
 #include "src/core/SkBitmaskEnum.h"
 #include "src/core/SkDescriptor.h"
 #include "src/core/SkDevice.h"
+#include "src/core/SkEndian.h"
 #include "src/core/SkGlyph.h"
 #include "src/core/SkMask.h"
 #include "src/core/SkMaskFilterBase.h"
@@ -61,10 +63,12 @@
 #include "src/pdf/SkPDFSubsetFont.h"
 #include "src/pdf/SkPDFType1Font.h"
 #include "src/pdf/SkPDFUtils.h"
+#include "src/sfnt/SkOTUtils.h"
 
 #include <limits.h>
 #include <algorithm>
 #include <cstddef>
+#include <cstring>
 #include <initializer_list>
 #include <memory>
 #include <optional>
@@ -442,6 +446,76 @@ void SkPDFFont::PopulateCommonFontDescriptor(SkPDFDict* descriptor,
 //  Type0Font
 ///////////////////////////////////////////////////////////////////////////////
 
+// ZWebKitGTK: the whole font as a plain TrueType file, for data in another container (WOFF, WOFF2),
+// which PDF readers cannot read.
+static std::unique_ptr<SkStreamAsset> make_truetype_stream(const SkTypeface& typeface) {
+    constexpr SkFontTableTag kHead = SkSetFourByteTag('h', 'e', 'a', 'd');
+    constexpr size_t kCheckSumAdjustmentOffset = 8;
+
+    std::vector<SkFontTableTag> tags(std::max(typeface.countTables(), 0));
+    tags.resize(std::max(typeface.readTableTags({tags.data(), tags.size()}), 0));
+    std::sort(tags.begin(), tags.end());
+
+    std::vector<sk_sp<SkData>> tables;
+    size_t size = 12 + 16 * tags.size();
+    for (SkFontTableTag tag : tags) {
+        sk_sp<SkData> table = typeface.copyTableData(tag);
+        if (!table || (tag == kHead && table->size() < kCheckSumAdjustmentOffset + 4)) {
+            return nullptr;
+        }
+        size += SkAlign4(table->size());
+        tables.push_back(std::move(table));
+    }
+    if (tables.empty() || !SkTFitsIn<uint32_t>(size)) {
+        return nullptr;
+    }
+
+    sk_sp<SkData> file = SkData::MakeZeroInitialized(size);
+    char* base = static_cast<char*>(file->writable_data());
+    auto put16 = [base](size_t offset, size_t value) {
+        uint16_t big = SkEndian_SwapBE16(SkTo<uint16_t>(value));
+        memcpy(base + offset, &big, sizeof(big));
+    };
+    auto put32 = [base](size_t offset, uint32_t value) {
+        uint32_t big = SkEndian_SwapBE32(value);
+        memcpy(base + offset, &big, sizeof(big));
+    };
+    auto checksum = [base](size_t offset, size_t length) {
+        return SkOTUtils::CalcTableChecksum(reinterpret_cast<SK_OT_ULONG*>(base + offset), length);
+    };
+
+    size_t entrySelector = 0;
+    while ((size_t(2) << entrySelector) <= tables.size()) {
+        ++entrySelector;
+    }
+    const size_t searchRange = size_t(16) << entrySelector;
+    put32(0, 0x00010000);
+    put16(4, tables.size());
+    put16(6, searchRange);
+    put16(8, entrySelector);
+    put16(10, tables.size() * 16 - searchRange);
+
+    size_t offset = 12 + 16 * tables.size();
+    size_t adjustmentOffset = 0;
+    for (size_t i = 0; i < tables.size(); ++i) {
+        memcpy(base + offset, tables[i]->data(), tables[i]->size());
+        if (tags[i] == kHead) {
+            adjustmentOffset = offset + kCheckSumAdjustmentOffset;
+            put32(adjustmentOffset, 0);
+        }
+        const size_t entry = 12 + 16 * i;
+        put32(entry, tags[i]);
+        put32(entry + 4, checksum(offset, tables[i]->size()));
+        put32(entry + 8, SkToU32(offset));
+        put32(entry + 12, SkToU32(tables[i]->size()));
+        offset += SkAlign4(tables[i]->size());
+    }
+    if (adjustmentOffset) {
+        put32(adjustmentOffset, 0xB1B0AFBA - checksum(0, size));
+    }
+    return SkMemoryStream::Make(std::move(file));
+}
+
 static void emit_subset_type0(const SkPDFFont& font, SkPDFDocument* doc) {
     const SkTypeface& typeface = font.strike().fPath.fStrikeSpec.typeface();
     const SkAdvancedTypefaceMetrics* metricsPtr = SkPDFFont::GetMetrics(typeface, doc);
@@ -473,15 +547,19 @@ static void emit_subset_type0(const SkPDFFont& font, SkPDFDocument* doc) {
         std::unique_ptr<SkStreamAsset> subsetFontAsset;
         if (subsetFontData) {
             subsetFontAsset = SkMemoryStream::Make(std::move(subsetFontData));
+        } else if (SkToBool(metrics.fFlags & SkAdvancedTypefaceMetrics::kAltDataFormat_FontFlag)) {
+            subsetFontAsset = make_truetype_stream(typeface);
         } else {
             // If subsetting fails, fall back to original font data.
             subsetFontAsset = std::move(fontAsset);
         }
-        std::unique_ptr<SkPDFDict> streamDict = SkPDFMakeDict();
-        streamDict->insertInt("Length1", subsetFontAsset->getLength());
-        descriptor->insertRef("FontFile2",
-                              SkPDFStreamOut(std::move(streamDict), std::move(subsetFontAsset),
-                                             doc, SkPDFSteamCompressionEnabled::Yes));
+        if (subsetFontAsset) {
+            std::unique_ptr<SkPDFDict> streamDict = SkPDFMakeDict();
+            streamDict->insertInt("Length1", subsetFontAsset->getLength());
+            descriptor->insertRef("FontFile2",
+                                  SkPDFStreamOut(std::move(streamDict), std::move(subsetFontAsset),
+                                                 doc, SkPDFSteamCompressionEnabled::Yes));
+        }
     } else if (type == SkAdvancedTypefaceMetrics::kType1CID_Font) {
         std::unique_ptr<SkPDFDict> streamDict = SkPDFMakeDict();
         streamDict->insertName("Subtype", "CIDFontType0C");
