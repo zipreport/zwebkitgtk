@@ -26,7 +26,7 @@ branches for superseded releases.
 | Build platform | Ubuntu 24.04 container (`zwebkitgtk/Dockerfile`), PATH/Docker build |
 | Compiler / build | GCC 13, CMake, Ninja, Skia/PDF print backend (WebKitGTK default) |
 | Optional ABI | GTK 3 / WebKitGTK 4.1 (`GTK4=OFF`) builds, but is not validated by the fork's tests/CI |
-| Python bindings | `zipreport/pyzwebkitgtk` 0.3.0, which requires r3 or later (PyGObject + GTK 4 + WebKit 6.0 typelib) |
+| Python bindings | `zipreport/pyzwebkitgtk` 0.4.0, which requires r4 or later (PyGObject + GTK 4 + WebKit 6.0 typelib) |
 
 The fork does **not** change the WebKitGTK 6.0 ABI: soname, GI namespace,
 helper process names, injected bundle path and `pkg-config` name stay compatible
@@ -106,7 +106,7 @@ public issue.
 | Library load errors (ICUs, GTK) | `LD_LIBRARY_PATH` missing the build's `lib/`; use the build image (Ubuntu 24.04) rather than a mismatched host |
 | JavaScript/Paged.js never finishes | Helper/injected-bundle mismatch between build and staged runtime; re-run staging from the same build tree |
 | Margin boxes/footnotes missing | `ZWebKitPagedMedia` disabled, or a superseded/incorrect patch build; verify manifest/version |
-| `target-counter()` leaves placeholders or is blank | Use the current release (`zwebkitgtk-2.54.5-r5`) and a consumer that performs the two-pass override (pyzwebkitgtk 0.3.0 `Renderer`); check the page-map dump |
+| `target-counter()` leaves placeholders or is blank | Use the current release (`zwebkitgtk-2.54.5-r5`) and a consumer that performs the two-pass override (pyzwebkitgtk 0.4.0 `Renderer`); check the page-map dump |
 | Footnotes scaled very small / truncated | Bottom margin below the supported 8.5 mm band, or a very long note with no minimum scale; see limitations below |
 
 ## Known limitations
