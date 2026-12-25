@@ -9,7 +9,7 @@ small, rebasable, and (where possible) upstreamable.
 - `PIN` = **2.54.5** — the **only supported line**. 2.52.6 support was dropped.
 - Fork: `zipreport/zwebkitgtk`.
 - Release tags are `zwebkitgtk-<version>-rN`; the current release is
-  `zwebkitgtk-2.54.5-r5` (71 patches). The fork's `.github/workflows/verify.yml`
+  `zwebkitgtk-2.54.5-r6` (72 patches). The fork's `.github/workflows/verify.yml`
   verifies the series against `PIN`; build via `GTK4=ON ./build.sh`.
 
 ## Branches (fork = code review surface)
@@ -43,15 +43,16 @@ Verification: the regenerated series applies to pristine 2.54.5 with zero
 rejects, reproduces the tree byte-for-byte, `regen.sh --check` reports 52 files
 / 115 hunks (69 patches), and all C++ mutation patches apply.
 
-The fork history carries the logical delta commits of the 71-patch series on the 2.54.5 snapshot
+The fork history carries the logical delta commits of the 72-patch series on the 2.54.5 snapshot
 (`master` and `zwebkitgtk/paged-media-2.54`); the previous 68-patch state is
 preserved as `zwebkitgtk-2.54.5-r1`; `upstream` and
 `webkitgtk-2.54.5` point at the pristine snapshot, `zwebkitgtk-2.54.5-r2` tags
 the 69-patch tree (patch 0069: target-counter measure-only pass), and
 `zwebkitgtk-2.54.5-r3` tags the 70-patch tree (patch 0070: embedder print
 settings), `zwebkitgtk-2.54.5-r4` tags the 71-patch tree (patch 0071:
-CSSOM edits next to an `@page` rule), and `zwebkitgtk-2.54.5-r5` tags the current
-71-patch tree (renamed environment variables and setting).
+CSSOM edits next to an `@page` rule), `zwebkitgtk-2.54.5-r5` tags the 71-patch
+tree (renamed environment variables and setting), and `zwebkitgtk-2.54.5-r6` tags
+the current 72-patch tree (patch 0072: no multi-column flow in print).
 
 **Historical: rebase to 2.54.1 (performed)
 
