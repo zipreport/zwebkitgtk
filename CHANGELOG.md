@@ -6,6 +6,15 @@ All notable changes to **ZWebKitGTK** are recorded here. Versions are
 
 ## Unreleased
 
+- **PDFs embed only the glyphs they use (patch 0073, #31).** TrueType fonts used
+  to be embedded whole: one letter of DejaVu Sans made a 384 KB PDF, now 5 KB. A
+  font that forbids subsetting, or cannot be subsetted, is still embedded whole.
+  Static TrueType web fonts in WOFF and WOFF2 format are now embedded as fonts too,
+  instead of being drawn as Type 3 glyphs.
+- **New dependency:** HarfBuzz 4.4.0 or later with its subset library. If you
+  copy the libraries out of the image, or install its runtime packages by hand,
+  add `libharfbuzz-subset0`.
+
 ## zwebkitgtk-2.54.5-r6 — 2026-12-25
 
 Fork revision 6 (72 patches, 58 files, 132 hunks) on upstream **WebKitGTK 2.54.5**.

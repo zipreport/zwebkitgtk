@@ -1,0 +1,226 @@
+diff --git a/Source/ThirdParty/skia/CMakeLists.txt b/Source/ThirdParty/skia/CMakeLists.txt
+index 43ff2e4b43097569f2835479bc90e17636459f25..2f2c5164c8a919c760c9152258b2b059e5285d2c 100644
+--- a/Source/ThirdParty/skia/CMakeLists.txt
++++ b/Source/ThirdParty/skia/CMakeLists.txt
+@@ -884,6 +884,12 @@ else ()
+     )
+ endif ()
+ 
++# ZWebKitGTK: without this, SkPDF embeds whole font files.
++if (TARGET HarfBuzz::Subset)
++    target_link_libraries(Skia PRIVATE HarfBuzz::Subset HarfBuzz::HarfBuzz)
++    target_compile_definitions(Skia PRIVATE SK_PDF_USE_HARFBUZZ_SUBSET)
++endif ()
++
+ if (USE_SKIA_OPENTYPE_SVG)
+     find_package(EXPAT)
+     if (NOT EXPAT_FOUND)
+diff --git a/Source/ThirdParty/skia/src/pdf/SkPDFFont.cpp b/Source/ThirdParty/skia/src/pdf/SkPDFFont.cpp
+index 8c3306e4254d92b32e938d5d861d4a930cff14c6..5a8d0f6128eb236a10d739513cf3372a14413865 100644
+--- a/Source/ThirdParty/skia/src/pdf/SkPDFFont.cpp
++++ b/Source/ThirdParty/skia/src/pdf/SkPDFFont.cpp
+@@ -37,6 +37,7 @@
+ #include "include/core/SkTypeface.h"
+ #include "include/docs/SkPDFDocument.h"
+ #include "include/effects/SkDashPathEffect.h"
++#include "include/private/SkAlign.h"
+ #include "include/private/SkDebug.h"
+ #include "include/private/SkTPin.h"
+ #include "include/private/SkTemplates.h"
+@@ -44,6 +45,7 @@
+ #include "src/core/SkBitmaskEnum.h"
+ #include "src/core/SkDescriptor.h"
+ #include "src/core/SkDevice.h"
++#include "src/core/SkEndian.h"
+ #include "src/core/SkGlyph.h"
+ #include "src/core/SkMask.h"
+ #include "src/core/SkMaskFilterBase.h"
+@@ -61,10 +63,12 @@
+ #include "src/pdf/SkPDFSubsetFont.h"
+ #include "src/pdf/SkPDFType1Font.h"
+ #include "src/pdf/SkPDFUtils.h"
++#include "src/sfnt/SkOTUtils.h"
+ 
+ #include <limits.h>
+ #include <algorithm>
+ #include <cstddef>
++#include <cstring>
+ #include <initializer_list>
+ #include <memory>
+ #include <optional>
+@@ -442,6 +446,76 @@ void SkPDFFont::PopulateCommonFontDescriptor(SkPDFDict* descriptor,
+ //  Type0Font
+ ///////////////////////////////////////////////////////////////////////////////
+ 
++// ZWebKitGTK: the whole font as a plain TrueType file, for data in another container (WOFF, WOFF2),
++// which PDF readers cannot read.
++static std::unique_ptr<SkStreamAsset> make_truetype_stream(const SkTypeface& typeface) {
++    constexpr SkFontTableTag kHead = SkSetFourByteTag('h', 'e', 'a', 'd');
++    constexpr size_t kCheckSumAdjustmentOffset = 8;
++
++    std::vector<SkFontTableTag> tags(std::max(typeface.countTables(), 0));
++    tags.resize(std::max(typeface.readTableTags({tags.data(), tags.size()}), 0));
++    std::sort(tags.begin(), tags.end());
++
++    std::vector<sk_sp<SkData>> tables;
++    size_t size = 12 + 16 * tags.size();
++    for (SkFontTableTag tag : tags) {
++        sk_sp<SkData> table = typeface.copyTableData(tag);
++        if (!table || (tag == kHead && table->size() < kCheckSumAdjustmentOffset + 4)) {
++            return nullptr;
++        }
++        size += SkAlign4(table->size());
++        tables.push_back(std::move(table));
++    }
++    if (tables.empty() || !SkTFitsIn<uint32_t>(size)) {
++        return nullptr;
++    }
++
++    sk_sp<SkData> file = SkData::MakeZeroInitialized(size);
++    char* base = static_cast<char*>(file->writable_data());
++    auto put16 = [base](size_t offset, size_t value) {
++        uint16_t big = SkEndian_SwapBE16(SkTo<uint16_t>(value));
++        memcpy(base + offset, &big, sizeof(big));
++    };
++    auto put32 = [base](size_t offset, uint32_t value) {
++        uint32_t big = SkEndian_SwapBE32(value);
++        memcpy(base + offset, &big, sizeof(big));
++    };
++    auto checksum = [base](size_t offset, size_t length) {
++        return SkOTUtils::CalcTableChecksum(reinterpret_cast<SK_OT_ULONG*>(base + offset), length);
++    };
++
++    size_t entrySelector = 0;
++    while ((size_t(2) << entrySelector) <= tables.size()) {
++        ++entrySelector;
++    }
++    const size_t searchRange = size_t(16) << entrySelector;
++    put32(0, 0x00010000);
++    put16(4, tables.size());
++    put16(6, searchRange);
++    put16(8, entrySelector);
++    put16(10, tables.size() * 16 - searchRange);
++
++    size_t offset = 12 + 16 * tables.size();
++    size_t adjustmentOffset = 0;
++    for (size_t i = 0; i < tables.size(); ++i) {
++        memcpy(base + offset, tables[i]->data(), tables[i]->size());
++        if (tags[i] == kHead) {
++            adjustmentOffset = offset + kCheckSumAdjustmentOffset;
++            put32(adjustmentOffset, 0);
++        }
++        const size_t entry = 12 + 16 * i;
++        put32(entry, tags[i]);
++        put32(entry + 4, checksum(offset, tables[i]->size()));
++        put32(entry + 8, SkToU32(offset));
++        put32(entry + 12, SkToU32(tables[i]->size()));
++        offset += SkAlign4(tables[i]->size());
++    }
++    if (adjustmentOffset) {
++        put32(adjustmentOffset, 0xB1B0AFBA - checksum(0, size));
++    }
++    return SkMemoryStream::Make(std::move(file));
++}
++
+ static void emit_subset_type0(const SkPDFFont& font, SkPDFDocument* doc) {
+     const SkTypeface& typeface = font.strike().fPath.fStrikeSpec.typeface();
+     const SkAdvancedTypefaceMetrics* metricsPtr = SkPDFFont::GetMetrics(typeface, doc);
+@@ -473,15 +547,19 @@ static void emit_subset_type0(const SkPDFFont& font, SkPDFDocument* doc) {
+         std::unique_ptr<SkStreamAsset> subsetFontAsset;
+         if (subsetFontData) {
+             subsetFontAsset = SkMemoryStream::Make(std::move(subsetFontData));
++        } else if (SkToBool(metrics.fFlags & SkAdvancedTypefaceMetrics::kAltDataFormat_FontFlag)) {
++            subsetFontAsset = make_truetype_stream(typeface);
+         } else {
+             // If subsetting fails, fall back to original font data.
+             subsetFontAsset = std::move(fontAsset);
+         }
+-        std::unique_ptr<SkPDFDict> streamDict = SkPDFMakeDict();
+-        streamDict->insertInt("Length1", subsetFontAsset->getLength());
+-        descriptor->insertRef("FontFile2",
+-                              SkPDFStreamOut(std::move(streamDict), std::move(subsetFontAsset),
+-                                             doc, SkPDFSteamCompressionEnabled::Yes));
++        if (subsetFontAsset) {
++            std::unique_ptr<SkPDFDict> streamDict = SkPDFMakeDict();
++            streamDict->insertInt("Length1", subsetFontAsset->getLength());
++            descriptor->insertRef("FontFile2",
++                                  SkPDFStreamOut(std::move(streamDict), std::move(subsetFontAsset),
++                                                 doc, SkPDFSteamCompressionEnabled::Yes));
++        }
+     } else if (type == SkAdvancedTypefaceMetrics::kType1CID_Font) {
+         std::unique_ptr<SkPDFDict> streamDict = SkPDFMakeDict();
+         streamDict->insertName("Subtype", "CIDFontType0C");
+diff --git a/Source/cmake/FindHarfBuzz.cmake b/Source/cmake/FindHarfBuzz.cmake
+index 6dd9b8b32b31f71a94d029049d26b2791c93836c..44dcb87ebcef09957922bce1bd0590f1131e50f1 100644
+--- a/Source/cmake/FindHarfBuzz.cmake
++++ b/Source/cmake/FindHarfBuzz.cmake
+@@ -46,6 +46,9 @@ Imported Targets
+ ``HarfBuzz::ICU``
+   The HarfBuzz ICU library, if found.
+ 
++``HarfBuzz::Subset``
++  The HarfBuzz subset library, if requested and found.
++
+ Result Variables
+ ^^^^^^^^^^^^^^^^
+ 
+@@ -134,6 +137,24 @@ if ("ICU" IN_LIST HarfBuzz_FIND_COMPONENTS)
+     endif ()
+ endif ()
+ 
++if ("Subset" IN_LIST HarfBuzz_FIND_COMPONENTS)
++    pkg_check_modules(PC_HARFBUZZ_SUBSET QUIET harfbuzz-subset)
++
++    find_library(HarfBuzz_Subset_LIBRARY
++        NAMES ${HarfBuzz_Subset_NAMES} harfbuzz-subset
++        HINTS ${PC_HARFBUZZ_SUBSET_LIBDIR} ${PC_HARFBUZZ_SUBSET_LIBRARY_DIRS}
++    )
++
++    if (HarfBuzz_Subset_LIBRARY)
++        list(APPEND HarfBuzz_LIBS_FOUND "Subset: ${HarfBuzz_Subset_LIBRARY}")
++    else ()
++        if (HarfBuzz_FIND_REQUIRED_Subset)
++           set(_HarfBuzz_REQUIRED_LIBS_FOUND OFF)
++        endif ()
++        list(APPEND HarfBuzz_LIBS_NOT_FOUND "Subset")
++    endif ()
++endif ()
++
+ # Workaround https://github.com/harfbuzz/harfbuzz/pull/4562
+ if (HarfBuzz_INCLUDE_DIR AND EXISTS "${HarfBuzz_INCLUDE_DIR}/hb-features.h")
+     list(APPEND HarfBuzz_COMPILE_OPTIONS "-DHAVE_HB_FEATURES_H")
+@@ -180,11 +201,21 @@ if (HarfBuzz_ICU_LIBRARY AND NOT TARGET HarfBuzz::ICU)
+     )
+ endif ()
+ 
++if (HarfBuzz_Subset_LIBRARY AND NOT TARGET HarfBuzz::Subset)
++    add_library(HarfBuzz::Subset UNKNOWN IMPORTED GLOBAL)
++    set_target_properties(HarfBuzz::Subset PROPERTIES
++        IMPORTED_LOCATION "${HarfBuzz_Subset_LIBRARY}"
++        INTERFACE_COMPILE_OPTIONS "${HarfBuzz_COMPILE_OPTIONS}"
++        INTERFACE_INCLUDE_DIRECTORIES "${HarfBuzz_INCLUDE_DIR}"
++    )
++endif ()
++
+ mark_as_advanced(
+     HarfBuzz_INCLUDE_DIR
+     HarfBuzz_ICU_INCLUDE_DIR
+     HarfBuzz_LIBRARY
+     HarfBuzz_ICU_LIBRARY
++    HarfBuzz_Subset_LIBRARY
+ )
+ 
+ if (HarfBuzz_FOUND)
+diff --git a/Source/cmake/OptionsGTK.cmake b/Source/cmake/OptionsGTK.cmake
+index f264efe8ee31053ec5ead607c90a97f9a539436b..56c985fd8b40278387184ba1c5218b43e9b4fd0b 100644
+--- a/Source/cmake/OptionsGTK.cmake
++++ b/Source/cmake/OptionsGTK.cmake
+@@ -16,7 +16,7 @@ find_package(Cairo 1.16.0 REQUIRED)
+ find_package(LibGcrypt 1.7.0 REQUIRED)
+ find_package(Soup3 3.0.0 REQUIRED)
+ find_package(Tasn1 REQUIRED)
+-find_package(HarfBuzz 2.7.4 REQUIRED COMPONENTS ICU)
++find_package(HarfBuzz 4.4.0 REQUIRED COMPONENTS ICU Subset)
+ find_package(ICU 70.1 REQUIRED COMPONENTS data i18n uc)
+ find_package(JPEG REQUIRED)
+ find_package(Epoxy 1.5.4 REQUIRED)
