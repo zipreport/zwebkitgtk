@@ -6,6 +6,19 @@ All notable changes to **ZWebKitGTK** are recorded here. Versions are
 
 ## Unreleased
 
+- **Multi-column content no longer loses or cuts text in print (patch 0072,
+  #26, #10).** A box with `column-count` or `column-width` still prints as one
+  column, but now breaks across pages as the same box without columns does:
+  - the text line at a page break is no longer cut in half and printed on both
+    pages;
+  - content that overflows a `height` or `max-height` continues on the next
+    pages, and the document no longer shrinks to fit it. `overflow: hidden`
+    still clips it.
+  Such documents can break pages at other places than before. Nothing to
+  configure.
+- `column-span: all` boxes stay in place when `@media print` removes the columns.
+  They used to print after the rest of their container's content.
+
 ## zwebkitgtk-2.54.5-r5 — 2026-12-21
 
 Fork revision 5 (71 patches, 55 files, 126 hunks) on upstream **WebKitGTK 2.54.5**.

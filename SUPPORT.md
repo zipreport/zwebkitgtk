@@ -118,9 +118,7 @@ The complete implemented-CSS and gap reference is
   in the current solver (no gateable difference measured).
 - Multi-column and tiled footnote shapes fall back to the bottom-margin path;
   print forces one column for body layout.
-- Multi-column content prints as one column. When it overflows a `height` or
-  `max-height` set on its container, the whole printed document shrinks and part
-  of that content can be missing from the PDF. Leave both unset (#10).
+- Multi-column content prints as one column.
 - Footnote band scaling: at/above an 8.5 mm bottom margin a long note is scaled
   to fit (no minimum scale, logged); below 8.5 mm the tail is truncated. A
   supported note longer than a page continues for up to four continuation parts;

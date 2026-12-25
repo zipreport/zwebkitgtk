@@ -1,0 +1,15 @@
+# mutation: 15-multicol-spanner-position
+# removing the columns puts column-span boxes last in their parent (part of patch 0072 undone)
+# revert with: patch -p1 -R < 15-multicol-spanner-position.patch
+diff --git a/Source/WebCore/rendering/updating/RenderTreeBuilderMultiColumn.cpp b/Source/WebCore/rendering/updating/RenderTreeBuilderMultiColumn.cpp
+--- a/Source/WebCore/rendering/updating/RenderTreeBuilderMultiColumn.cpp
++++ b/Source/WebCore/rendering/updating/RenderTreeBuilderMultiColumn.cpp
+@@ -366,7 +366,7 @@
+             CheckedPtr parent = placeholders[i]->parent();
+             SingleThreadWeakPtr<RenderObject> nextSibling = placeholders[i]->nextSibling();
+             m_builder.destroy(*placeholders[i], CanCollapseAnonymousBlock::No);
+-            m_builder.attach(*parent, WTF::move(detachedSpanners[i]), nextSibling.get());
++            m_builder.attach(*parent, WTF::move(detachedSpanners[i]), nullptr);
+         }
+     }
+     // It gets the content now that the spanners are in it.

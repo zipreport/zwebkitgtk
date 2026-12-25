@@ -242,12 +242,16 @@ placeholder text.
   side margin boxes and the footnote band follow the page writing mode.
 - Page content supports WebKit layout features such as ruby, upright text
   orientation (`text-orientation: upright`) and bidi in vertical writing.
-- Multi-column content (`column-count`, `column-fill`) prints as one column
-  (#10). When its content overflows a `height` or `max-height` set on the
-  container, the whole printed document shrinks and part of that content can be
-  missing from the PDF; with `overflow: hidden` the document keeps its size and
-  the overflow is clipped. Leave `height` and `max-height` unset on multi-column
-  content. (Measured in horizontal writing.)
+- Multi-column content (`column-count`, `column-width`) prints as one column,
+  and breaks across pages as the same box without columns does: lines are not
+  cut at the page edge (#26), and content that overflows a `height` or
+  `max-height` continues on the next pages (#10), unless `overflow` clips it.
+  `column-span: all` boxes print in place. Some traces of the columns remain:
+  neither the multi-column box nor a `column-span: all` box collapses its margins
+  with its children's; a multi-column box that shrinks to fit its content (a
+  float or table cell, for example) is sized for all its columns; and CSS
+  counters and footnotes number `column-span: all` boxes out of order. On screen,
+  a multi-column box that scrolls sideways is back at its start after a print.
 
 **Gaps:** upright typography *inside margin boxes* is not implemented; vertical
 margin boxes/footnotes rotate with the page writing mode and wrap into
@@ -284,7 +288,7 @@ fixes. See [`zwebkitgtk/README.md`](zwebkitgtk/README.md) and
 | target-counter | `attr(href)` + `page` in `::before/::after` rules, two-pass, measure-only pass | anchor/href/page only; whole-content override; no `target-text`/`target-counters`/`leader`; margin boxes not supported |
 | Footnotes | calls/markers, numbering resets, styles/images/insets, reservation, continuation (4 parts), RTL/bidi, vertical band | `line`/`block` = `auto`; no column-wise/tiled note areas; <8.5 mm truncation; no min scale for long notes; fallback overprints margin boxes; call/pagination non-convergence falls back; `@footnote`/`footnote-display` not implemented |
 | Writing modes | vertical page layout, rotated boxes, vertical footnotes, ruby/upright/bidi content | upright typography inside vertical margin boxes not implemented |
-| Tiling / multi-column | — | multi-column content prints as one column; overflowing a `height`/`max-height` shrinks the document and can lose content (#10); wide content clips to one tile; tiled/column-wise footnotes fallback |
+| Tiling / multi-column | — | multi-column content prints as one column; wide content clips to one tile; tiled/column-wise footnotes fallback |
 | Upstream | based on WebKitGTK 2.54.5 | upstream limitations apply; fork upstreaming is optional/not required |
 
 For runtime/support information see [SUPPORT.md](SUPPORT.md); for release

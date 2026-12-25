@@ -28,6 +28,7 @@
 #include "RenderChildIterator.h"
 #include "RenderElementInlines.h"
 #include "RenderInline.h"
+#include "RenderDescendantIterator.h"
 #include "RenderMultiColumnFlow.h"
 #include "RenderMultiColumnSet.h"
 #include "RenderMultiColumnSpannerPlaceholder.h"
@@ -324,18 +325,21 @@ void RenderTreeBuilder::MultiColumn::destroyFragmentedFlow(RenderBlockFlow& flow
     multiColumnFlow.invalidateLineLayout(RenderBlockFlow::InvalidationReason::InternalMove);
 
     // Move spanners back to their original DOM position in the tree, and destroy the placeholders.
+    // ZWebKitGTK: a placeholder stays in the tree, to mark the position, until the content is
+    // back in the container: that move can merge or wrap the spanner's siblings. Entering print
+    // removes the flow of every multi-column box (LocalFrame::setPrinting).
     auto& spanners = multiColumnFlow.spannerMap();
-    Vector<RenderMultiColumnSpannerPlaceholder*> placeholdersToDelete;
-    for (auto spannerAndPlaceholder : spanners)
-        placeholdersToDelete.append(spannerAndPlaceholder.value.get());
-    Vector<std::pair<RenderElement*, RenderPtr<RenderObject>>> parentAndSpannerList;
-    for (auto* placeholder : placeholdersToDelete) {
-        auto* spannerOriginalParent = placeholder->parent();
-        if (spannerOriginalParent == &multiColumnFlow)
-            spannerOriginalParent = &flow;
-        // Detaching the spanner takes care of removing the placeholder (and merges the RenderMultiColumnSets).
+    Vector<SingleThreadWeakPtr<RenderMultiColumnSpannerPlaceholder>> placeholders;
+    for (auto& placeholder : descendantsOfType<RenderMultiColumnSpannerPlaceholder>(multiColumnFlow)) {
+        if (placeholder.spanner() && spanners.get(*placeholder.spanner()) == &placeholder)
+            placeholders.append(placeholder);
+    }
+    Vector<RenderPtr<RenderObject>> detachedSpanners;
+    for (auto& placeholder : placeholders) {
         auto* spanner = placeholder->spanner();
-        parentAndSpannerList.append(std::make_pair(spannerOriginalParent, m_builder.detach(*spanner->parent(), *spanner, WillBeDestroyed::No, CanCollapseAnonymousBlock::No)));
+        // Without its map entry, detaching the spanner leaves the placeholder alone (and merges the RenderMultiColumnSets).
+        spanners.remove(*spanner);
+        detachedSpanners.append(m_builder.detach(*spanner->parent(), *spanner, WillBeDestroyed::No, CanCollapseAnonymousBlock::No));
     }
     while (auto* columnSet = multiColumnFlow.firstMultiColumnSet())
         m_builder.destroy(*columnSet);
@@ -353,10 +357,25 @@ void RenderTreeBuilder::MultiColumn::destroyFragmentedFlow(RenderBlockFlow& flow
         return false;
     }();
     flow.setChildrenInline(!hasInitialBlockChild);
-    m_builder.moveAllChildren(multiColumnFlow, flow, RenderTreeBuilder::NormalizeAfterInsertion::Yes);
-    m_builder.destroy(multiColumnFlow);
-    for (auto& parentAndSpanner : parentAndSpannerList)
-        m_builder.attach(*parentAndSpanner.first, WTF::move(parentAndSpanner.second));
+    {
+        // An enclosing multi-column flow must not see the placeholders of the detached spanners.
+        auto restoreColumnSpannersScope = SetForScope { gRestoringColumnSpannersForContainer, true };
+        m_builder.moveAllChildren(multiColumnFlow, flow, RenderTreeBuilder::NormalizeAfterInsertion::Yes);
+        m_builder.destroy(multiColumnFlow);
+        for (size_t i = 0; i < placeholders.size(); ++i) {
+            CheckedPtr parent = placeholders[i]->parent();
+            SingleThreadWeakPtr<RenderObject> nextSibling = placeholders[i]->nextSibling();
+            m_builder.destroy(*placeholders[i], CanCollapseAnonymousBlock::No);
+            m_builder.attach(*parent, WTF::move(detachedSpanners[i]), nextSibling.get());
+        }
+    }
+    // It gets the content now that the spanners are in it.
+    SingleThreadWeakPtr<RenderObject> nextChild;
+    for (SingleThreadWeakPtr<RenderObject> child = flow.firstChild(); child; child = nextChild) {
+        nextChild = child->nextSibling();
+        if (CheckedPtr enclosingFlow = dynamicDowncast<RenderMultiColumnFlow>(child->enclosingFragmentedFlow()))
+            multiColumnDescendantInserted(*enclosingFlow, *child);
+    }
 }
 
 RenderObject* RenderTreeBuilder::MultiColumn::processPossibleSpannerDescendant(RenderMultiColumnFlow& flow, RenderObject*& subtreeRoot, RenderObject& descendant)

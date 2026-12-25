@@ -98,12 +98,15 @@
 #include "PaymentSession.h"
 #include "ProcessWarming.h"
 #include "RemoteFrame.h"
+#include "RenderBlockFlow.h"
+#include "RenderDescendantIterator.h"
 #include "RenderLayerCompositor.h"
 #include "RenderObjectInlines.h"
 #include "RenderTableCell.h"
 #include "RenderText.h"
 #include "RenderTextControl.h"
 #include "RenderTheme.h"
+#include "RenderTreeBuilder.h"
 #include "RenderView.h"
 #include "RenderWidgetInlines.h"
 #include "ResourceMonitor.h"
@@ -697,14 +700,39 @@ bool LocalFrame::requestDOMPasteAccess(DOMPasteAccessCategory pasteAccessCategor
     return false;
 }
 
+// ZWebKitGTK: a box with columns has a multi-column flow on screen and none in
+// print (RenderBlockFlow::willCreateColumns). Its style need not change between
+// the two, so add or remove the flow here. The box's content keeps its renderers:
+// rebuilding them would reload an <object>, which then prints blank.
+static void updateMultiColumnFlows(Document& document)
+{
+    CheckedPtr renderView = document.renderView();
+    if (!renderView)
+        return;
+    Vector<SingleThreadWeakPtr<RenderBlockFlow>> blocks;
+    for (auto& block : descendantsOfType<RenderBlockFlow>(*renderView)) {
+        if (block.multiColumnFlow() || block.style().specifiesColumns())
+            blocks.append(block);
+    }
+    // Descendants first, as RenderTreeUpdater does.
+    RenderTreeBuilder builder(*renderView);
+    for (auto& weakBlock : blocks | std::views::reverse) {
+        if (CheckedPtr block = weakBlock.get())
+            builder.updateAfterDescendants(*block);
+    }
+}
+
 void LocalFrame::setPrinting(bool printing, FloatSize pageSize, FloatSize originalPageSize, float maximumShrinkRatio, AdjustViewSize shouldAdjustViewSize, NotifyUIProcess notifyUIProcess)
 {
     if (!view() || !document())
         return;
 
+    bool printingChanged = printing != isPrinting();
     Frame::setPrinting(printing, pageSize, originalPageSize, maximumShrinkRatio, shouldAdjustViewSize, notifyUIProcess);
 
     RefPtr document = m_doc;
+    if (printingChanged)
+        updateMultiColumnFlows(*document);
     // In setting printing, we should not validate resources already cached for the document.
     // See https://bugs.webkit.org/show_bug.cgi?id=43704
     ResourceCacheValidationSuppressor validationSuppressor(document->cachedResourceLoader());

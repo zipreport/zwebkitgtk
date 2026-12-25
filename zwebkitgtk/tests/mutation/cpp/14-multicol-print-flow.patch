@@ -1,0 +1,15 @@
+# mutation: 14-multicol-print-flow
+# print creates the multi-column flow again (patch 0072 undone)
+# revert with: patch -p1 -R < 14-multicol-print-flow.patch
+diff --git a/Source/WebCore/rendering/RenderBlockFlow.cpp b/Source/WebCore/rendering/RenderBlockFlow.cpp
+--- a/Source/WebCore/rendering/RenderBlockFlow.cpp
++++ b/Source/WebCore/rendering/RenderBlockFlow.cpp
+@@ -479,7 +479,7 @@
+     // a one-column flow is a single tall column: its lines are not pushed to the
+     // next page, so the page edge cuts them. Lay the box out as a plain block.
+     // LocalFrame::setPrinting updates these boxes when printing starts and ends.
+-    if (document().printing())
++    if (false)
+         return false;
+ 
+     // column-axis with opposite writing direction initiates MultiColumnFlow.
