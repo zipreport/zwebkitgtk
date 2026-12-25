@@ -15,6 +15,9 @@ Three properties:
 3. **Warm reuse.** Rendering the same document twice in one session must not
    cost more the second time (per-print caches reset, no accumulation).
 
+The two comparisons use the fastest of ``SAMPLES`` renders: a real slowdown is in
+every sample, a scheduling stall only in the one it hits.
+
 Override the ceiling on a slow host with ``ZWEBKIT_PERF_CEILING_S``.
 """
 import os
@@ -29,6 +32,7 @@ from _common import Checker, gtk_init, pdf_pages, write  # noqa: E402
 
 CEILING = float(os.environ.get("ZWEBKIT_PERF_CEILING_S", "60"))
 SCALE_SLACK = 6.0
+SAMPLES = 3
 
 TEMPLATE = """<!doctype html><html><head><meta charset="utf-8"><style>
 @page { size: A4; margin: 18mm;
@@ -68,14 +72,18 @@ def main():
     try:
         out_s = os.path.join(work, "small.pdf")
         out_l = os.path.join(work, "large.pdf")
-        t_s = timed(session, small, out_s)
-        t_l = timed(session, large, out_l)
+        t_s = min(timed(session, small, out_s) for _ in range(SAMPLES))
+        first_l = timed(session, large, out_l)
         n_s, n_l = pdf_pages(out_s), pdf_pages(out_l)
 
         c.check("the scaling fixtures really differ in page count",
                 n_l >= 2 * n_s, f"{n_s} vs {n_l} pages")
         c.check(f"a {n_l}-page document renders under {CEILING:.0f}s",
-                t_l < CEILING, f"{t_l:.2f}s")
+                first_l < CEILING, f"{first_l:.2f}s")
+
+        out_l2 = os.path.join(work, "large2.pdf")
+        warm = [timed(session, large, out_l2) for _ in range(SAMPLES)]
+        t_l = min(first_l, *warm)
 
         # Linear growth would be n_l/n_s (~4x); allow 2x slack for fixed costs.
         budget = max(SCALE_SLACK * t_s, 0.5)
@@ -84,12 +92,11 @@ def main():
                 f"{t_l:.2f}s for {n_l}p vs {budget:.2f}s budget "
                 f"({t_s:.2f}s for {n_s}p)")
 
-        t_l2 = timed(session, large, os.path.join(work, "large2.pdf"))
-        n_l2 = pdf_pages(os.path.join(work, "large2.pdf"))
+        n_l2 = pdf_pages(out_l2)
         c.check("warm re-render keeps the same page count", n_l2 == n_l,
                 f"{n_l2} vs {n_l}")
         c.check("warm re-render does not get slower",
-                t_l2 <= t_l * 2.0 + 2.0, f"{t_l2:.2f}s after {t_l:.2f}s")
+                min(warm) <= first_l * 2.0 + 2.0, f"{min(warm):.2f}s after {first_l:.2f}s")
     finally:
         session.close()
 
