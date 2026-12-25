@@ -335,10 +335,12 @@ void NetworkProcessProxy::getNetworkProcessConnection(WebProcessProxy& webProces
     parameters.ignoreInvalidMessageForTesting = webProcessProxy.ignoreInvalidMessageForTesting();
 #endif
     parameters.sharedPreferencesForWebProcess = *webProcessProxy.sharedPreferencesForWebProcess();
-    for (Ref page : webProcessProxy.mainPages()) {
+    for (Ref page : webProcessProxy.pages()) {
         parameters.allowedWebPageProxyIdentifiers.append(page->identifier());
         if (page->configuration().shouldRelaxThirdPartyCookieBlocking() == ShouldRelaxThirdPartyCookieBlocking::Yes)
             parameters.pagesWithRelaxedThirdPartyCookieBlocking.append(page->identifier());
+    }
+    for (Ref page : webProcessProxy.mainPages()) {
         if (!page->corsDisablingPatterns().isEmpty())
             parameters.corsDisablingPatternsPerPage.add(page->webPageIDInMainFrameProcess(), page->corsDisablingPatterns());
     }
@@ -2080,13 +2082,21 @@ void NetworkProcessProxy::addAllowedFirstPartyForCookies(WebProcessProxy& webPro
     });
 }
 
-void NetworkProcessProxy::addAllowedWebPageProxyIdentifier(WebProcessProxy& webProcessProxy, WebPageProxyIdentifier pageID)
+void NetworkProcessProxy::addAllowedWebPageProxyIdentifier(WebProcessProxy& webProcessProxy, WebPageProxyIdentifier pageID, CompletionHandler<void()>&& completionHandler)
 {
     auto& pages = m_allowedWebPageProxyIdentifiers.ensure(webProcessProxy, [] {
         return HashSet<WebPageProxyIdentifier> { };
     }).iterator->value;
-    if (pages.add(pageID).isNewEntry)
-        send(Messages::NetworkProcess::AddAllowedWebPageProxyIdentifier(webProcessProxy.coreProcessIdentifier(), pageID), 0);
+    bool madeChange = pages.add(pageID).isNewEntry;
+    if (!madeChange && !m_pendingAddAllowedWebPageProxyIdentifierReplies)
+        return completionHandler();
+
+    ++m_pendingAddAllowedWebPageProxyIdentifierReplies;
+    sendWithAsyncReply(Messages::NetworkProcess::AddAllowedWebPageProxyIdentifier(webProcessProxy.coreProcessIdentifier(), pageID), [weakThis = WeakPtr { *this }, completionHandler = WTF::move(completionHandler)] mutable {
+        if (RefPtr protectedThis = weakThis)
+            --protectedThis->m_pendingAddAllowedWebPageProxyIdentifierReplies;
+        completionHandler();
+    });
 }
 
 void NetworkProcessProxy::authorizeDownloadForWebProcess(WebProcessProxy& webProcessProxy, DownloadID downloadID, CompletionHandler<void()>&& completionHandler)

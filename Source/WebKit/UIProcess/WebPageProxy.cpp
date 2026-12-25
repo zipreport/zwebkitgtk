@@ -1201,7 +1201,7 @@ void WebPageProxy::addAllowedFirstPartyForCookies(WebProcessProxy& process, cons
     // Record that this process is now legitimately hosting a frame of this page, so the network process can validate
     // the WebPageProxyIdentifier the process supplies over IPC. Sent for every page (independent of the cookie-relaxation
     // opt-in), since the allow-list gates access for all pages, not just relaxed ones.
-    networkProcess->addAllowedWebPageProxyIdentifier(process, identifier());
+    networkProcess->addAllowedWebPageProxyIdentifier(process, identifier(), [] { });
     networkProcess->addAllowedFirstPartyForCookies(process, firstPartyForCookies, loadedWebArchive, WTF::move(completionHandler));
 }
 
@@ -1857,7 +1857,7 @@ void WebPageProxy::initializeWebPage(const Site& site, WebCore::SandboxFlags eff
         // Authorize the main-frame process to reference this page over IPC. The connection-creation seed only covers
         // pages already hosted when the process's network connection was created, so a reused process that gains this
         // page later needs the grant here, before the initial document can issue any page-scoped IPC.
-        networkProcess->addAllowedWebPageProxyIdentifier(m_legacyMainFrameProcess, identifier());
+        networkProcess->addAllowedWebPageProxyIdentifier(m_legacyMainFrameProcess, identifier(), [] { });
         if (m_configuration->shouldRelaxThirdPartyCookieBlocking() == ShouldRelaxThirdPartyCookieBlocking::Yes)
             networkProcess->send(Messages::NetworkProcess::SetShouldRelaxThirdPartyCookieBlockingForPage(identifier()), 0);
     }
@@ -13101,15 +13101,13 @@ void WebPageProxy::transcodeChosenFiles(IPC::Connection& connection, Vector<Stri
 #if PLATFORM(MAC)
     WEBPAGEPROXY_RELEASE_LOG(DragAndDrop, "WebPageProxy::transcodeChosenFiles");
     Ref process = WebProcessProxy::fromConnection(connection);
-
     for (auto& path : transcodingPaths) {
-        if (path.isEmpty())
+        if (path.isNull())
             continue;
-        MESSAGE_CHECK_COMPLETION(process, process->wasPreviouslyApprovedFileURL(URL::fileURLWithFileSystemPath(path)), completionHandler({ }));
+        auto resolvedPath = path.isEmpty() ? path : FileSystem::realPath(path);
+        MESSAGE_CHECK_COMPLETION(process, !resolvedPath.isEmpty() && process->hasGrantedSandboxExtensionForFile(URL::fileURLWithFileSystemPath(resolvedPath)), completionHandler({ }));
+        path = WTF::move(resolvedPath);
     }
-
-    MESSAGE_CHECK_COMPLETION(process, !destinationExtension.contains('/') && destinationExtension != ".."_s, completionHandler({ }));
-
     transcodeImagesInBackgroundQueue(WTF::move(transcodingPaths), WTF::move(destinationUTI), WTF::move(destinationExtension), [this, protectedThis = Ref { *this }, process = WTF::move(process), completionHandler = WTF::move(completionHandler)](auto&& replacementPaths) mutable {
         Vector<String> transcodedPaths;
         for (auto& path : replacementPaths) {

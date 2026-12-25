@@ -184,6 +184,7 @@ if (ENABLE_JAVASCRIPTCORE)
     set(TestJavaScriptCore_SOURCES
         Runner/TestsController.cpp
 
+        Tests/JavaScriptCore/BytecodeIndex.cpp
         Tests/JavaScriptCore/DisallowVMEntry.cpp
         Tests/JavaScriptCore/InspectorConsoleMessage.cpp
         Tests/JavaScriptCore/MarkedVector.cpp
@@ -279,6 +280,7 @@ if (ENABLE_WEBCORE)
 
     if (USE_SKIA)
         list(APPEND TestWebCore_SOURCES
+            Tests/WebCore/skia/SkiaImageAtlasLayoutBuilderTests.cpp
             Tests/WebCore/skia/SkiaTextureAtlasPackerTests.cpp
         )
     endif ()
