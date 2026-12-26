@@ -15,7 +15,7 @@ directory carries the build, patch-series and release tooling.
 
 | Path | Purpose |
 |---|---|
-| `PIN` | pinned upstream WebKitGTK release (currently `2.54.5`) |
+| `PIN` | pinned upstream WebKitGTK release (currently `2.54.6`) |
 | `SHA256SUMS` | pinned upstream tarball checksum |
 | `patches/series/*.patch` | authoritative 69-patch series |
 | `patches/zwebkitgtk-paged-media-2.54.patch` | squashed portable aggregate |
@@ -40,7 +40,7 @@ directory carries the build, patch-series and release tooling.
 Place the pinned upstream tarball in `cache/` (or let `build.sh` fetch it) and:
 
 ```sh
-GTK4=ON ./build.sh                  # builds zwebkitgtk:2.54.5-gtk4-ON
+GTK4=ON ./build.sh                  # builds zwebkitgtk:2.54.6-gtk4-ON
 JOBS=8 GTK4=ON ./build.sh           # default ninja parallelism
 ```
 

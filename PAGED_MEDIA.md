@@ -289,7 +289,7 @@ fixes. See [`zwebkitgtk/README.md`](zwebkitgtk/README.md) and
 | Footnotes | calls/markers, numbering resets, styles/images/insets, reservation, continuation (4 parts), RTL/bidi, vertical band | `line`/`block` = `auto`; no column-wise/tiled note areas; <8.5 mm truncation; no min scale for long notes; fallback overprints margin boxes; call/pagination non-convergence falls back; `@footnote`/`footnote-display` not implemented |
 | Writing modes | vertical page layout, rotated boxes, vertical footnotes, ruby/upright/bidi content | upright typography inside vertical margin boxes not implemented |
 | Tiling / multi-column | — | multi-column content prints as one column; wide content clips to one tile; tiled/column-wise footnotes fallback |
-| Upstream | based on WebKitGTK 2.54.5 | upstream limitations apply; fork upstreaming is optional/not required |
+| Upstream | based on WebKitGTK 2.54.6 | upstream limitations apply; fork upstreaming is optional/not required |
 
 For runtime/support information see [SUPPORT.md](SUPPORT.md); for release
 history see [CHANGELOG.md](CHANGELOG.md).

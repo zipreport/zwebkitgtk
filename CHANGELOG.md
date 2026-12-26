@@ -6,6 +6,15 @@ All notable changes to **ZWebKitGTK** are recorded here. Versions are
 
 ## Unreleased
 
+## zwebkitgtk-2.54.6-r1 — 2026-12-26
+
+Fork revision 1 (73 patches, 62 files, 142 hunks) on upstream **WebKitGTK 2.54.6**.
+
+- **Upstream base is now WebKitGTK 2.54.6 (#30)**, a bug-fix release. Upstream
+  changes that touch paged media:
+  - setting `selectorText` on an `@page` rule from script now takes page
+    selectors, the fork's `:nth()` included;
+  - a page selector without a style sheet no longer crashes the parser.
 - **PDFs embed only the glyphs they use (patch 0073, #31).** TrueType fonts used
   to be embedded whole: one letter of DejaVu Sans made a 384 KB PDF, now 5 KB. A
   font that forbids subsetting, or cannot be subsetted, is still embedded whole.

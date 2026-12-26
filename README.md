@@ -15,9 +15,9 @@ WebKitGTK 6.0 code continues to load it unchanged.
 
 | | |
 |---|---|
-| Current release | **`zwebkitgtk-2.54.5-r6`** (fork revision 6) |
-| Upstream base | WebKitGTK **2.54.5** (`webkitgtk-2.54.5`, tarball SHA-256 pinned) |
-| Series | **72 patches**, 58 files, 132 hunks (aggregate in `zwebkitgtk/patches/`) |
+| Current release | **`zwebkitgtk-2.54.6-r1`** (fork revision 1) |
+| Upstream base | WebKitGTK **2.54.6** (`webkitgtk-2.54.6`, tarball SHA-256 pinned) |
+| Series | **73 patches**, 62 files, 142 hunks (aggregate in `zwebkitgtk/patches/`) |
 | Supported configuration | Ubuntu 24.04 build container, **GTK 4 / WebKitGTK 6.0 ABI** (`GTK4=ON`) |
 | License | LGPL-2.1-or-later (WebCore/JavaScriptCore) and BSD-2-Clause (WebKit/GTK API, parts of WTF) |
 
@@ -55,7 +55,7 @@ portable patch is `zwebkitgtk/patches/zwebkitgtk-paged-media-2.54.patch`.
 
 ```
 Source/…                     upstream WebKitGTK source snapshots + fork commits
-zwebkitgtk/PIN               pinned upstream WebKitGTK release (2.54.5)
+zwebkitgtk/PIN               pinned upstream WebKitGTK release (2.54.6)
 zwebkitgtk/SHA256SUMS        pinned upstream tarball checksums
 zwebkitgtk/patches/          authoritative patch series, aggregate and MANIFEST
 zwebkitgtk/Dockerfile        reproducible library image/sysroot build (GTK4 ABI)
@@ -81,11 +81,11 @@ the pinned upstream tarball (downloaded automatically if absent).
 ```sh
 # from the repository root
 GTK4=ON ./zwebkitgtk/build.sh
-# -> image zwebkitgtk:2.54.5-gtk4-ON
+# -> image zwebkitgtk:2.54.6-gtk4-ON
 ```
 
 The image builds the patched WebKitGTK into `/build` and records a manifest at
-`/usr/share/zwebkitgtk/version` (`upstream=2.54.5`, revision, source URL).
+`/usr/share/zwebkitgtk/version` (`upstream=2.54.6`, revision, source URL).
 `JOBS=2 GTK4=ON ./zwebkitgtk/build.sh` limits parallelism on memory-tight hosts.
 `GTK4=OFF` builds the older GTK3 / WebKitGTK 4.1 ABI, but the fork's CI and
 supported configuration use `GTK4=ON` (WebKitGTK 6.0).

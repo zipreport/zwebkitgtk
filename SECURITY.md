@@ -8,8 +8,8 @@ paged-media layout/print behaviour and a measure-only pass for target-counter.
 
 | Version | Supported |
 |---|---|
-| `zwebkitgtk-2.54.5-r2` (and later `rN` on the 2.54.5 line) | Yes |
-| `zwebkitgtk-2.54.5-r1`, older 2.54.1 / 2.52.6 forks | No |
+| `zwebkitgtk-2.54.6-r1` (and later `rN` on the 2.54.6 line) | Yes |
+| `zwebkitgtk-2.54.5-rN`, older 2.54.1 / 2.52.6 forks | No |
 
 Security fixes are delivered by rebasing onto the corresponding upstream
 WebKitGTK stable release (with its WebKit security fixes) and publishing a new
