@@ -3,7 +3,7 @@ ZWebKitGTK fork — patch
 Base : WebKitGTK 2.54.6 (cache/webkitgtk-2.54.6.tar.xz)
 SHA  : 805aa90870a94c22832cf2630acb92af3e9ef7fc8992bc70134c443483d1ca1b (upstream tarball, tag webkitgtk-2.54.6)
 Patch: zwebkitgtk-paged-media-2.54.patch (62 files, 142 hunks) — squashed diff, equivalent to the series
-Series: patches/series/*.patch (73 patches)
+Series: patches/series/*.patch (75 patches)
 
 Apply:
   tar xJf cache/webkitgtk-2.54.6.tar.xz

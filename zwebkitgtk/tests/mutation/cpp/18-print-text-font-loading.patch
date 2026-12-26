@@ -1,0 +1,15 @@
+# mutation: 18-print-text-font-loading
+# a font that is still loading is used, which paints nothing (part of patch 0074 undone)
+# revert with: patch -p1 -R < 18-print-text-font-loading.patch
+diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
+--- a/Source/WebCore/page/PrintContext.cpp
++++ b/Source/WebCore/page/PrintContext.cpp
+@@ -1462,7 +1462,7 @@
+             auto& range = ranges.rangeAt(i);
+             auto key = makeString(family.name, ' ', static_cast<float>(description.weight()), ' ', !!description.fontStyleSlope(), ' ', static_cast<unsigned>(range.from()), '-', static_cast<unsigned>(range.to()));
+             RefPtr font = range.font(ExternalResourceDownloadPolicy::Forbid);
+-            if (font && font->isInterstitial())
++            if (false)
+                 m_notLoaded.add(key);
+             if (font && !m_notLoaded.contains(key))
+                 loaded.appendRange(FontRanges::Range { range });

@@ -27,7 +27,7 @@ Review: `git log upstream..zwebkitgtk/paged-media-2.54` and
 ## Update to 2.54.6 (performed)
 
 2.54.6 was imported as a commit on the 2.54.5 snapshot and **merged** into the
-fork, so published tags and history stay as they are. 72 of the 73 patches
+fork, so published tags and history stay as they are. 72 of the then 73 patches
 applied unchanged; one context line of `0009` in `CSSParser::parsePageSelector`
 followed upstream's null-safe `defaultNamespace`. The series applied to pristine
 2.54.6 reproduces the merged `Source/` byte for byte.
@@ -51,7 +51,7 @@ Verification: the regenerated series applies to pristine 2.54.5 with zero
 rejects, reproduces the tree byte-for-byte, `regen.sh --check` reports 52 files
 / 115 hunks (69 patches), and all C++ mutation patches apply.
 
-The fork history carries the logical delta commits of the 73-patch series
+The fork history carries the logical delta commits of the 75-patch series
 (`master` and `zwebkitgtk/paged-media-2.54`); the previous 68-patch state is
 preserved as `zwebkitgtk-2.54.5-r1`; `webkitgtk-2.54.5`
 points at the pristine 2.54.5 snapshot, `zwebkitgtk-2.54.5-r2` tags

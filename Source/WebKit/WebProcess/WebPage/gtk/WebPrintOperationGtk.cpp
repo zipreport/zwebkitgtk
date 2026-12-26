@@ -683,26 +683,9 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
             const float contentRight = paperWidthPx - marginRightPx;
             const float third = (contentRight - contentLeft) / 3.0f;
 
-            auto makeFont = [&](float cssSize, const String& familyValue, float weightValue, const String& styleValue) {
+            auto makeFont = [&](float cssSize, const Vector<FontFamily>& families, float weight, const String& style) {
                 float size = (cssSize > 0 ? cssSize : 12.0f) * m_yDPI / 96.0f;
-                String family = familyValue;
-                if (auto comma = family.find(','); comma != notFound)
-                    family = family.left(comma);
-                family = family.trim(isASCIIWhitespace<UChar>);
-                if (family.length() >= 2 && (family[0] == '"' || family[0] == '\'') && family[family.length() - 1] == family[0])
-                    family = family.substring(1, family.length() - 2);
-                FontCascadeDescription description;
-                description.setOneFamily(family.isEmpty() ? AtomString("Helvetica"_s) : AtomString(family));
-                if (weightValue > 0)
-                    description.setWeight(FontSelectionValue(weightValue));
-                if (styleValue.startsWithIgnoringASCIICase("italic"_s)
-                    || styleValue.startsWithIgnoringASCIICase("oblique"_s))
-                    description.setIsItalic(true);
-                description.setSpecifiedSize(size);
-                description.setComputedSize(size);
-                FontCascade font(WTF::move(description));
-                font.update(nullptr);
-                return font;
+                return m_printContext->textFont(size, families, weight, style);
             };
 
             auto drawBox = [&](PrintContext::MarginBox box, float left, float right, float y, Anchor fallback, float radians, bool clipRegion, float maxLength) {
@@ -769,13 +752,7 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                 float x = anchor == Anchor::Left ? left : (anchor == Anchor::Right ? right : (left + right) / 2.0f);
                 float fpx = box.fontSize > 0 ? box.fontSize : 12.0f; // CSS px (~9pt)
                 double fontSize = fpx * m_yDPI / 96.0;
-                String family = box.fontFamily;
-                if (auto comma = family.find(','); comma != notFound)
-                    family = family.left(comma);
-                family = family.trim(isASCIIWhitespace<UChar>);
-                if (family.length() >= 2 && (family[0] == '"' || family[0] == '\'') && family[family.length() - 1] == family[0])
-                    family = family.substring(1, family.length() - 2);
-                FontCascade font = makeFont(fpx, family, box.fontWeight, box.fontStyle);
+                FontCascade font = makeFont(fpx, box.fontFamilies, box.fontWeight, box.fontStyle);
 
                 // Background/border boxes always paint (positioned or flowed).
                 // Wide running content is scaled to fit; the same factor is
@@ -902,7 +879,7 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                                     run.imageWidth * scaleX, run.imageHeight * scaleY));
                             continue;
                         }
-                        FontCascade runFont = makeFont(run.fontSize, run.family, run.fontWeight, run.fontStyle);
+                        FontCascade runFont = makeFont(run.fontSize, run.fontFamilies, run.fontWeight, run.fontStyle);
                         graphicsContext.setFillColor(run.color.isValid() ? run.color : Color::black);
                         float baseline = rootTop + (run.y + run.fontSize * 0.8f) * scaleY;
                         runFont.drawText(graphicsContext, TextRun(run.text),
@@ -931,7 +908,7 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                     Vector<FontCascade> runFonts;
                     Vector<float> runSizes;
                     for (auto& run : flowRuns) {
-                        runFonts.append(makeFont(run.fontSize, run.family, run.fontWeight, run.fontStyle));
+                        runFonts.append(makeFont(run.fontSize, run.fontFamilies, run.fontWeight, run.fontStyle));
                         runSizes.append((run.fontSize > 0 ? run.fontSize : fpx) * static_cast<float>(m_yDPI) / 96.0f);
                     }
                     Vector<Line> lines;
@@ -1266,7 +1243,7 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                         float cssSize = (fn.paintFontSize > 0 ? fn.paintFontSize
                             : (fn.marker.fontSize > 0 ? fn.marker.fontSize : 12.0f)) * footnoteScale;
                         FontCascade font = makeFont(cssSize * layoutToDevice * 96.0f / m_yDPI,
-                            fn.marker.fontFamily, fn.marker.fontWeight, fn.marker.fontStyle);
+                            fn.marker.fontFamilies, fn.marker.fontWeight, fn.marker.fontStyle);
                         float ascent = font.metricsOfPrimaryFont().ascent();
                         float lineAdvance = fn.lineSpacing * footnoteScale * layoutToDevice;
                         graphicsContext.setFillColor(fn.marker.color.isValid() ? fn.marker.color : Color::black);
@@ -1338,7 +1315,7 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                                 float runSize = (run.fontSize > 0 ? run.fontSize : cssSize / footnoteScale)
                                     * footnoteScale * layoutToDevice * 96.0f / m_yDPI;
                                 FontCascade runFont = makeFont(runSize,
-                                    run.family.isEmpty() ? fn.marker.fontFamily : run.family,
+                                    run.fontFamilies.isEmpty() ? fn.marker.fontFamilies : run.fontFamilies,
                                     run.fontWeight, run.fontStyle);
                                 graphicsContext.setFillColor(run.color.isValid() ? run.color : Color::black);
                                 runFont.drawText(graphicsContext,

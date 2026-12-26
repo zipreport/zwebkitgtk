@@ -18,6 +18,17 @@ All notable changes to **ZWebKitGTK** are recorded here. Versions are
   font that forbids subsetting, or cannot be subsetted, is still embedded whole.
   Static TrueType web fonts in WOFF and WOFF2 format are now embedded as fonts too,
   instead of being drawn as Type 3 glyphs.
+- **Footnotes and page margin boxes use the document's fonts (patch 0074, #33):**
+  `@font-face` fonts, every name of the `font-family` list, and the body's
+  fallback font. Before, only the first name was looked up, among installed fonts;
+  if it was not found, most of a footnote's text could be cut away. Characters whose
+  font file is not loaded when printing starts, because no text of the page itself
+  uses it, are printed in the next font of the list.
+- **`@page` margins no longer scale the page when the print job's margins apply
+  (patch 0075, #33).** Without `zwebkit-css-page-size`, a document with other
+  margins than the job's was laid out on its own margins and then scaled to the
+  job's, which could cut or remove footnotes. Such documents now print at their
+  real size, so text size and page breaks can change.
 - **New dependency:** HarfBuzz 4.4.0 or later with its subset library. If you
   copy the libraries out of the image, or install its runtime packages by hand,
   add `libharfbuzz-subset0`.

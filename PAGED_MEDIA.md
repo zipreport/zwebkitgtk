@@ -48,7 +48,8 @@ paper is chosen before layout, so only a root or body `page` value selects it
 (an element without a box, e.g. `display: contents` or `none`, gives none): a named page
 started by a descendant on the first page gets that page's margin boxes but
 not its size or margins.
-Page size and page margins are a property of the print job,
+Page size and page margins are a property of the print job: without
+`zwebkit-css-page-size`, `@page` sizes and margins have no effect. They are
 not per-page changes; a named page on an element changes matched `@page` rules
 and margin boxes, but cannot change paper geometry mid-document. Page-box
 features outside this subset — `marks`, `bleed`, `page-orientation`, crop/fold
@@ -90,6 +91,14 @@ Supported margin-box styling:
 - `width`, `height`, `min-width`, `max-width`, `min-height`, `max-height`
   (used width/height clamp to min/max; `min-width` wins over `max-width`)
 - Long content wraps inside the box rather than being clipped.
+
+**Fonts:** margin boxes and footnotes look up `font-family` as the body does,
+`@font-face` fonts included, but use only font files that are loaded when
+printing starts. WebKit loads a file when text of the page itself needs it; with
+`unicode-range`, that holds for each file. Characters whose file is not loaded
+are printed in the next font of the list. To load a file, use its characters in
+the page, e.g. in an element with `visibility: hidden`. A margin box without
+`font-family` uses Helvetica or its substitute, not the body's font.
 
 **Margin-box gaps:** the box paint model is text/font styling plus sizing and
 alignment; it does **not** implement general CSS box decoration on the margin

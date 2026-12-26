@@ -1733,11 +1733,14 @@ index 0f02f72c3b25050dfbee27b54b529b242a1c2ae9..c288259a81f4074808ed9aa933c45843
      // See https://bugs.webkit.org/show_bug.cgi?id=43704
      ResourceCacheValidationSuppressor validationSuppressor(document->cachedResourceLoader());
 diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
-index bb751e12490e4cdbeacf06b59251549383ff2208..3c774ec7059cb7e775540a505cd205b89402e433 100644
+index bb751e12490e4cdbeacf06b59251549383ff2208..db8993b4353ec159731df697f2a05ce01e32618a 100644
 --- a/Source/WebCore/page/PrintContext.cpp
 +++ b/Source/WebCore/page/PrintContext.cpp
-@@ -27,16 +27,58 @@
+@@ -25,18 +25,70 @@
+ #include "AXObjectCacheInlines.h"
+ #include "CommonAtomStrings.h"
  #include "ContainerNodeInlines.h"
++#include "DocumentInlines.h"
  #include "DocumentView.h"
  #include "ElementTraversal.h"
 +#include "ElementInlines.h"
@@ -1745,17 +1748,24 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..3c774ec7059cb7e775540a505cd205b8
 +#include "FontCascadeDescription.h"
 +#include "FontCascadeInlines.h"
 +#include "FontMetrics.h"
++#include "FontRanges.h"
++#include "FontSelector.h"
  #include "FrameDestructionObserverInlines.h"
  #include "GraphicsContext.h"
 +#include "HTMLNames.h"
  #include "LocalFrame.h"
  #include "LocalFrameInlines.h"
  #include "LocalFrameView.h"
++#include "CSSFontFamilyNameValue.h"
++#include "CSSFontSelector.h"
++#include "CSSKeywordValue.h"
 +#include "CSSParserContext.h"
 +#include "CSSProperty.h"
 +#include "CSSPropertyParserConsumer+Color.h"
 +#include "CSSPropertyParserConsumer+ColorInlines.h"
++#include "CSSPropertyParserConsumer+Font.h"
 +#include "CSSTokenizer.h"
++#include "CSSValueList.h"
 +#include <optional>
 +#include "CSSPropertyNames.h"
  #include "Logging.h"
@@ -1775,6 +1785,7 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..3c774ec7059cb7e775540a505cd205b8
 +#include "RenderReplaced.h"
 +#include "RenderText.h"
 +#include "RuleSet.h"
++#include "MutableStyleProperties.h"
 +#include "StyleProperties.h"
 +#include "StyleRule.h"
 +#include "StyleScopeRuleSets.h"
@@ -1786,6 +1797,7 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..3c774ec7059cb7e775540a505cd205b8
 +#include <limits>
 +#include <wtf/ASCIICType.h>
 +#include <wtf/HashMap.h>
++#include <wtf/HashSet.h>
 +#include <wtf/text/StringBuilder.h>
  #include "RenderView.h"
  #include "Settings.h"
@@ -1795,7 +1807,7 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..3c774ec7059cb7e775540a505cd205b8
  #include "StyleDocumentScope.h"
  #include "StylePrimitiveNumericTypes+Evaluation.h"
  #include "StyleResolver.h"
-@@ -45,6 +87,8 @@
+@@ -45,6 +97,8 @@
  
  namespace WebCore {
  
@@ -1804,7 +1816,7 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..3c774ec7059cb7e775540a505cd205b8
  WTF_MAKE_TZONE_ALLOCATED_IMPL(PrintContext);
  
  Ref<PrintContext> PrintContext::create(LocalFrame* frame)
-@@ -212,11 +256,218 @@ void PrintContext::computePageRectsWithPageSizeInternal(const FloatSize& pageSiz
+@@ -212,11 +266,219 @@ void PrintContext::computePageRectsWithPageSizeInternal(const FloatSize& pageSiz
          }
      }
  
@@ -1999,6 +2011,7 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..3c774ec7059cb7e775540a505cd205b8
  {
 +    // Print parameters can change on reuse: drop per-print caches.
 +    m_runningStringsComputed = false;
++    m_textFontSelector = nullptr;
 +    m_runningStringEntries.clear();
 +    m_runningStringFlowRuns.clear();
 +    m_pageBlankComputed = false;
@@ -2023,7 +2036,7 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..3c774ec7059cb7e775540a505cd205b8
      if (!frame())
          return;
  
-@@ -227,6 +478,103 @@ void PrintContext::begin(float width, float height)
+@@ -227,6 +489,103 @@ void PrintContext::begin(float width, float height)
      FloatSize originalPageSize = FloatSize(width, height);
      FloatSize minLayoutSize = frame->resizePageRectsKeepingRatio(originalPageSize, FloatSize(width * minimumShrinkFactor(), height * minimumShrinkFactor()));
  
@@ -2127,7 +2140,7 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..3c774ec7059cb7e775540a505cd205b8
      // This changes layout, so callers need to make sure that they don't paint to screen while in printing mode.
      frame->setPrinting(true, minLayoutSize, originalPageSize, maximumShrinkFactor() / minimumShrinkFactor(), AdjustViewSize::Yes);
  }
-@@ -279,6 +627,1994 @@ void PrintContext::spoolPage(GraphicsContext& ctx, int pageNumber, float width)
+@@ -279,6 +638,2055 @@ void PrintContext::spoolPage(GraphicsContext& ctx, int pageNumber, float width)
      ctx.restore();
  }
  
@@ -2406,6 +2419,30 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..3c774ec7059cb7e775540a505cd205b8
 +    if (value.isEmpty())
 +        return { };
 +    return CSSPropertyParserHelpers::parseColorRawSimple(value, CSSParserContext { document });
++}
++
++static Vector<FontFamily> parseFontFamilies(const String& text)
++{
++    auto properties = MutableStyleProperties::create();
++    if (text.isEmpty() || !properties->setProperty(CSSPropertyFontFamily, text))
++        return { };
++    Vector<FontFamily> families;
++    auto append = [&](const CSSValue& value) {
++        if (auto* name = dynamicDowncast<CSSFontFamilyNameValue>(value))
++            families.append({ name->fontFamilyName().value, FontFamilyKind::Specified });
++        else if (auto* keyword = dynamicDowncast<CSSKeywordValue>(value)) {
++            if (auto& family = CSSPropertyParserHelpers::genericFontFamily(keyword->valueID()); !family.isNull())
++                families.append({ family, FontFamilyKind::Generic });
++        }
++    };
++    if (RefPtr value = properties->getPropertyCSSValue(CSSPropertyFontFamily)) {
++        if (auto* list = dynamicDowncast<CSSValueList>(*value)) {
++            for (auto& item : *list)
++                append(item);
++        } else
++            append(*value);
++    }
++    return families;
 +}
 +
 +// Expand the `font` shorthand into the longhands the margin painter uses.
@@ -2721,6 +2758,13 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..3c774ec7059cb7e775540a505cd205b8
 +    return false;
 +}
 +
++static Vector<FontFamily> fontFamilies(const FontCascadeDescription& description)
++{
++    return Vector<FontFamily>(description.familyCount(), [&](size_t i) {
++        return description.familyAt(i);
++    });
++}
++
 +static void collectRunningTextRuns(Node& node, const Style::ComputedStyle& style, Vector<PrintContext::RunningTextRun>& runs)
 +{
 +    if (auto* text = dynamicDowncast<Text>(node)) {
@@ -2736,7 +2780,7 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..3c774ec7059cb7e775540a505cd205b8
 +            run.rtl = textIsRtl(segment);
 +            run.fontSize = style.fontCascade().size();
 +            run.fontWeight = static_cast<float>(style.fontDescription().weight());
-+            run.family = style.fontDescription().firstFamily().name;
++            run.fontFamilies = fontFamilies(style.fontDescription());
 +            if (auto slope = style.fontDescription().fontStyleSlope(); slope && *slope)
 +                run.fontStyle = "italic"_s;
 +            run.color = style.color();
@@ -2777,7 +2821,7 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..3c774ec7059cb7e775540a505cd205b8
 +                lineBreak.rtl = false;
 +                lineBreak.fontSize = childStyle->fontCascade().size();
 +                lineBreak.fontWeight = static_cast<float>(childStyle->fontDescription().weight());
-+                lineBreak.family = childStyle->fontDescription().firstFamily().name;
++                lineBreak.fontFamilies = fontFamilies(childStyle->fontDescription());
 +                lineBreak.color = childStyle->color();
 +                runs.append(WTF::move(lineBreak));
 +                handledLineBreak = true;
@@ -2804,7 +2848,7 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..3c774ec7059cb7e775540a505cd205b8
 +                lineBreak.lineBreak = true;
 +                lineBreak.fontSize = childStyle->fontCascade().size();
 +                lineBreak.fontWeight = static_cast<float>(childStyle->fontDescription().weight());
-+                lineBreak.family = childStyle->fontDescription().firstFamily().name;
++                lineBreak.fontFamilies = fontFamilies(childStyle->fontDescription());
 +                lineBreak.color = childStyle->color();
 +                runs.append(WTF::move(lineBreak));
 +            }
@@ -2817,7 +2861,7 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..3c774ec7059cb7e775540a505cd205b8
 +            space.text = " "_s;
 +            space.fontSize = childStyle->fontCascade().size();
 +            space.fontWeight = static_cast<float>(childStyle->fontDescription().weight());
-+            space.family = childStyle->fontDescription().firstFamily().name;
++            space.fontFamilies = fontFamilies(childStyle->fontDescription());
 +            space.color = childStyle->color();
 +            runs.append(WTF::move(space));
 +        }
@@ -2893,29 +2937,76 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..3c774ec7059cb7e775540a505cd205b8
 +    box.text = footnoteContentText(style->content(), number, fallbackText);
 +    box.fontSize = style->fontCascade().size();
 +    box.color = style->color();
-+    box.fontFamily = style->fontDescription().firstFamily().name;
++    box.fontFamilies = fontFamilies(style->fontDescription());
 +    box.fontWeight = static_cast<float>(style->fontDescription().weight());
 +    if (auto slope = style->fontDescription().fontStyleSlope(); slope && *slope)
 +        box.fontStyle = "italic"_s;
 +}
 +
-+static FontCascade footnoteRunFont(const PrintContext::RunningTextRun& run, float fallbackSize)
++// ZWebKit: the document's fonts for text that is painted outside the render tree.
++// It leaves out faces that are not loaded: WebKit paints nothing in those until
++// they load, and a page is printed once. A face that was left out stays out for the
++// whole print, so that text is painted in the font it was measured in.
++class PrintFontSelector final : public FontSelector {
++public:
++    static Ref<PrintFontSelector> create(FontSelector& selector) { return adoptRef(*new PrintFontSelector(selector)); }
++
++private:
++    explicit PrintFontSelector(FontSelector& selector)
++        : m_selector(selector)
++    {
++        // CSSFontSelector counts up from 1; the two must not share an id in the font cache.
++        static unsigned lastId = 0x80000000;
++        m_uniqueId = ++lastId;
++    }
++
++    FontRanges fontRangesForFamily(const FontDescription& description, const FontFamily& family) final
++    {
++        auto ranges = m_selector->fontRangesForFamily(description, family);
++        FontRanges loaded;
++        for (unsigned i = 0; i < ranges.size(); ++i) {
++            auto& range = ranges.rangeAt(i);
++            auto key = makeString(family.name, ' ', static_cast<float>(description.weight()), ' ', !!description.fontStyleSlope(), ' ', static_cast<unsigned>(range.from()), '-', static_cast<unsigned>(range.to()));
++            RefPtr font = range.font(ExternalResourceDownloadPolicy::Forbid);
++            if (font && font->isInterstitial())
++                m_notLoaded.add(key);
++            if (font && !m_notLoaded.contains(key))
++                loaded.appendRange(FontRanges::Range { range });
++        }
++        return { WTF::move(loaded), ranges.isGenericFontFamily() ? IsGenericFontFamily::Yes : IsGenericFontFamily::No };
++    }
++
++    RefPtr<Font> fallbackFontAt(const FontDescription& description, size_t index) final { return m_selector->fallbackFontAt(description, index); }
++    size_t fallbackFontCount() final { return m_selector->fallbackFontCount(); }
++    void opportunisticallyStartFontDataURLLoading(const FontCascadeDescription&, const AtomString&) final { }
++    void registerForInvalidationCallbacks(FontSelectorClient&) final { }
++    void unregisterForInvalidationCallbacks(FontSelectorClient&) final { }
++    unsigned uniqueId() const final { return m_uniqueId; }
++    unsigned version() const final { return 0; }
++    bool isSimpleFontSelectorForDescription() const final { return false; }
++
++    const Ref<FontSelector> m_selector;
++    HashSet<String> m_notLoaded;
++    unsigned m_uniqueId;
++};
++
++FontCascade PrintContext::textFont(float size, const Vector<FontFamily>& families, float weight, const String& style) const
 +{
 +    FontCascadeDescription description;
-+    String family = run.family;
-+    if (family.isEmpty())
-+        family = "Helvetica"_s;
-+    description.setOneFamily(AtomString(family));
-+    if (run.fontWeight > 0)
-+        description.setWeight(FontSelectionValue(run.fontWeight));
-+    if (run.fontStyle.startsWithIgnoringASCIICase("italic"_s)
-+        || run.fontStyle.startsWithIgnoringASCIICase("oblique"_s))
++    if (families.isEmpty())
++        description.setOneFamily(AtomString("Helvetica"_s));
++    else
++        description.setFamilies(families);
++    if (weight > 0)
++        description.setWeight(FontSelectionValue(weight));
++    if (style.startsWithIgnoringASCIICase("italic"_s) || style.startsWithIgnoringASCIICase("oblique"_s))
 +        description.setIsItalic(true);
-+    float size = run.fontSize > 0 ? run.fontSize : fallbackSize;
 +    description.setSpecifiedSize(size);
 +    description.setComputedSize(size);
++    if (!m_textFontSelector && frame() && frame()->document())
++        m_textFontSelector = PrintFontSelector::create(protect(frame()->document())->fontSelector());
 +    FontCascade font(WTF::move(description));
-+    font.update(nullptr);
++    font.update(RefPtr { m_textFontSelector });
 +    return font;
 +}
 +
@@ -2932,24 +3023,10 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..3c774ec7059cb7e775540a505cd205b8
 +    // Marker font in CSS/layout px. The same values drive the painter, so
 +    // reservation and paint cannot disagree about wrapping or line count.
 +    float cssSize = footnote.marker.fontSize > 0 ? footnote.marker.fontSize : 12.0f;
-+    String family = footnote.marker.fontFamily;
-+    if (auto comma = family.find(','); comma != notFound)
-+        family = family.left(comma);
-+    family = family.trim(isASCIIWhitespace<UChar>);
-+    if (family.length() >= 2 && (family[0] == '"' || family[0] == '\'') && family[family.length() - 1] == family[0])
-+        family = family.substring(1, family.length() - 2);
-+
-+    FontCascadeDescription description;
-+    description.setOneFamily(family.isEmpty() ? AtomString("Helvetica"_s) : AtomString(family));
-+    if (footnote.marker.fontWeight > 0)
-+        description.setWeight(FontSelectionValue(footnote.marker.fontWeight));
-+    if (footnote.marker.fontStyle.startsWithIgnoringASCIICase("italic"_s)
-+        || footnote.marker.fontStyle.startsWithIgnoringASCIICase("oblique"_s))
-+        description.setIsItalic(true);
-+    description.setSpecifiedSize(cssSize);
-+    description.setComputedSize(cssSize);
-+    FontCascade font(WTF::move(description));
-+    font.update(nullptr);
++    auto runFont = [&](const RunningTextRun& run) {
++        return textFont(run.fontSize > 0 ? run.fontSize : cssSize, run.fontFamilies, run.fontWeight, run.fontStyle);
++    };
++    FontCascade font = textFont(cssSize, footnote.marker.fontFamilies, footnote.marker.fontWeight, footnote.marker.fontStyle);
 +
 +    footnote.paintFontSize = cssSize;
 +    footnote.lineSpacing = font.metricsOfPrimaryFont().lineSpacing();
@@ -2964,7 +3041,7 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..3c774ec7059cb7e775540a505cd205b8
 +        RunningTextRun plain;
 +        plain.text = makeString(footnote.marker.text, footnote.text);
 +        plain.fontSize = cssSize;
-+        plain.family = family;
++        plain.fontFamilies = footnote.marker.fontFamilies;
 +        plain.fontWeight = footnote.marker.fontWeight;
 +        plain.fontStyle = footnote.marker.fontStyle;
 +        plain.color = footnote.marker.color;
@@ -3025,7 +3102,7 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..3c774ec7059cb7e775540a505cd205b8
 +                token.imageHeight = maxHeight;
 +            }
 +            float imageWidth = token.imageWidth;
-+            float spaceWidth = footnoteRunFont(token, cssSize).width(TextRun(String { " "_s }));
++            float spaceWidth = runFont(token).width(TextRun(String { " "_s }));
 +            if (line.isEmpty()) {
 +                token.width = imageWidth;
 +                currentWidth = imageWidth;
@@ -3042,7 +3119,7 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..3c774ec7059cb7e775540a505cd205b8
 +            }
 +            continue;
 +        }
-+        FontCascade wordFont = footnoteRunFont(token, cssSize);
++        FontCascade wordFont = runFont(token);
 +        float wordWidth = wordFont.width(TextRun(token.text));
 +        float spaceWidth = wordFont.width(TextRun(String { " "_s }));
 +        if (line.isEmpty()) {
@@ -3259,10 +3336,7 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..3c774ec7059cb7e775540a505cd205b8
 +                        markerRun.fontWeight = footnote.marker.fontWeight;
 +                        markerRun.fontStyle = footnote.marker.fontStyle;
 +                        markerRun.color = footnote.marker.color;
-+                        String markerFamily = footnote.marker.fontFamily;
-+                        if (auto comma = markerFamily.find(','); comma != notFound)
-+                            markerFamily = markerFamily.left(comma);
-+                        markerRun.family = markerFamily.trim(isASCIIWhitespace<UChar>);
++                        markerRun.fontFamilies = footnote.marker.fontFamilies;
 +                        footnote.runs.append(WTF::move(markerRun));
 +                    }
 +                    if (rewrite)
@@ -3693,7 +3767,7 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..3c774ec7059cb7e775540a505cd205b8
 +                                                        run.width = rect.width();
 +                                                        run.fontSize = displayStyle.fontCascade().size();
 +                                                        run.fontWeight = static_cast<float>(displayStyle.fontDescription().weight());
-+                                                        run.family = displayStyle.fontDescription().firstFamily().name;
++                                                        run.fontFamilies = fontFamilies(displayStyle.fontDescription());
 +                                                        if (auto slope = displayStyle.fontDescription().fontStyleSlope(); slope && *slope)
 +                                                            run.fontStyle = "italic"_s;
 +                                                        run.color = displayStyle.color();
@@ -3732,7 +3806,7 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..3c774ec7059cb7e775540a505cd205b8
 +                                RunningStyle runningStyle;
 +                                runningStyle.fontSize = style.fontCascade().size();
 +                                runningStyle.fontWeight = static_cast<float>(style.fontDescription().weight());
-+                                runningStyle.family = style.fontDescription().firstFamily().name;
++                                runningStyle.fontFamilies = fontFamilies(style.fontDescription());
 +                                if (auto slope = style.fontDescription().fontStyleSlope(); slope && *slope)
 +                                    runningStyle.fontStyle = "italic"_s;
 +                                runningStyle.color = style.color();
@@ -3971,7 +4045,7 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..3c774ec7059cb7e775540a505cd205b8
 +                    fontSize = rootFontSize;
 +                box.fontSize = fontSize;
 +                box.color = marginColorValue(propertyValue(CSSPropertyColor), *document);
-+                box.fontFamily = propertyValue(CSSPropertyFontFamily);
++                box.fontFamilies = parseFontFamilies(propertyValue(CSSPropertyFontFamily));
 +                box.verticalAlign = propertyValue(CSSPropertyVerticalAlign);
 +                box.textAlign = propertyValue(CSSPropertyTextAlign);
 +                box.width = marginLengthValue(propertyValue(CSSPropertyWidth), fontSize, rootFontSize, pageWidth, pageHeight, pageWidth).value_or(0);
@@ -3999,8 +4073,8 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..3c774ec7059cb7e775540a505cd205b8
 +                            auto& runningStyle = it->value;
 +                            if (!isSpecified(CSSPropertyFontSize) && runningStyle.fontSize > 0)
 +                                box.fontSize = runningStyle.fontSize;
-+                            if (!isSpecified(CSSPropertyFontFamily) && !runningStyle.family.isEmpty())
-+                                box.fontFamily = runningStyle.family;
++                            if (!isSpecified(CSSPropertyFontFamily) && !runningStyle.fontFamilies.isEmpty())
++                                box.fontFamilies = runningStyle.fontFamilies;
 +                            if (!isSpecified(CSSPropertyFontStyle) && !runningStyle.fontStyle.isEmpty())
 +                                box.fontStyle = runningStyle.fontStyle;
 +                            if (!isSpecified(CSSPropertyFontWeight) && runningStyle.fontWeight > 0)
@@ -4088,7 +4162,7 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..3c774ec7059cb7e775540a505cd205b8
 +                    if (isSpecified(CSSPropertyColor))
 +                        previous.color = box.color;
 +                    if (isSpecified(CSSPropertyFontFamily))
-+                        previous.fontFamily = box.fontFamily;
++                        previous.fontFamilies = box.fontFamilies;
 +                    if (isSpecified(CSSPropertyFontStyle))
 +                        previous.fontStyle = box.fontStyle;
 +                    if (isSpecified(CSSPropertyFontWeight))
@@ -4122,7 +4196,7 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..3c774ec7059cb7e775540a505cd205b8
  void PrintContext::spoolRect(GraphicsContext& ctx, const IntRect& rect)
  {
      if (!frame())
-@@ -306,6 +2642,8 @@ void PrintContext::end()
+@@ -306,6 +2714,8 @@ void PrintContext::end()
      ASSERT(m_isPrinting);
      m_isPrinting = false;
      frame->setPrinting(false, FloatSize(), FloatSize(), 0, AdjustViewSize::Yes);
@@ -4131,7 +4205,7 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..3c774ec7059cb7e775540a505cd205b8
      m_linkedDestinations = nullptr;
  }
  
-@@ -447,6 +2785,49 @@ bool PrintContext::isPageBoxVisible(LocalFrame* frame, int pageNumber)
+@@ -447,6 +2857,49 @@ bool PrintContext::isPageBoxVisible(LocalFrame* frame, int pageNumber)
      return protect(frame->document())->isPageBoxVisible(pageNumber);
  }
  
@@ -4182,16 +4256,17 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..3c774ec7059cb7e775540a505cd205b8
  {
      IntSize pageSize(width, height);
 diff --git a/Source/WebCore/page/PrintContext.h b/Source/WebCore/page/PrintContext.h
-index b51c509ece68950b0fc6b1ae152a150be5606cf0..0b0dd2cb03ee16a884c56368f0a125dc5a148285 100644
+index b51c509ece68950b0fc6b1ae152a150be5606cf0..f076beff8bf89b10bb02daf3b2fdda83c65facf9 100644
 --- a/Source/WebCore/page/PrintContext.h
 +++ b/Source/WebCore/page/PrintContext.h
-@@ -21,11 +21,16 @@
+@@ -21,11 +21,17 @@
  #pragma once
  
  #include <WebCore/BoxExtents.h>
 +#include <WebCore/Image.h>
 +#include <WebCore/WritingMode.h>
 +#include <WebCore/Color.h>
++#include <WebCore/FontCascadeDescription.h>
  #include <WebCore/FrameDestructionObserver.h>
 +#include <tuple>
  #include <wtf/Forward.h>
@@ -4202,7 +4277,13 @@ index b51c509ece68950b0fc6b1ae152a150be5606cf0..0b0dd2cb03ee16a884c56368f0a125dc
  #include <wtf/text/WTFString.h>
  
  namespace WebCore {
-@@ -39,6 +44,9 @@ class IntRect;
+@@ -34,11 +40,15 @@ class Document;
+ class Element;
+ class FloatRect;
+ class FloatSize;
++class FontSelector;
+ class GraphicsContext;
+ class IntRect;
  class LocalFrame;
  class Node;
  
@@ -4212,7 +4293,7 @@ index b51c509ece68950b0fc6b1ae152a150be5606cf0..0b0dd2cb03ee16a884c56368f0a125dc
  class PrintContext : public FrameDestructionObserver, public RefCounted<PrintContext> {
      WTF_MAKE_TZONE_ALLOCATED_EXPORT(PrintContext, WEBCORE_EXPORT);
  public:
-@@ -76,6 +84,176 @@ public:
+@@ -76,6 +86,180 @@ public:
  
      WEBCORE_EXPORT void spoolRect(GraphicsContext& ctx, const IntRect&);
  
@@ -4230,7 +4311,7 @@ index b51c509ece68950b0fc6b1ae152a150be5606cf0..0b0dd2cb03ee16a884c56368f0a125dc
 +        float width { 0 };
 +        float fontSize { 0 };
 +        float fontWeight { 0 };
-+        String family;
++        Vector<FontFamily> fontFamilies;
 +        String fontStyle;
 +        Color color;
 +    };
@@ -4276,7 +4357,7 @@ index b51c509ece68950b0fc6b1ae152a150be5606cf0..0b0dd2cb03ee16a884c56368f0a125dc
 +        Color color;    // invalid = default
 +        String textAlign;
 +        String verticalAlign;
-+        String fontFamily;
++        Vector<FontFamily> fontFamilies;
 +        String fontStyle;    // "", normal, italic, oblique
 +        float fontWeight { 0 }; // 0 = default
 +        // Box sizing (CSS px; 0 = auto/unset). Used width = clamp(width, min, max).
@@ -4308,6 +4389,10 @@ index b51c509ece68950b0fc6b1ae152a150be5606cf0..0b0dd2cb03ee16a884c56368f0a125dc
 +    };
 +    WEBCORE_EXPORT Vector<MarginBox> marginBoxesForPage(int pageIndex, size_t totalPages) const;
 +    WEBCORE_EXPORT WritingMode pageWritingMode() const;
++
++    // ZWebKit: the font for text that is painted outside the render tree. It
++    // finds the document's @font-face fonts and falls back as the body does.
++    WEBCORE_EXPORT FontCascade textFont(float size, const Vector<FontFamily>&, float weight, const String& style) const;
 +
 +    // ZWebKit: footnotes (`float: footnote`) belonging to a page, in document
 +    // order, with their 1-based footnote number.
@@ -4389,7 +4474,7 @@ index b51c509ece68950b0fc6b1ae152a150be5606cf0..0b0dd2cb03ee16a884c56368f0a125dc
      // Return to screen mode.
      WEBCORE_EXPORT void end();
  
-@@ -84,6 +262,11 @@ public:
+@@ -84,6 +268,11 @@ public:
      WEBCORE_EXPORT static String pageProperty(LocalFrame*, const String& propertyName, int pageNumber);
      WEBCORE_EXPORT static bool isPageBoxVisible(LocalFrame*, int pageNumber);
      WEBCORE_EXPORT static String pageSizeAndMarginsInPixels(LocalFrame*, int pageNumber, int width, int height, int marginTop, int marginRight, int marginBottom, int marginLeft);
@@ -4401,7 +4486,7 @@ index b51c509ece68950b0fc6b1ae152a150be5606cf0..0b0dd2cb03ee16a884c56368f0a125dc
      WEBCORE_EXPORT static int numberOfPages(LocalFrame&, const FloatSize& pageSizeInPixels);
      // Draw all pages into a graphics context with lines which mean page boundaries.
      // The height of the graphics context should be
-@@ -115,6 +298,89 @@ private:
+@@ -115,6 +304,90 @@ private:
      std::unique_ptr<HashMap<String, Ref<Element>>> m_linkedDestinations;
      // Used to prevent misuses of begin() and end() (e.g., call end without begin).
      bool m_isPrinting { false };
@@ -4413,7 +4498,7 @@ index b51c509ece68950b0fc6b1ae152a150be5606cf0..0b0dd2cb03ee16a884c56368f0a125dc
 +    struct RunningStyle {
 +        float fontSize { 0 };
 +        float fontWeight { 0 };
-+        String family;
++        Vector<FontFamily> fontFamilies;
 +        String fontStyle;
 +        Color color;
 +        Color background;
@@ -4425,6 +4510,7 @@ index b51c509ece68950b0fc6b1ae152a150be5606cf0..0b0dd2cb03ee16a884c56368f0a125dc
 +        float contentHeight { 0 };
 +        bool reflowable { false };
 +    };
++    mutable RefPtr<FontSelector> m_textFontSelector;
 +    mutable HashMap<AtomString, RunningStyle> m_runningStringStyles;
 +    mutable HashMap<AtomString, Vector<RunningTextRun>> m_runningStringRuns;
 +    mutable HashMap<AtomString, Vector<RunningTextRun>> m_runningStringFlowRuns;
@@ -5445,7 +5531,7 @@ index 20e199648296595e7a121a0f06768656c5d964c8..cf361c10ba5b8753d5429f4be1a64d18
  #endif
  
 diff --git a/Source/WebKit/WebProcess/WebPage/WebPage.cpp b/Source/WebKit/WebProcess/WebPage/WebPage.cpp
-index 979839e2396326ac68091ad651bc76e80a3f925f..393c1beac7ab3cf9c9d34d73364daae1d8e669b9 100644
+index 979839e2396326ac68091ad651bc76e80a3f925f..c9da3f5afcd8748952de113e80ba0a2a4007bb02 100644
 --- a/Source/WebKit/WebProcess/WebPage/WebPage.cpp
 +++ b/Source/WebKit/WebProcess/WebPage/WebPage.cpp
 @@ -279,6 +279,7 @@
@@ -5456,7 +5542,7 @@ index 979839e2396326ac68091ad651bc76e80a3f925f..393c1beac7ab3cf9c9d34d73364daae1
  #include <WebCore/LocalizedStrings.h>
  #include <WebCore/LoginStatus.h>
  #include <WebCore/MIMETypeRegistry.h>
-@@ -6974,7 +6975,90 @@ void WebPage::swipeAnimationDidEnd()
+@@ -6974,7 +6975,87 @@ void WebPage::swipeAnimationDidEnd()
      corePage()->setIsInSwipeAnimation(false);
  }
  
@@ -5465,18 +5551,16 @@ index 979839e2396326ac68091ad651bc76e80a3f925f..393c1beac7ab3cf9c9d34d73364daae1
 +// ZWebKitGTK: with the embedder print setting `zwebkit-css-page-size`, the
 +// document's first-page @page size and margins (resolved for print media,
 +// named pages included) replace the job's page setup; `auto` sizes and margins,
-+// and values within 0.01pt of the job's, keep the job's exact values. Returns
-+// true when the setting is on: `printInfo` then holds the geometry to lay out
-+// on, accepted or (degenerate CSS) the job's.
-+static bool applyCSSPageBox(LocalFrame& frame, PrintInfo& printInfo)
++// and values within 0.01pt of the job's, keep the job's exact values.
++static void applyCSSPageBox(LocalFrame& frame, PrintInfo& printInfo)
 +{
 +    if (!printInfo.printSettings || !printInfo.pageSetup
 +        || !gtk_print_settings_get_bool(printInfo.printSettings.get(), "zwebkit-css-page-size"))
-+        return false;
++        return;
 +    RefPtr document = frame.document();
 +    RefPtr view = frame.view();
 +    if (!document || !view)
-+        return false;
++        return;
 +
 +    constexpr double pxPerPoint = 96.0 / 72.0;
 +    GtkPageSetup* jobSetup = printInfo.pageSetup.get();
@@ -5505,16 +5589,16 @@ index 979839e2396326ac68091ad651bc76e80a3f925f..393c1beac7ab3cf9c9d34d73364daae1
 +    for (int i = 0; i < 6; ++i) {
 +        float low = i < 2 ? minPx : 0;
 +        if (!std::isfinite(css[i]) || css[i] < low || css[i] > maxPx)
-+            return true;
++            return;
 +    }
 +    if (css[0] - css[5] - css[3] < minPx || css[1] - css[2] - css[4] < minPx)
-+        return true;
++        return;
 +
 +    bool changed[6];
 +    for (int i = 0; i < 6; ++i)
 +        changed[i] = std::abs(css[i] / pxPerPoint - job[i]) > 0.01;
 +    if (std::none_of(changed, changed + 6, [](bool value) { return value; }))
-+        return true;
++        return;
 +
 +    GtkPageSetup* setup = gtk_page_setup_copy(jobSetup);
 +    if (changed[0] || changed[1]) {
@@ -5540,7 +5624,6 @@ index 979839e2396326ac68091ad651bc76e80a3f925f..393c1beac7ab3cf9c9d34d73364daae1
 +    printInfo.availablePaperWidth = gtk_page_setup_get_paper_width(setup, GTK_UNIT_POINTS) - marginLeft - marginRight;
 +    printInfo.availablePaperHeight = gtk_page_setup_get_paper_height(setup, GTK_UNIT_POINTS) - marginTop - marginBottom;
 +    printInfo.pageSetup = adoptGRef(setup);
-+    return true;
 +}
 +#endif
 +
@@ -5548,7 +5631,7 @@ index 979839e2396326ac68091ad651bc76e80a3f925f..393c1beac7ab3cf9c9d34d73364daae1
  {
      RELEASE_LOG(Printing, "Begin printing.");
  
-@@ -6997,12 +7081,54 @@ void WebPage::beginPrinting(FrameIdentifier frameID, const PrintInfo& printInfo)
+@@ -6997,12 +7078,56 @@ void WebPage::beginPrinting(FrameIdentifier frameID, const PrintInfo& printInfo)
          m_printContext = PrintContext::create(coreFrame.get());
          protect(corePage())->dispatchBeforePrintEvent();
      }
@@ -5556,22 +5639,23 @@ index 979839e2396326ac68091ad651bc76e80a3f925f..393c1beac7ab3cf9c9d34d73364daae1
 +#if PLATFORM(GTK)
 +    // After `beforeprint`: rules its handlers add apply to the paper.
 +    PrintInfo printInfo = requestedPrintInfo;
-+    bool paperFromCSS = applyCSSPageBox(*coreFrame, printInfo);
++    applyCSSPageBox(*coreFrame, printInfo);
 +#else
 +    const PrintInfo& printInfo = requestedPrintInfo;
-+    bool paperFromCSS = false;
 +#endif
      RefPtr printContext = m_printContext;
  
      freezeLayerTree(LayerTreeFreezeReason::Printing);
  
--    auto computedPageSize = printContext->computedPageSize(FloatSize(printInfo.availablePaperWidth, printInfo.availablePaperHeight), printInfo.margin);
-+    // ZWebKitGTK: the paper already carries the document's @page margins (or
-+    // the job's, when its geometry was discarded); a second @page lookup
-+    // would lay out on different margins and scale the content.
-+    auto computedPageSize = paperFromCSS
-+        ? FloatSize(printInfo.availablePaperWidth, printInfo.availablePaperHeight)
-+        : printContext->computedPageSize(FloatSize(printInfo.availablePaperWidth, printInfo.availablePaperHeight), printInfo.margin);
++#if PLATFORM(GTK)
++    // ZWebKitGTK: the painter uses the margins in `printInfo`, which already
++    // carry the document's @page margins when the job asked for them. A second
++    // @page lookup would lay out on other margins, so that the painter scales
++    // the page and clips the footnotes at its end.
++    FloatSize computedPageSize(printInfo.availablePaperWidth, printInfo.availablePaperHeight);
++#else
+     auto computedPageSize = printContext->computedPageSize(FloatSize(printInfo.availablePaperWidth, printInfo.availablePaperHeight), printInfo.margin);
++#endif
  
 +    // Plan 010/011: usable widths are in points. The top/bottom margin-box
 +    // third, corners, side boxes and the full width all need their own layout.
@@ -5605,7 +5689,7 @@ index 979839e2396326ac68091ad651bc76e80a3f925f..393c1beac7ab3cf9c9d34d73364daae1
  
      // PrintContext::begin() performed a synchronous layout which might have executed a
 diff --git a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
-index abf5caf89c43ec3ad9d69a5896cc67223456281a..daae7eca1350b86773c1a49cb71c1b8b873aa7f7 100644
+index abf5caf89c43ec3ad9d69a5896cc67223456281a..4461156e5f16ec531022c297fa685e4767e6aa79 100644
 --- a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
 +++ b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
 @@ -26,16 +26,30 @@
@@ -5651,7 +5735,7 @@ index abf5caf89c43ec3ad9d69a5896cc67223456281a..daae7eca1350b86773c1a49cb71c1b8b
      const char* outputFormat = gtk_print_settings_get(m_printSettings.get(), GTK_PRINT_SETTINGS_OUTPUT_FILE_FORMAT);
      RELEASE_ASSERT(!g_strcmp0(outputFormat, "pdf"));
  
-@@ -538,9 +557,835 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+@@ -538,9 +557,812 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
  
      prepareContextToDraw();
  
@@ -5781,26 +5865,9 @@ index abf5caf89c43ec3ad9d69a5896cc67223456281a..daae7eca1350b86773c1a49cb71c1b8b
 +            const float contentRight = paperWidthPx - marginRightPx;
 +            const float third = (contentRight - contentLeft) / 3.0f;
 +
-+            auto makeFont = [&](float cssSize, const String& familyValue, float weightValue, const String& styleValue) {
++            auto makeFont = [&](float cssSize, const Vector<FontFamily>& families, float weight, const String& style) {
 +                float size = (cssSize > 0 ? cssSize : 12.0f) * m_yDPI / 96.0f;
-+                String family = familyValue;
-+                if (auto comma = family.find(','); comma != notFound)
-+                    family = family.left(comma);
-+                family = family.trim(isASCIIWhitespace<UChar>);
-+                if (family.length() >= 2 && (family[0] == '"' || family[0] == '\'') && family[family.length() - 1] == family[0])
-+                    family = family.substring(1, family.length() - 2);
-+                FontCascadeDescription description;
-+                description.setOneFamily(family.isEmpty() ? AtomString("Helvetica"_s) : AtomString(family));
-+                if (weightValue > 0)
-+                    description.setWeight(FontSelectionValue(weightValue));
-+                if (styleValue.startsWithIgnoringASCIICase("italic"_s)
-+                    || styleValue.startsWithIgnoringASCIICase("oblique"_s))
-+                    description.setIsItalic(true);
-+                description.setSpecifiedSize(size);
-+                description.setComputedSize(size);
-+                FontCascade font(WTF::move(description));
-+                font.update(nullptr);
-+                return font;
++                return m_printContext->textFont(size, families, weight, style);
 +            };
 +
 +            auto drawBox = [&](PrintContext::MarginBox box, float left, float right, float y, Anchor fallback, float radians, bool clipRegion, float maxLength) {
@@ -5867,13 +5934,7 @@ index abf5caf89c43ec3ad9d69a5896cc67223456281a..daae7eca1350b86773c1a49cb71c1b8b
 +                float x = anchor == Anchor::Left ? left : (anchor == Anchor::Right ? right : (left + right) / 2.0f);
 +                float fpx = box.fontSize > 0 ? box.fontSize : 12.0f; // CSS px (~9pt)
 +                double fontSize = fpx * m_yDPI / 96.0;
-+                String family = box.fontFamily;
-+                if (auto comma = family.find(','); comma != notFound)
-+                    family = family.left(comma);
-+                family = family.trim(isASCIIWhitespace<UChar>);
-+                if (family.length() >= 2 && (family[0] == '"' || family[0] == '\'') && family[family.length() - 1] == family[0])
-+                    family = family.substring(1, family.length() - 2);
-+                FontCascade font = makeFont(fpx, family, box.fontWeight, box.fontStyle);
++                FontCascade font = makeFont(fpx, box.fontFamilies, box.fontWeight, box.fontStyle);
 +
 +                // Background/border boxes always paint (positioned or flowed).
 +                // Wide running content is scaled to fit; the same factor is
@@ -6000,7 +6061,7 @@ index abf5caf89c43ec3ad9d69a5896cc67223456281a..daae7eca1350b86773c1a49cb71c1b8b
 +                                    run.imageWidth * scaleX, run.imageHeight * scaleY));
 +                            continue;
 +                        }
-+                        FontCascade runFont = makeFont(run.fontSize, run.family, run.fontWeight, run.fontStyle);
++                        FontCascade runFont = makeFont(run.fontSize, run.fontFamilies, run.fontWeight, run.fontStyle);
 +                        graphicsContext.setFillColor(run.color.isValid() ? run.color : Color::black);
 +                        float baseline = rootTop + (run.y + run.fontSize * 0.8f) * scaleY;
 +                        runFont.drawText(graphicsContext, TextRun(run.text),
@@ -6029,7 +6090,7 @@ index abf5caf89c43ec3ad9d69a5896cc67223456281a..daae7eca1350b86773c1a49cb71c1b8b
 +                    Vector<FontCascade> runFonts;
 +                    Vector<float> runSizes;
 +                    for (auto& run : flowRuns) {
-+                        runFonts.append(makeFont(run.fontSize, run.family, run.fontWeight, run.fontStyle));
++                        runFonts.append(makeFont(run.fontSize, run.fontFamilies, run.fontWeight, run.fontStyle));
 +                        runSizes.append((run.fontSize > 0 ? run.fontSize : fpx) * static_cast<float>(m_yDPI) / 96.0f);
 +                    }
 +                    Vector<Line> lines;
@@ -6364,7 +6425,7 @@ index abf5caf89c43ec3ad9d69a5896cc67223456281a..daae7eca1350b86773c1a49cb71c1b8b
 +                        float cssSize = (fn.paintFontSize > 0 ? fn.paintFontSize
 +                            : (fn.marker.fontSize > 0 ? fn.marker.fontSize : 12.0f)) * footnoteScale;
 +                        FontCascade font = makeFont(cssSize * layoutToDevice * 96.0f / m_yDPI,
-+                            fn.marker.fontFamily, fn.marker.fontWeight, fn.marker.fontStyle);
++                            fn.marker.fontFamilies, fn.marker.fontWeight, fn.marker.fontStyle);
 +                        float ascent = font.metricsOfPrimaryFont().ascent();
 +                        float lineAdvance = fn.lineSpacing * footnoteScale * layoutToDevice;
 +                        graphicsContext.setFillColor(fn.marker.color.isValid() ? fn.marker.color : Color::black);
@@ -6436,7 +6497,7 @@ index abf5caf89c43ec3ad9d69a5896cc67223456281a..daae7eca1350b86773c1a49cb71c1b8b
 +                                float runSize = (run.fontSize > 0 ? run.fontSize : cssSize / footnoteScale)
 +                                    * footnoteScale * layoutToDevice * 96.0f / m_yDPI;
 +                                FontCascade runFont = makeFont(runSize,
-+                                    run.family.isEmpty() ? fn.marker.fontFamily : run.family,
++                                    run.fontFamilies.isEmpty() ? fn.marker.fontFamilies : run.fontFamilies,
 +                                    run.fontWeight, run.fontStyle);
 +                                graphicsContext.setFillColor(run.color.isValid() ? run.color : Color::black);
 +                                runFont.drawText(graphicsContext,
@@ -6487,7 +6548,7 @@ index abf5caf89c43ec3ad9d69a5896cc67223456281a..daae7eca1350b86773c1a49cb71c1b8b
      m_pageCanvas->restore();
      endPage(recorder);
  }
-@@ -549,7 +1394,7 @@ gboolean WebPrintOperationGtk::printPagesIdle(gpointer userData)
+@@ -549,7 +1371,7 @@ gboolean WebPrintOperationGtk::printPagesIdle(gpointer userData)
  {
      auto* data = static_cast<PrintPagesData*>(userData);
      data->incrementPageSequence();
@@ -6496,7 +6557,7 @@ index abf5caf89c43ec3ad9d69a5896cc67223456281a..daae7eca1350b86773c1a49cb71c1b8b
          return FALSE;
  
      data->printOperation->renderPage(data->pageNumber);
-@@ -568,6 +1413,12 @@ void WebPrintOperationGtk::printPagesIdleDone(gpointer userData)
+@@ -568,6 +1390,12 @@ void WebPrintOperationGtk::printPagesIdleDone(gpointer userData)
  void WebPrintOperationGtk::printPagesDone()
  {
      m_printPagesIdleId = 0;

@@ -25,6 +25,7 @@
 #include "AXObjectCacheInlines.h"
 #include "CommonAtomStrings.h"
 #include "ContainerNodeInlines.h"
+#include "DocumentInlines.h"
 #include "DocumentView.h"
 #include "ElementTraversal.h"
 #include "ElementInlines.h"
@@ -32,17 +33,24 @@
 #include "FontCascadeDescription.h"
 #include "FontCascadeInlines.h"
 #include "FontMetrics.h"
+#include "FontRanges.h"
+#include "FontSelector.h"
 #include "FrameDestructionObserverInlines.h"
 #include "GraphicsContext.h"
 #include "HTMLNames.h"
 #include "LocalFrame.h"
 #include "LocalFrameInlines.h"
 #include "LocalFrameView.h"
+#include "CSSFontFamilyNameValue.h"
+#include "CSSFontSelector.h"
+#include "CSSKeywordValue.h"
 #include "CSSParserContext.h"
 #include "CSSProperty.h"
 #include "CSSPropertyParserConsumer+Color.h"
 #include "CSSPropertyParserConsumer+ColorInlines.h"
+#include "CSSPropertyParserConsumer+Font.h"
 #include "CSSTokenizer.h"
+#include "CSSValueList.h"
 #include <optional>
 #include "CSSPropertyNames.h"
 #include "Logging.h"
@@ -62,6 +70,7 @@
 #include "RenderReplaced.h"
 #include "RenderText.h"
 #include "RuleSet.h"
+#include "MutableStyleProperties.h"
 #include "StyleProperties.h"
 #include "StyleRule.h"
 #include "StyleScopeRuleSets.h"
@@ -73,6 +82,7 @@
 #include <limits>
 #include <wtf/ASCIICType.h>
 #include <wtf/HashMap.h>
+#include <wtf/HashSet.h>
 #include <wtf/text/StringBuilder.h>
 #include "RenderView.h"
 #include "Settings.h"
@@ -447,6 +457,7 @@ void PrintContext::begin(float width, float height)
 {
     // Print parameters can change on reuse: drop per-print caches.
     m_runningStringsComputed = false;
+    m_textFontSelector = nullptr;
     m_runningStringEntries.clear();
     m_runningStringFlowRuns.clear();
     m_pageBlankComputed = false;
@@ -904,6 +915,30 @@ static Color marginColorValue(const String& value, const Document& document)
     return CSSPropertyParserHelpers::parseColorRawSimple(value, CSSParserContext { document });
 }
 
+static Vector<FontFamily> parseFontFamilies(const String& text)
+{
+    auto properties = MutableStyleProperties::create();
+    if (text.isEmpty() || !properties->setProperty(CSSPropertyFontFamily, text))
+        return { };
+    Vector<FontFamily> families;
+    auto append = [&](const CSSValue& value) {
+        if (auto* name = dynamicDowncast<CSSFontFamilyNameValue>(value))
+            families.append({ name->fontFamilyName().value, FontFamilyKind::Specified });
+        else if (auto* keyword = dynamicDowncast<CSSKeywordValue>(value)) {
+            if (auto& family = CSSPropertyParserHelpers::genericFontFamily(keyword->valueID()); !family.isNull())
+                families.append({ family, FontFamilyKind::Generic });
+        }
+    };
+    if (RefPtr value = properties->getPropertyCSSValue(CSSPropertyFontFamily)) {
+        if (auto* list = dynamicDowncast<CSSValueList>(*value)) {
+            for (auto& item : *list)
+                append(item);
+        } else
+            append(*value);
+    }
+    return families;
+}
+
 // Expand the `font` shorthand into the longhands the margin painter uses.
 static Vector<std::pair<CSSPropertyID, String>> expandFontShorthand(const String& value, const Document&)
 {
@@ -1217,6 +1252,13 @@ static bool textIsRtl(const String& text)
     return false;
 }
 
+static Vector<FontFamily> fontFamilies(const FontCascadeDescription& description)
+{
+    return Vector<FontFamily>(description.familyCount(), [&](size_t i) {
+        return description.familyAt(i);
+    });
+}
+
 static void collectRunningTextRuns(Node& node, const Style::ComputedStyle& style, Vector<PrintContext::RunningTextRun>& runs)
 {
     if (auto* text = dynamicDowncast<Text>(node)) {
@@ -1232,7 +1274,7 @@ static void collectRunningTextRuns(Node& node, const Style::ComputedStyle& style
             run.rtl = textIsRtl(segment);
             run.fontSize = style.fontCascade().size();
             run.fontWeight = static_cast<float>(style.fontDescription().weight());
-            run.family = style.fontDescription().firstFamily().name;
+            run.fontFamilies = fontFamilies(style.fontDescription());
             if (auto slope = style.fontDescription().fontStyleSlope(); slope && *slope)
                 run.fontStyle = "italic"_s;
             run.color = style.color();
@@ -1273,7 +1315,7 @@ static void collectRunningTextRuns(Node& node, const Style::ComputedStyle& style
                 lineBreak.rtl = false;
                 lineBreak.fontSize = childStyle->fontCascade().size();
                 lineBreak.fontWeight = static_cast<float>(childStyle->fontDescription().weight());
-                lineBreak.family = childStyle->fontDescription().firstFamily().name;
+                lineBreak.fontFamilies = fontFamilies(childStyle->fontDescription());
                 lineBreak.color = childStyle->color();
                 runs.append(WTF::move(lineBreak));
                 handledLineBreak = true;
@@ -1300,7 +1342,7 @@ static void collectRunningTextRuns(Node& node, const Style::ComputedStyle& style
                 lineBreak.lineBreak = true;
                 lineBreak.fontSize = childStyle->fontCascade().size();
                 lineBreak.fontWeight = static_cast<float>(childStyle->fontDescription().weight());
-                lineBreak.family = childStyle->fontDescription().firstFamily().name;
+                lineBreak.fontFamilies = fontFamilies(childStyle->fontDescription());
                 lineBreak.color = childStyle->color();
                 runs.append(WTF::move(lineBreak));
             }
@@ -1313,7 +1355,7 @@ static void collectRunningTextRuns(Node& node, const Style::ComputedStyle& style
             space.text = " "_s;
             space.fontSize = childStyle->fontCascade().size();
             space.fontWeight = static_cast<float>(childStyle->fontDescription().weight());
-            space.family = childStyle->fontDescription().firstFamily().name;
+            space.fontFamilies = fontFamilies(childStyle->fontDescription());
             space.color = childStyle->color();
             runs.append(WTF::move(space));
         }
@@ -1389,29 +1431,76 @@ static void applyFootnotePseudo(Element& element, PseudoElementType type, PrintC
     box.text = footnoteContentText(style->content(), number, fallbackText);
     box.fontSize = style->fontCascade().size();
     box.color = style->color();
-    box.fontFamily = style->fontDescription().firstFamily().name;
+    box.fontFamilies = fontFamilies(style->fontDescription());
     box.fontWeight = static_cast<float>(style->fontDescription().weight());
     if (auto slope = style->fontDescription().fontStyleSlope(); slope && *slope)
         box.fontStyle = "italic"_s;
 }
 
-static FontCascade footnoteRunFont(const PrintContext::RunningTextRun& run, float fallbackSize)
+// ZWebKit: the document's fonts for text that is painted outside the render tree.
+// It leaves out faces that are not loaded: WebKit paints nothing in those until
+// they load, and a page is printed once. A face that was left out stays out for the
+// whole print, so that text is painted in the font it was measured in.
+class PrintFontSelector final : public FontSelector {
+public:
+    static Ref<PrintFontSelector> create(FontSelector& selector) { return adoptRef(*new PrintFontSelector(selector)); }
+
+private:
+    explicit PrintFontSelector(FontSelector& selector)
+        : m_selector(selector)
+    {
+        // CSSFontSelector counts up from 1; the two must not share an id in the font cache.
+        static unsigned lastId = 0x80000000;
+        m_uniqueId = ++lastId;
+    }
+
+    FontRanges fontRangesForFamily(const FontDescription& description, const FontFamily& family) final
+    {
+        auto ranges = m_selector->fontRangesForFamily(description, family);
+        FontRanges loaded;
+        for (unsigned i = 0; i < ranges.size(); ++i) {
+            auto& range = ranges.rangeAt(i);
+            auto key = makeString(family.name, ' ', static_cast<float>(description.weight()), ' ', !!description.fontStyleSlope(), ' ', static_cast<unsigned>(range.from()), '-', static_cast<unsigned>(range.to()));
+            RefPtr font = range.font(ExternalResourceDownloadPolicy::Forbid);
+            if (font && font->isInterstitial())
+                m_notLoaded.add(key);
+            if (font && !m_notLoaded.contains(key))
+                loaded.appendRange(FontRanges::Range { range });
+        }
+        return { WTF::move(loaded), ranges.isGenericFontFamily() ? IsGenericFontFamily::Yes : IsGenericFontFamily::No };
+    }
+
+    RefPtr<Font> fallbackFontAt(const FontDescription& description, size_t index) final { return m_selector->fallbackFontAt(description, index); }
+    size_t fallbackFontCount() final { return m_selector->fallbackFontCount(); }
+    void opportunisticallyStartFontDataURLLoading(const FontCascadeDescription&, const AtomString&) final { }
+    void registerForInvalidationCallbacks(FontSelectorClient&) final { }
+    void unregisterForInvalidationCallbacks(FontSelectorClient&) final { }
+    unsigned uniqueId() const final { return m_uniqueId; }
+    unsigned version() const final { return 0; }
+    bool isSimpleFontSelectorForDescription() const final { return false; }
+
+    const Ref<FontSelector> m_selector;
+    HashSet<String> m_notLoaded;
+    unsigned m_uniqueId;
+};
+
+FontCascade PrintContext::textFont(float size, const Vector<FontFamily>& families, float weight, const String& style) const
 {
     FontCascadeDescription description;
-    String family = run.family;
-    if (family.isEmpty())
-        family = "Helvetica"_s;
-    description.setOneFamily(AtomString(family));
-    if (run.fontWeight > 0)
-        description.setWeight(FontSelectionValue(run.fontWeight));
-    if (run.fontStyle.startsWithIgnoringASCIICase("italic"_s)
-        || run.fontStyle.startsWithIgnoringASCIICase("oblique"_s))
+    if (families.isEmpty())
+        description.setOneFamily(AtomString("Helvetica"_s));
+    else
+        description.setFamilies(families);
+    if (weight > 0)
+        description.setWeight(FontSelectionValue(weight));
+    if (style.startsWithIgnoringASCIICase("italic"_s) || style.startsWithIgnoringASCIICase("oblique"_s))
         description.setIsItalic(true);
-    float size = run.fontSize > 0 ? run.fontSize : fallbackSize;
     description.setSpecifiedSize(size);
     description.setComputedSize(size);
+    if (!m_textFontSelector && frame() && frame()->document())
+        m_textFontSelector = PrintFontSelector::create(protect(frame()->document())->fontSelector());
     FontCascade font(WTF::move(description));
-    font.update(nullptr);
+    font.update(RefPtr { m_textFontSelector });
     return font;
 }
 
@@ -1428,24 +1517,10 @@ void PrintContext::measureFootnoteLines(Footnote& footnote, float contentWidthCs
     // Marker font in CSS/layout px. The same values drive the painter, so
     // reservation and paint cannot disagree about wrapping or line count.
     float cssSize = footnote.marker.fontSize > 0 ? footnote.marker.fontSize : 12.0f;
-    String family = footnote.marker.fontFamily;
-    if (auto comma = family.find(','); comma != notFound)
-        family = family.left(comma);
-    family = family.trim(isASCIIWhitespace<UChar>);
-    if (family.length() >= 2 && (family[0] == '"' || family[0] == '\'') && family[family.length() - 1] == family[0])
-        family = family.substring(1, family.length() - 2);
-
-    FontCascadeDescription description;
-    description.setOneFamily(family.isEmpty() ? AtomString("Helvetica"_s) : AtomString(family));
-    if (footnote.marker.fontWeight > 0)
-        description.setWeight(FontSelectionValue(footnote.marker.fontWeight));
-    if (footnote.marker.fontStyle.startsWithIgnoringASCIICase("italic"_s)
-        || footnote.marker.fontStyle.startsWithIgnoringASCIICase("oblique"_s))
-        description.setIsItalic(true);
-    description.setSpecifiedSize(cssSize);
-    description.setComputedSize(cssSize);
-    FontCascade font(WTF::move(description));
-    font.update(nullptr);
+    auto runFont = [&](const RunningTextRun& run) {
+        return textFont(run.fontSize > 0 ? run.fontSize : cssSize, run.fontFamilies, run.fontWeight, run.fontStyle);
+    };
+    FontCascade font = textFont(cssSize, footnote.marker.fontFamilies, footnote.marker.fontWeight, footnote.marker.fontStyle);
 
     footnote.paintFontSize = cssSize;
     footnote.lineSpacing = font.metricsOfPrimaryFont().lineSpacing();
@@ -1460,7 +1535,7 @@ void PrintContext::measureFootnoteLines(Footnote& footnote, float contentWidthCs
         RunningTextRun plain;
         plain.text = makeString(footnote.marker.text, footnote.text);
         plain.fontSize = cssSize;
-        plain.family = family;
+        plain.fontFamilies = footnote.marker.fontFamilies;
         plain.fontWeight = footnote.marker.fontWeight;
         plain.fontStyle = footnote.marker.fontStyle;
         plain.color = footnote.marker.color;
@@ -1521,7 +1596,7 @@ void PrintContext::measureFootnoteLines(Footnote& footnote, float contentWidthCs
                 token.imageHeight = maxHeight;
             }
             float imageWidth = token.imageWidth;
-            float spaceWidth = footnoteRunFont(token, cssSize).width(TextRun(String { " "_s }));
+            float spaceWidth = runFont(token).width(TextRun(String { " "_s }));
             if (line.isEmpty()) {
                 token.width = imageWidth;
                 currentWidth = imageWidth;
@@ -1538,7 +1613,7 @@ void PrintContext::measureFootnoteLines(Footnote& footnote, float contentWidthCs
             }
             continue;
         }
-        FontCascade wordFont = footnoteRunFont(token, cssSize);
+        FontCascade wordFont = runFont(token);
         float wordWidth = wordFont.width(TextRun(token.text));
         float spaceWidth = wordFont.width(TextRun(String { " "_s }));
         if (line.isEmpty()) {
@@ -1755,10 +1830,7 @@ void PrintContext::collectFootnoteData(float contentWidth)
                         markerRun.fontWeight = footnote.marker.fontWeight;
                         markerRun.fontStyle = footnote.marker.fontStyle;
                         markerRun.color = footnote.marker.color;
-                        String markerFamily = footnote.marker.fontFamily;
-                        if (auto comma = markerFamily.find(','); comma != notFound)
-                            markerFamily = markerFamily.left(comma);
-                        markerRun.family = markerFamily.trim(isASCIIWhitespace<UChar>);
+                        markerRun.fontFamilies = footnote.marker.fontFamilies;
                         footnote.runs.append(WTF::move(markerRun));
                     }
                     if (rewrite)
@@ -2189,7 +2261,7 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
                                                         run.width = rect.width();
                                                         run.fontSize = displayStyle.fontCascade().size();
                                                         run.fontWeight = static_cast<float>(displayStyle.fontDescription().weight());
-                                                        run.family = displayStyle.fontDescription().firstFamily().name;
+                                                        run.fontFamilies = fontFamilies(displayStyle.fontDescription());
                                                         if (auto slope = displayStyle.fontDescription().fontStyleSlope(); slope && *slope)
                                                             run.fontStyle = "italic"_s;
                                                         run.color = displayStyle.color();
@@ -2228,7 +2300,7 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
                                 RunningStyle runningStyle;
                                 runningStyle.fontSize = style.fontCascade().size();
                                 runningStyle.fontWeight = static_cast<float>(style.fontDescription().weight());
-                                runningStyle.family = style.fontDescription().firstFamily().name;
+                                runningStyle.fontFamilies = fontFamilies(style.fontDescription());
                                 if (auto slope = style.fontDescription().fontStyleSlope(); slope && *slope)
                                     runningStyle.fontStyle = "italic"_s;
                                 runningStyle.color = style.color();
@@ -2467,7 +2539,7 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
                     fontSize = rootFontSize;
                 box.fontSize = fontSize;
                 box.color = marginColorValue(propertyValue(CSSPropertyColor), *document);
-                box.fontFamily = propertyValue(CSSPropertyFontFamily);
+                box.fontFamilies = parseFontFamilies(propertyValue(CSSPropertyFontFamily));
                 box.verticalAlign = propertyValue(CSSPropertyVerticalAlign);
                 box.textAlign = propertyValue(CSSPropertyTextAlign);
                 box.width = marginLengthValue(propertyValue(CSSPropertyWidth), fontSize, rootFontSize, pageWidth, pageHeight, pageWidth).value_or(0);
@@ -2495,8 +2567,8 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
                             auto& runningStyle = it->value;
                             if (!isSpecified(CSSPropertyFontSize) && runningStyle.fontSize > 0)
                                 box.fontSize = runningStyle.fontSize;
-                            if (!isSpecified(CSSPropertyFontFamily) && !runningStyle.family.isEmpty())
-                                box.fontFamily = runningStyle.family;
+                            if (!isSpecified(CSSPropertyFontFamily) && !runningStyle.fontFamilies.isEmpty())
+                                box.fontFamilies = runningStyle.fontFamilies;
                             if (!isSpecified(CSSPropertyFontStyle) && !runningStyle.fontStyle.isEmpty())
                                 box.fontStyle = runningStyle.fontStyle;
                             if (!isSpecified(CSSPropertyFontWeight) && runningStyle.fontWeight > 0)
@@ -2584,7 +2656,7 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
                     if (isSpecified(CSSPropertyColor))
                         previous.color = box.color;
                     if (isSpecified(CSSPropertyFontFamily))
-                        previous.fontFamily = box.fontFamily;
+                        previous.fontFamilies = box.fontFamilies;
                     if (isSpecified(CSSPropertyFontStyle))
                         previous.fontStyle = box.fontStyle;
                     if (isSpecified(CSSPropertyFontWeight))

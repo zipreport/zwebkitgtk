@@ -1,0 +1,15 @@
+# mutation: 17-print-text-fonts
+# footnotes and margin boxes do not see @font-face fonts (part of patch 0074 undone)
+# revert with: patch -p1 -R < 17-print-text-fonts.patch
+diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
+--- a/Source/WebCore/page/PrintContext.cpp
++++ b/Source/WebCore/page/PrintContext.cpp
+@@ -1500,7 +1500,7 @@
+     if (!m_textFontSelector && frame() && frame()->document())
+         m_textFontSelector = PrintFontSelector::create(protect(frame()->document())->fontSelector());
+     FontCascade font(WTF::move(description));
+-    font.update(RefPtr { m_textFontSelector });
++    font.update(nullptr);
+     return font;
+ }
+ 

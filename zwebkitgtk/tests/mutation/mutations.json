@@ -120,6 +120,30 @@
       "patch": "cpp/16-pdf-webfont-unpacked.patch",
       "test": "render/test_pdf_fonts.py",
       "note": "embeds the WOFF file of a font that cannot be subsetted; the checks on embedded web fonts must fail"
+    },
+    {
+      "name": "cpp-print-text-fonts",
+      "kind": "cpp",
+      "file": "Source/WebCore/page/PrintContext.cpp",
+      "patch": "cpp/17-print-text-fonts.patch",
+      "test": "render/test_print_text_fonts.py",
+      "note": "footnotes and margin boxes find installed fonts only; the web font and no-serif-font checks must fail"
+    },
+    {
+      "name": "cpp-print-text-font-loading",
+      "kind": "cpp",
+      "file": "Source/WebCore/page/PrintContext.cpp",
+      "patch": "cpp/18-print-text-font-loading.patch",
+      "test": "render/test_print_text_fonts.py",
+      "note": "text in a web font that is not loaded is invisible; the \"not loaded\" checks must fail"
+    },
+    {
+      "name": "cpp-print-job-margins",
+      "kind": "cpp",
+      "file": "Source/WebKit/WebProcess/WebPage/WebPage.cpp",
+      "patch": "cpp/19-print-job-margins.patch",
+      "test": "render/test_print_text_fonts.py",
+      "note": "layout and paint use different margins; the job margin checks must fail"
     }
   ]
 }
