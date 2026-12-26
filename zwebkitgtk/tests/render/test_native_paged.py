@@ -1129,6 +1129,50 @@ def main():
     c.check("@page name:first wins over a later @page :first (#30)",
             "NAMEDFIRST" in t and "PLAINFIRST" not in t, t.strip()[:60])
 
+    # #34: a block with another page name than the block before it starts a new page.
+    def named_pages(name, body, css=""):
+        html = write(os.path.join(work, f"names_{name}.html"),
+                     '<style>@page{size:A5;margin:20mm;@top-left{content:"DEF"}}'
+                     '@page a{@top-left{content:"AAA"}}@page b{@top-left{content:"BBB"}}'
+                     'body{font-family:sans-serif}.a{page:a}.b{page:b}.f{float:left}.abs{position:absolute}'
+                     f'{css}</style><body>{body}</body>')
+        pdf = os.path.join(work, f"names_{name}.pdf")
+        WebKitEngine().render(html, pdf)
+        return [" ".join(p.split()) for p in pdf_page_texts(pdf)]
+
+    for name, body, css, want in (
+            ("between", "<p>1</p><p class=a>2</p><p>3</p>", "", ["DEF 1", "AAA 2", "DEF 3"]),
+            ("two names", "<p class=a>1</p><p class=b>2</p>", "", ["AAA 1", "BBB 2"]),
+            ("same name", "<p class=a>1</p><p class=a>2</p><div class=a><p>3</p></div>", "", ["AAA 1 2 3"]),
+            ("no names", "<p>1</p><div><p>2</p></div>", "", ["DEF 1 2"]),
+            ("first block of a section", "<p>1</p><div><p class=a>2</p><p class=a>3</p></div>", "", ["DEF 1", "AAA 2 3"]),
+            ("last block of a section", "<div><p>1</p><p class=a>2</p></div><p>3</p>", "", ["DEF 1", "AAA 2", "DEF 3"]),
+            ("name goes on after a section", "<div><p>1</p><p class=a>2</p></div><p class=a>3</p>", "", ["DEF 1", "AAA 2 3"]),
+            ("name of the body", "<p>1</p><p class=b>2</p><p>3</p>", "body{page:a}", ["AAA 1", "BBB 2", "AAA 3"]),
+            ("auto takes the parent's", "<div class=a><p>1</p><p style='page:auto'>2</p></div>", "", ["AAA 1 2"]),
+            ("float", "<p>1</p><p class='a f'>2</p><p>3</p>", "", None),
+            ("positioned", "<p>1</p><p class='a abs'>2</p><p>3</p>", "", None),
+            ("explicit breaks too", "<p>1</p><p class=a style='break-before:page;break-after:page'>2</p><p>3</p>", "",
+             ["DEF 1", "AAA 2", "DEF 3"]),
+            ("break after, in a section", "<p>1</p><div><p class=a style='break-after:page'>2</p></div><p>3</p>", "",
+             ["DEF 1", "AAA 2", "DEF 3"]),
+            ("break before, in a section", "<p>1</p><div style='padding:9pt'><p class=a style='break-before:page'>2</p></div><p>3</p>", "",
+             ["DEF 1", "AAA 2", "DEF 3"]),
+            ("full page", "<div style='height:170mm'>1</div><p class=a>2</p><p>3</p>", "", ["DEF 1", "AAA 2", "DEF 3"]),
+            ("margin at the end of a page", "<div style='height:168mm;margin-bottom:5mm'>1</div><p class=a>2</p><p>3</p>", "",
+             ["DEF 1", "AAA 2", "DEF 3"]),
+            ("text and a block", "1<p class=a>2</p>3", "", ["DEF 1", "AAA 2", "DEF 3"]),
+            ("table", "<p>1</p><table class=a><tr><td>2</table><p>3</p>", "", ["DEF 1", "AAA 2", "DEF 3"]),
+            ("longer than a page", "<p>1</p><div class=a>" + "<p>x</p>" * 30 + "</div><p>3</p>", "", 4)):
+        got = named_pages(name.replace(" ", "_").replace("'", ""), body, css)
+        if want is None:  # out of flow: no page of its own
+            ok = len(got) == 1
+        elif isinstance(want, int):
+            ok = got[0] == "DEF 1" and got[-1] == "DEF 3" and len(got) >= want and all(p.startswith("AAA") for p in got[1:-1])
+        else:
+            ok = got == want
+        c.check(f"page names: {name} (#34)", ok, f"{[p[:24] for p in got]}")
+
     return c.done()
 
 

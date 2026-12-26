@@ -2448,6 +2448,7 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
         for (size_t i = 0; i < m_pageBlank.size(); ++i)
             m_pageBlank[i] = true;
         if (auto* renderView = document->renderView()) {
+            Vector<RefPtr<Element>> nameElements(m_pageNames.size());
             std::function<void(RenderObject&)> markPages = [&](RenderObject& object) {
                 if (auto* renderElement = dynamicDowncast<RenderElement>(object)) {
                     auto* element = renderElement->element();
@@ -2475,8 +2476,14 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
                                     break;
                                 if (!isContainer)
                                     m_pageBlank[p] = false;
-                                if (hasName && m_pageNames[p].isEmpty())
+                                // A page has the name of its innermost named block: a
+                                // block with another name starts a new page.
+                                if (hasName && (!nameElements[p]
+                                    || (renderElement->isRenderBlock() && !renderElement->isFloatingOrOutOfFlowPositioned()
+                                        && element->isDescendantOf(*nameElements[p])))) {
                                     m_pageNames[p] = name;
+                                    nameElements[p] = element;
+                                }
                             }
                         }
                     }

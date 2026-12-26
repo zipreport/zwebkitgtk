@@ -26,7 +26,7 @@ The Python binding layer (`zipreport/pyzwebkitgtk`) adds two-pass
 | `margin`, `margin-top/right/bottom/left` | Yes | describes the page content box and margin bands |
 | Margin-box-only `@page` rules | Yes | a rule with `@top-*`/`@bottom-*`/etc. and no declarations is still collected and matched |
 | Page declarations after margin boxes | Yes | declarations are not swallowed by a preceding nested margin at-rule |
-| Named pages | Yes | `page: <custom-ident>` on an element (or `body`) selects `@page <name>`; `page` serialises in CSSOM as a custom-ident, not a string |
+| Named pages | Yes | `page: <custom-ident>` on an element (or `body`) selects `@page <name>`; a block with another page name than the block before it starts a new page; `page` serialises in CSSOM as a custom-ident, not a string |
 | `:first` | Yes | overrides base rules on page 1 |
 | `:left` / `:right` | Yes | based on the print page's side/parity |
 | `:nth(An+B)` | Yes | integer `An+B` forms such as `:nth(2)`, `:nth(3n)`, `:nth(-n+2)`; invalid forms such as `:nth(2px)` are rejected |
