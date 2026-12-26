@@ -163,7 +163,7 @@ index 02a0c65af34fdbfe5a9fe70b4935a783ba30948e..d61cd10e473e59052b0723c77b02e73a
      css/CSSNamespaceRule.idl
      css/CSSNestedDeclarations.idl
 diff --git a/Source/WebCore/Headers.cmake b/Source/WebCore/Headers.cmake
-index 481eb62ddda9dc29b65a0843739017287730f6ca..26f6bb8beff042e579d1cd39b744ef6e62ed8a15 100644
+index 52874d43076f9936faf277dc9956cc242ed4fb03..a5f305eecc267b5b6d0ae099dd6d36cb54cbc11b 100644
 --- a/Source/WebCore/Headers.cmake
 +++ b/Source/WebCore/Headers.cmake
 @@ -3272,6 +3272,8 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
@@ -343,10 +343,10 @@ index 0000000000000000000000000000000000000000..193490e9d4f087597ac1a576f35f4825
 +    [SameObject, PutForwards=cssText] readonly attribute CSSStyleDeclaration style;
 +};
 diff --git a/Source/WebCore/css/CSSPageRule.cpp b/Source/WebCore/css/CSSPageRule.cpp
-index d4ab6b17190cfb09753d1f6471cd1aa32d010cda..6c14c9e921e52f152501c66507bcc5dc073c1acd 100644
+index cd543c223dd7790765377359959101cedac47484..7b78556ae702bbde785c8c956e7c3f7f34507b05 100644
 --- a/Source/WebCore/css/CSSPageRule.cpp
 +++ b/Source/WebCore/css/CSSPageRule.cpp
-@@ -38,7 +38,7 @@
+@@ -40,7 +40,7 @@
  namespace WebCore {
  
  CSSPageRule::CSSPageRule(StyleRulePage& pageRule, CSSStyleSheet* parent)
@@ -355,7 +355,7 @@ index d4ab6b17190cfb09753d1f6471cd1aa32d010cda..6c14c9e921e52f152501c66507bcc5dc
      , m_pageRule(pageRule)
  {
  }
-@@ -80,13 +80,22 @@ String CSSPageRule::cssText() const
+@@ -83,13 +83,22 @@ String CSSPageRule::cssText() const
  {
      auto selector = selectorText();
      auto optionalSpace = selector.isEmpty() ? ""_s : " "_s;
@@ -550,7 +550,7 @@ index 83285620710ff39ad1db40041b89bb180dd558c2..6d74afaea2d211c8ef6f0313599726b2
          "highlight": {
              "argument": "required"
 diff --git a/Source/WebCore/css/CSSSelector.cpp b/Source/WebCore/css/CSSSelector.cpp
-index 767d6ab4880110ccbdf11738fd3e85a33faaba96..d5bb1346de7fb6d968d7d8df2ce3513e94967cec 100644
+index 32c4a048e52f19cb0dfa2cbc71fa162b0aa81fc5..d5a8bd9382aadb49349880047dfe0b9062aa7fe3 100644
 --- a/Source/WebCore/css/CSSSelector.cpp
 +++ b/Source/WebCore/css/CSSSelector.cpp
 @@ -267,6 +267,8 @@ unsigned CSSSelector::specificityForPage() const
@@ -929,7 +929,7 @@ index dba54dc16918843361aa1626b277b908bc71b4b7..1a686ae359080309a1036a31f1340c5b
  
  } // namespace WebCore
 diff --git a/Source/WebCore/css/parser/CSSParser.cpp b/Source/WebCore/css/parser/CSSParser.cpp
-index 9f009df3e11fec33394798a423c02c530315a3c3..eb45b77d3804e49111d2f64f41f4785d1aeacc91 100644
+index 7554a1fc06b100b98d41a46f2edb3e7596fa48e8..8f2ee393f11014bd9c2f4d93d40966cb18a82f0d 100644
 --- a/Source/WebCore/css/parser/CSSParser.cpp
 +++ b/Source/WebCore/css/parser/CSSParser.cpp
 @@ -29,6 +29,12 @@
@@ -1111,8 +1111,8 @@ index 9f009df3e11fec33394798a423c02c530315a3c3..eb45b77d3804e49111d2f64f41f4785d
      }
  
      range.consumeWhitespace();
-@@ -290,7 +441,9 @@ CSSSelectorList CSSParser::parsePageSelector(CSSParserTokenRange range, StyleShe
-         selector = makeUnique<MutableCSSSelector>(QualifiedName(nullAtom(), typeSelector, styleSheet->defaultNamespace()));
+@@ -292,7 +443,9 @@ CSSSelectorList CSSParser::parsePageSelector(CSSParserTokenRange range, StyleShe
+         selector = makeUnique<MutableCSSSelector>(QualifiedName(nullAtom(), typeSelector, defaultNamespace));
      else {
          selector = makeUnique<MutableCSSSelector>();
 -        if (!pseudo.isNull()) {
@@ -1122,7 +1122,7 @@ index 9f009df3e11fec33394798a423c02c530315a3c3..eb45b77d3804e49111d2f64f41f4785d
              selector = std::unique_ptr<MutableCSSSelector>(MutableCSSSelector::parsePagePseudoSelector(pseudo));
              if (!selector || selector->match() != CSSSelector::Match::PagePseudoClass)
                  return { };
-@@ -458,6 +611,19 @@ RefPtr<StyleRuleBase> CSSParser::consumeAtRule(CSSParserTokenRange& range, Allow
+@@ -460,6 +613,19 @@ RefPtr<StyleRuleBase> CSSParser::consumeAtRule(CSSParserTokenRange& range, Allow
          }
      };
  
@@ -1142,7 +1142,7 @@ index 9f009df3e11fec33394798a423c02c530315a3c3..eb45b77d3804e49111d2f64f41f4785d
      switch (id) {
      case CSSAtRuleMedia:
          return consumeMediaRule(prelude, block);
-@@ -1055,9 +1221,51 @@ RefPtr<StyleRulePage> CSSParser::consumePageRule(CSSParserTokenRange prelude, CS
+@@ -1057,9 +1223,51 @@ RefPtr<StyleRulePage> CSSParser::consumePageRule(CSSParserTokenRange prelude, CS
          observerWrapper->observer().endRuleHeader(endOffset);
      }
  
@@ -1196,7 +1196,7 @@ index 9f009df3e11fec33394798a423c02c530315a3c3..eb45b77d3804e49111d2f64f41f4785d
  }
  
  RefPtr<StyleRuleCounterStyle> CSSParser::consumeCounterStyleRule(CSSParserTokenRange prelude, CSSParserTokenRange block)
-@@ -1607,6 +1815,11 @@ void CSSParser::consumeBlockContent(CSSParserTokenRange range, StyleRuleType rul
+@@ -1609,6 +1817,11 @@ void CSSParser::consumeBlockContent(CSSParserTokenRange range, StyleRuleType rul
  
      std::unique_ptr<ParsedPropertyVector> initialDeclarationBlock;
      auto storeDeclarations = [&] {
@@ -1208,7 +1208,7 @@ index 9f009df3e11fec33394798a423c02c530315a3c3..eb45b77d3804e49111d2f64f41f4785d
          // We don't wrap the first declaration block, we store it until the end of the style rule.
          // For @function we always use the declaration block.
          if (!initialDeclarationBlock && ruleType != StyleRuleType::Function) {
-@@ -1825,6 +2038,53 @@ bool CSSParser::consumeDeclaration(CSSParserTokenRange range, StyleRuleType rule
+@@ -1827,6 +2040,53 @@ bool CSSParser::consumeDeclaration(CSSParserTokenRange range, StyleRuleType rule
          consumeCustomPropertyValue(range, variableName, important);
      }
  
@@ -6585,7 +6585,7 @@ index 6dd9b8b32b31f71a94d029049d26b2791c93836c..44dcb87ebcef09957922bce1bd0590f1
  
  if (HarfBuzz_FOUND)
 diff --git a/Source/cmake/OptionsGTK.cmake b/Source/cmake/OptionsGTK.cmake
-index f264efe8ee31053ec5ead607c90a97f9a539436b..56c985fd8b40278387184ba1c5218b43e9b4fd0b 100644
+index d33db43bd8f3da2ef7fff17582ad376347b1ea5a..7f5f8bb1dad81b2b32057edba36f54556af82d01 100644
 --- a/Source/cmake/OptionsGTK.cmake
 +++ b/Source/cmake/OptionsGTK.cmake
 @@ -16,7 +16,7 @@ find_package(Cairo 1.16.0 REQUIRED)

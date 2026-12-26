@@ -6,7 +6,7 @@ small, rebasable, and (where possible) upstreamable.
 
 ## Current pin
 
-- `PIN` = **2.54.5** — the **only supported line**. 2.52.6 support was dropped.
+- `PIN` = **2.54.6** — the **only supported line**. 2.52.6 support was dropped.
 - Fork: `zipreport/zwebkitgtk`.
 - Release tags are `zwebkitgtk-<version>-rN`; the current release is
   `zwebkitgtk-2.54.5-r6` (72 patches). The fork's `.github/workflows/verify.yml`
@@ -16,13 +16,21 @@ small, rebasable, and (where possible) upstreamable.
 
 | ref | contents |
 |---|---|
-| `webkitgtk-2.54.5` (tag) / `upstream` | pristine upstream base |
-| `zwebkitgtk/paged-media-2.54` | **our delta on 2.54.5** — the supported feature branch |
-| `master` | integrated fork (2.54.5 base + delta) |
-| `webkitgtk-2.54.1`, `webkitgtk-2.52.6`, the 2.52.6 feature branch | **archived / unsupported** |
+| `upstream` | pristine upstream base |
+| `zwebkitgtk/paged-media-2.54` | **our delta on 2.54.6** — the supported feature branch |
+| `master` | integrated fork (2.54.6 base + delta) |
+| `webkitgtk-2.54.5`, `webkitgtk-2.54.1`, `webkitgtk-2.52.6`, the 2.52.6 feature branch | **archived / unsupported** |
 
-Review: `git log webkitgtk-2.54.5..zwebkitgtk/paged-media-2.54` and
-`git diff webkitgtk-2.54.5..zwebkitgtk/paged-media-2.54 --stat`.
+Review: `git log upstream..zwebkitgtk/paged-media-2.54` and
+`git diff upstream..zwebkitgtk/paged-media-2.54 --stat`.
+
+## Update to 2.54.6 (performed)
+
+2.54.6 was imported as a commit on the 2.54.5 snapshot and **merged** into the
+fork, so published tags and history stay as they are. 72 of the 73 patches
+applied unchanged; one context line of `0009` in `CSSParser::parsePageSelector`
+followed upstream's null-safe `defaultNamespace`. The series applied to pristine
+2.54.6 reproduces the merged `Source/` byte for byte.
 
 ## Rebase to 2.54.5 (performed)
 
@@ -43,16 +51,16 @@ Verification: the regenerated series applies to pristine 2.54.5 with zero
 rejects, reproduces the tree byte-for-byte, `regen.sh --check` reports 52 files
 / 115 hunks (69 patches), and all C++ mutation patches apply.
 
-The fork history carries the logical delta commits of the 72-patch series on the 2.54.5 snapshot
+The fork history carries the logical delta commits of the 73-patch series
 (`master` and `zwebkitgtk/paged-media-2.54`); the previous 68-patch state is
-preserved as `zwebkitgtk-2.54.5-r1`; `upstream` and
-`webkitgtk-2.54.5` point at the pristine snapshot, `zwebkitgtk-2.54.5-r2` tags
+preserved as `zwebkitgtk-2.54.5-r1`; `webkitgtk-2.54.5`
+points at the pristine 2.54.5 snapshot, `zwebkitgtk-2.54.5-r2` tags
 the 69-patch tree (patch 0069: target-counter measure-only pass), and
 `zwebkitgtk-2.54.5-r3` tags the 70-patch tree (patch 0070: embedder print
 settings), `zwebkitgtk-2.54.5-r4` tags the 71-patch tree (patch 0071:
 CSSOM edits next to an `@page` rule), `zwebkitgtk-2.54.5-r5` tags the 71-patch
 tree (renamed environment variables and setting), and `zwebkitgtk-2.54.5-r6` tags
-the current 72-patch tree (patch 0072: no multi-column flow in print).
+the 72-patch tree (patch 0072: no multi-column flow in print).
 
 **Historical: rebase to 2.54.1 (performed)
 
