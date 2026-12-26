@@ -1,0 +1,549 @@
+diff --git a/Source/WebCore/rendering/RenderBlockFlow.cpp b/Source/WebCore/rendering/RenderBlockFlow.cpp
+index 7d4897d72fa6628bf157f3edb2905e210699907a..f5cbb65681c7f3d9575b9c02a98b645a1cbb4c4e 100644
+--- a/Source/WebCore/rendering/RenderBlockFlow.cpp
++++ b/Source/WebCore/rendering/RenderBlockFlow.cpp
+@@ -71,6 +71,7 @@
+ #include "RenderMultiColumnFlow.h"
+ #include "RenderMultiColumnSet.h"
+ #include "RenderObjectInlines.h"
++#include "RenderTable.h"
+ #include "RenderTableCellInlines.h"
+ #include "RenderText.h"
+ #include "RenderTreeBuilder.h"
+@@ -1268,7 +1269,8 @@ void RenderBlockFlow::layoutBlockChild(RenderBox& child, MarginInfo& marginInfo,
+             if (!child.avoidsFloats() && childBlockFlow->containsFloats())
+                 childBlockFlow->markAllDescendantsWithFloatsForLayout();
+             child.markForPaginationRelayoutIfNeeded();
+-        }
++        } else if (CheckedPtr table = dynamicDowncast<RenderTable>(child); table && table->paginatesRows())
++            child.markForPaginationRelayoutIfNeeded(); // The rows depend on the page they are on (#35).
+     }
+ 
+     if (updateFragmentRangeForBoxChild(child))
+@@ -2189,7 +2191,7 @@ LayoutUnit RenderBlockFlow::adjustBlockChildForPagination(LayoutUnit logicalTopA
+     if (unsplittableAdjustmentDelta) {
+         setPageBreak(result, childLogicalHeight - unsplittableAdjustmentDelta);
+         paginationStrut = unsplittableAdjustmentDelta;
+-    } else if (childRenderBlock && childRenderBlock->paginationStrut())
++    } else if (childRenderBlock && childRenderBlock->paginationStrut() && (result == oldTop || !is<RenderTable>(child)))
+         paginationStrut = childRenderBlock->paginationStrut();
+ 
+     if (paginationStrut) {
+diff --git a/Source/WebCore/rendering/RenderLayoutState.cpp b/Source/WebCore/rendering/RenderLayoutState.cpp
+index 4a6ad7a665b321e7680f048d10bdfe489d21fa8b..c6b8e60bf4d6eef5284e504408642483dcd98522 100644
+--- a/Source/WebCore/rendering/RenderLayoutState.cpp
++++ b/Source/WebCore/rendering/RenderLayoutState.cpp
+@@ -157,8 +157,10 @@ void RenderLayoutState::computePaginationInformation(const LocalFrameViewLayoutC
+         if (renderer.isUnsplittableForPagination()) {
+             m_pageLogicalHeight = 0;
+             m_isPaginated = false;
+-        } else
+-            m_isPaginated = m_pageLogicalHeight || renderer.enclosingFragmentedFlow();
++        } else {
++            m_measuresWithoutPages = ancestor->m_measuresWithoutPages;
++            m_isPaginated = m_pageLogicalHeight || m_measuresWithoutPages || renderer.enclosingFragmentedFlow();
++        }
+     }
+ 
+     // Propagate line grid information.
+diff --git a/Source/WebCore/rendering/RenderLayoutState.h b/Source/WebCore/rendering/RenderLayoutState.h
+index 55855ea88338c65913a00650fe6d910c3cc05d19..685493c8bb81eabdcc6bea957ecb5426e9ff0b95 100644
+--- a/Source/WebCore/rendering/RenderLayoutState.h
++++ b/Source/WebCore/rendering/RenderLayoutState.h
+@@ -70,6 +70,15 @@ public:
+     LayoutUnit pageLogicalHeight() const { return m_pageLogicalHeight; }
+     bool pageLogicalHeightChanged() const { return m_pageLogicalHeightChanged; }
+ 
++    // ZWebKit (#35): table rows are measured without pages, then laid out again where they end up.
++    void setMeasuresWithoutPages()
++    {
++        m_pageLogicalHeight = 0;
++        m_pageLogicalHeightChanged = true;
++        m_measuresWithoutPages = true;
++    }
++    void setNeedsPaginationRelayout() { m_pageLogicalHeightChanged = true; }
++
+     RenderBlockFlow* lineGrid() const { return m_lineGrid.get(); }
+     LayoutSize lineGridOffset() const { return m_lineGridOffset; }
+     LayoutSize lineGridPaginationOrigin() const { return m_lineGridPaginationOrigin; }
+@@ -116,6 +125,8 @@ private:
+     bool m_isPaginated : 1 { false };
+     // If our page height has changed, this will force all blocks to relayout.
+     bool m_pageLogicalHeightChanged : 1 { false };
++    // ZWebKit (#35): descendants are laid out again, as if paginated, on no page.
++    bool m_measuresWithoutPages : 1 { false };
+ #if ASSERT_ENABLED
+     bool m_layoutDeltaForRepaintXSaturated : 1 { false };
+     bool m_layoutDeltaForRepaintYSaturated : 1 { false };
+diff --git a/Source/WebCore/rendering/RenderTable.cpp b/Source/WebCore/rendering/RenderTable.cpp
+index 00ad40935891a9445dbf00c915cebae959d1ea7a..39717e18f4270501b60ecc2b444cd24f63d1ff9c 100644
+--- a/Source/WebCore/rendering/RenderTable.cpp
++++ b/Source/WebCore/rendering/RenderTable.cpp
+@@ -61,10 +61,12 @@
+ #include "RenderTableSectionInlines.h"
+ #include "RenderTreeBuilder.h"
+ #include "RenderView.h"
++#include "Settings.h"
+ #include "StyleComputedStyle+GettersInlines.h"
+ #include "StylePrimitiveNumericTypes+Evaluation.h"
+ #include "StylePrimitiveNumericTypes+EvaluationMinimum.h"
+ #include "StyleSizing.h"
++#include <wtf/NeverDestroyed.h>
+ #include <wtf/SetForScope.h>
+ #include <wtf/StackStats.h>
+ #include <wtf/TZoneMallocInlines.h>
+@@ -520,6 +522,111 @@ void RenderTable::setNeedsSectionRecalc()
+     setNeedsLayout();
+ }
+ 
++// ZWebKit (#35): the print code moves the page tops of a document with footnotes after
++// layout, so space that layout leaves for a page top would end up inside a page.
++static bool documentHasFootnotes(RenderView& view)
++{
++    static NeverDestroyed<SingleThreadWeakPtr<RenderView>> cachedView;
++    static unsigned cachedLayout;
++    static bool cachedResult;
++    unsigned layout = view.frameView().layoutContext().layoutUpdateCount();
++    if (cachedView.get().get() == &view && cachedLayout == layout)
++        return cachedResult;
++
++    cachedView.get() = view;
++    cachedLayout = layout;
++    cachedResult = false;
++    for (auto& renderer : descendantsOfType<RenderElement>(view)) {
++        auto& stringSet = renderer.style().stringSet();
++        if (stringSet.isNone())
++            continue;
++        for (auto& entry : stringSet.values()) {
++            if (entry.name == "wpfootnote"_s) {
++                cachedResult = true;
++                return true;
++            }
++        }
++    }
++    return false;
++}
++
++RenderTableSection* RenderTable::header() const
++{
++    return m_head.get();
++}
++
++// Only tables that have a header, or rows that must not be split, are laid out in another way.
++bool RenderTable::shouldPaginateRows()
++{
++    if (!settings().zWebKitPagedMedia() || !isHorizontalWritingMode() || enclosingFragmentedFlow()
++        || !view().frameView().layoutContext().layoutState()->pageLogicalHeight())
++        return false;
++
++    bool hasHeader = m_head && m_head->numRows();
++    bool hasRowThatAvoidsBreak = false;
++    for (auto* section = topSection(); section && !hasHeader && !hasRowThatAvoidsBreak; section = sectionBelow(section))
++        hasRowThatAvoidsBreak = section->hasRowThatAvoidsBreak();
++    if (!hasHeader && !hasRowThatAvoidsBreak)
++        return false;
++
++    // Flex and grid items are laid out before they get their position.
++    for (CheckedPtr<const RenderElement> box = this; box; box = box->parent()) {
++        if (CheckedPtr parent = box->parent(); parent && (parent->isFlexibleBoxIncludingDeprecated() || parent->isRenderGrid()))
++            return false;
++    }
++    return !documentHasFootnotes(view());
++}
++
++// Such a table moves to the next page as a whole: with space for page ends in it, it could seem too high for that.
++bool RenderTable::fitsInBlockThatAvoidsBreak(LayoutUnit rowsLogicalHeight) const
++{
++    if (logicalHeight() + rowsLogicalHeight > view().frameView().layoutContext().layoutState()->pageLogicalHeight())
++        return false;
++    for (CheckedPtr<const RenderElement> box = this; box && !box->isRenderTableCell(); box = box->parent()) {
++        auto value = box->style().breakInside();
++        if (value == BreakInside::Avoid || value == BreakInside::AvoidPage)
++            return true;
++    }
++    return false;
++}
++
++LayoutUnit RenderTable::repeatedHeaderLogicalHeight() const
++{
++    // A header that is split itself has space for a page end in it.
++    if (!m_movesRows || !m_head || m_head->rowsLogicalHeight() != m_measuredHeaderLogicalHeight)
++        return 0;
++    LayoutUnit height = m_measuredHeaderLogicalHeight;
++    return height * 2 <= view().frameView().layoutContext().layoutState()->pageLogicalHeight() ? height : 0_lu;
++}
++
++// Moves the table to the next page when its header and first row do not fit on this one.
++void RenderTable::keepStartOfRowsTogether()
++{
++    auto* firstSection = topSection();
++    if (!m_movesRows || !firstSection || !is<RenderBlockFlow>(parent()) || isFloatingOrOutOfFlowPositioned())
++        return;
++
++    LayoutUnit height = logicalHeight();
++    bool keepTogether = false;
++    if (firstSection == header() && repeatedHeaderLogicalHeight()) {
++        height += firstSection->rowsLogicalHeight();
++        keepTogether = true;
++        firstSection = sectionBelow(firstSection, SkipEmptySections);
++    }
++    if (firstSection && firstSection->numRows()) {
++        if (auto group = firstSection->rowGroupAt(0)) {
++            keepTogether = keepTogether || group->avoidsBreak;
++            height += firstSection->rowLogicalTop(0) + group->logicalHeight;
++        }
++    }
++
++    auto* layoutState = view().frameView().layoutContext().layoutState();
++    LayoutUnit pageHeight = layoutState->pageLogicalHeight();
++    LayoutUnit usedOnPage = intMod(layoutState->pageLogicalOffset(topSection(), 0_lu), pageHeight);
++    if (keepTogether && usedOnPage && height <= pageHeight && height > pageHeight - usedOnPage)
++        setPaginationStrut(pageHeight - usedOnPage);
++}
++
+ void RenderTable::layout()
+ {
+     StackStats::LayoutCheckPoint layoutCheckPoint;
+@@ -566,9 +673,11 @@ void RenderTable::layout()
+ 
+         bool collapsing = collapseBorders();
+ 
++        m_paginatesRows = shouldPaginateRows();
++
+         for (auto& child : childrenOfType<RenderElement>(*this)) {
+             if (CheckedPtr section = dynamicDowncast<RenderTableSection>(child)) {
+-                if (m_columnLogicalWidthChanged)
++                if (m_columnLogicalWidthChanged || m_paginatesRows)
+                     section->setChildNeedsLayout(MarkingBehavior::MarkOnlyThis);
+                 section->layoutIfNeeded();
+                 totalSectionLogicalHeight += section->calcRowLogicalHeight();
+@@ -630,8 +739,20 @@ void RenderTable::layout()
+ 
+         distributeExtraLogicalHeight(computedLogicalHeight - totalSectionLogicalHeight);
+ 
+-        for (RenderTableSection* section = topSection(); section; section = sectionBelow(section))
++        if (settings().zWebKitPagedMedia())
++            setPaginationStrut(0);
++        m_movesRows = m_paginatesRows && !fitsInBlockThatAvoidsBreak(totalSectionLogicalHeight);
++        m_measuredHeaderLogicalHeight = m_head ? m_head->rowsLogicalHeight() : 0_lu;
++        keepStartOfRowsTogether();
++
++        LayoutUnit rowsLogicalTop = logicalHeight();
++        for (RenderTableSection* section = topSection(); section; section = sectionBelow(section)) {
++            // The rows need the page that they are on.
++            if (m_paginatesRows)
++                section->setLogicalTop(rowsLogicalTop);
+             section->layoutRows();
++            rowsLogicalTop += section->logicalHeight();
++        }
+ 
+         if (!topSection() && computedLogicalHeight > totalSectionLogicalHeight && !document().inQuirksMode()) {
+             // Completely empty tables (with no sections or anything) should at least honor their
+@@ -885,6 +1006,7 @@ void RenderTable::paintObject(PaintInfo& paintInfo, const LayoutPoint& paintOffs
+             box.paint(info, childPoint);
+         }
+     }
++    paintRepeatedHeaders(info, paintOffset);
+     
+     if (collapseBorders() && paintPhase == PaintPhase::ChildBlockBackground && style().usedVisibility() == Visibility::Visible) {
+         recalcCollapsedBorders();
+@@ -898,6 +1020,7 @@ void RenderTable::paintObject(PaintInfo& paintInfo, const LayoutPoint& paintOffs
+                 LayoutPoint childPoint = flipForWritingModeForChild(*section, paintOffset);
+                 section->paint(info, childPoint);
+             }
++            paintRepeatedHeaders(info, paintOffset);
+         }
+         m_currentBorder = nullptr;
+     }
+@@ -907,6 +1030,19 @@ void RenderTable::paintObject(PaintInfo& paintInfo, const LayoutPoint& paintOffs
+         paintOutline(paintInfo, LayoutRect(paintOffset, borderBoxSize()));
+ }
+ 
++void RenderTable::paintRepeatedHeaders(PaintInfo& paintInfo, const LayoutPoint& paintOffset)
++{
++    if (!m_paginatesRows || !m_head || paintInfo.phase == PaintPhase::Accessibility || paintInfo.phase == PaintPhase::EventRegion)
++        return;
++
++    SetForScope isPaintingRepeatedHeader(m_isPaintingRepeatedHeader, true);
++    CheckedRef header = *m_head;
++    for (auto* section = sectionBelow(header.ptr()); section; section = sectionBelow(section)) {
++        for (auto top : section->repeatedHeaderTops())
++            header->paint(paintInfo, paintOffset + LayoutSize(0_lu, section->y() + top - header->y()));
++    }
++}
++
+ void RenderTable::paintCollapsedBordersForRow(PaintInfo& paintInfo, RenderTableRow& row, const LayoutPoint& paintOffset)
+ {
+     ASSERT(collapseBorders());
+diff --git a/Source/WebCore/rendering/RenderTable.h b/Source/WebCore/rendering/RenderTable.h
+index 79267d637764656a4546a2e97bff7ccf3e64c59e..49fe904e5e56d8573c925fe43cdeee70b07c49be 100644
+--- a/Source/WebCore/rendering/RenderTable.h
++++ b/Source/WebCore/rendering/RenderTable.h
+@@ -103,6 +103,13 @@ public:
+         m_columnPos[index] = position;
+     }
+ 
++    // ZWebKit (#35): printed tables keep rows whole and repeat their header.
++    RenderTableSection* header() const;
++    bool paginatesRows() const { return m_paginatesRows; }
++    bool movesRows() const { return m_movesRows; }
++    LayoutUnit repeatedHeaderLogicalHeight() const;
++    bool isPaintingRepeatedHeader() const { return m_isPaintingRepeatedHeader; }
++
+     // This function returns 0 if the table has no section.
+     RenderTableSection* NODELETE topSection() const;
+     RenderTableSection* bottomSection() const;
+@@ -308,6 +315,15 @@ protected:
+     mutable LayoutUnit m_columnOffsetTop { -1 };
+     mutable LayoutUnit m_columnOffsetHeight { -1 };
+     unsigned m_recursiveSectionMovedWithPaginationLevel { 0 };
++
++    bool shouldPaginateRows();
++    bool fitsInBlockThatAvoidsBreak(LayoutUnit rowsLogicalHeight) const;
++    void keepStartOfRowsTogether();
++    LayoutUnit m_measuredHeaderLogicalHeight;
++    void paintRepeatedHeaders(PaintInfo&, const LayoutPoint&);
++    bool m_paginatesRows { false };
++    bool m_movesRows { false };
++    bool m_isPaintingRepeatedHeader { false };
+ };
+ 
+ } // namespace WebCore
+diff --git a/Source/WebCore/rendering/RenderTableSection.cpp b/Source/WebCore/rendering/RenderTableSection.cpp
+index e4269cf949d7fb1911da1d710b04d6d1a7cabe84..9d70402fe8fb214f86280705ee583cab53bf11e5 100644
+--- a/Source/WebCore/rendering/RenderTableSection.cpp
++++ b/Source/WebCore/rendering/RenderTableSection.cpp
+@@ -380,6 +380,9 @@ void RenderTableSection::layout()
+     m_grid.shrinkToFit();
+ 
+     LayoutStateMaintainer statePusher(*this, locationOffset(), isTransformed() || hasReflection() || writingMode().isBlockFlipped());
++    // A cell that crosses the end of a page here can end up on one page.
++    if (table()->paginatesRows())
++        view().frameView().layoutContext().layoutState()->setMeasuresWithoutPages();
+     bool paginated = view().frameView().layoutContext().layoutState()->isPaginated();
+ 
+     for (size_t rowIndex = 0; rowIndex < m_grid.size(); ++rowIndex) {
+@@ -601,6 +604,108 @@ void RenderTableSection::relayoutCellIfFlexed(RenderTableCell& cell, int rowInde
+         m_grid[rowIndex].baseline = std::max(m_grid[rowIndex].baseline, baseline);
+ }
+ 
++static bool avoidsPageBreakInside(const RenderElement& renderer)
++{
++    auto value = renderer.style().breakInside();
++    return value == BreakInside::Avoid || value == BreakInside::AvoidPage;
++}
++
++bool RenderTableSection::hasRowThatAvoidsBreak()
++{
++    for (auto& row : m_grid) {
++        if (CheckedPtr rowRenderer = row.rowRenderer; rowRenderer && avoidsPageBreakInside(*rowRenderer))
++            return true;
++        for (auto& cell : row.row) {
++            if (cell.hasCells() && avoidsPageBreakInside(*cell.primaryCell()))
++                return true;
++        }
++    }
++    return false;
++}
++
++// ZWebKit (#35): nullopt when a cell of an earlier row reaches into this row.
++std::optional<RenderTableSection::RowGroup> RenderTableSection::rowGroupAt(size_t rowIndex)
++{
++    RowGroup group { rowIndex + 1, 0_lu, false };
++    for (size_t row = rowIndex; row < group.end; ++row) {
++        if (CheckedPtr rowRenderer = m_grid[row].rowRenderer)
++            group.avoidsBreak = group.avoidsBreak || avoidsPageBreakInside(*rowRenderer);
++        for (size_t column = 0; column < table()->numEffCols(); ++column) {
++            auto* cell = primaryCellAt(row, column);
++            if (!cell)
++                continue;
++            if (cell->rowIndex() < rowIndex)
++                return std::nullopt;
++            group.end = std::max(group.end, std::min<size_t>(m_grid.size(), cell->rowIndex() + cell->rowSpan()));
++            group.avoidsBreak = group.avoidsBreak || avoidsPageBreakInside(*cell);
++        }
++    }
++    group.logicalHeight = rowsLogicalHeight(rowIndex, group.end);
++    return group;
++}
++
++LayoutUnit RenderTableSection::rowsLogicalHeight(size_t start, size_t end) const
++{
++    return m_rowPos[end] - m_rowPos[start] - table()->vBorderSpacing();
++}
++
++// ZWebKit (#35): the space before a row that moves it to the next page, when it does
++// not fit on this one and must not be split, and that holds the repeated table header.
++// Rows before `splitGroupEnd` belong to a group that is higher than a page.
++LayoutUnit RenderTableSection::paginationStrutBeforeRow(size_t rowIndex, size_t& splitGroupEnd)
++{
++    if (!table()->movesRows())
++        return 0;
++
++    auto* layoutState = view().frameView().layoutContext().layoutState();
++    LayoutUnit pageHeight = layoutState->pageLogicalHeight();
++    LayoutUnit usedOnPage = intMod(layoutState->pageLogicalOffset(this, m_rowPos[rowIndex]), pageHeight);
++    LayoutUnit remaining = pageHeight - usedOnPage;
++
++    std::optional<RowGroup> group;
++    if (rowIndex >= splitGroupEnd) {
++        group = rowGroupAt(rowIndex);
++        if (group && group->end > rowIndex + 1 && group->logicalHeight > pageHeight)
++            splitGroupEnd = group->end;
++    }
++    if (rowIndex < splitGroupEnd) {
++        // The cell that joins the rows continues over the page end, so there is no place for a header.
++        CheckedPtr row = m_grid[rowIndex].rowRenderer;
++        bool avoidsBreak = row && avoidsPageBreakInside(*row);
++        for (size_t column = 0; column < table()->numEffCols() && !avoidsBreak; ++column) {
++            auto* cell = primaryCellAt(rowIndex, column);
++            avoidsBreak = cell && cell->rowIndex() == rowIndex && cell->rowSpan() == 1 && avoidsPageBreakInside(*cell);
++        }
++        LayoutUnit height = rowsLogicalHeight(rowIndex, rowIndex + 1);
++        return avoidsBreak && height > remaining && height <= pageHeight ? remaining : 0_lu;
++    }
++    if (!group || group->logicalHeight <= 0)
++        return 0;
++
++    LayoutUnit headerHeight = this == table()->header() ? 0_lu : table()->repeatedHeaderLogicalHeight();
++    // Half of a collapsed border is above the header.
++    LayoutUnit headerBorder = headerHeight && table()->collapseBorders() ? table()->borderBefore() : 0_lu;
++    LayoutUnit headerSpace = headerHeight + headerBorder;
++    // A row that fits on a page, but not below the header, does without it.
++    if (group->logicalHeight + headerSpace > pageHeight && group->logicalHeight <= pageHeight)
++        headerSpace = 0;
++
++    // The first row of a page: only the border spacing can be above it.
++    bool startsPage = usedOnPage <= table()->vBorderSpacing();
++    if (startsPage && !headerSpace)
++        return 0;
++
++    LayoutUnit toPageTop = -usedOnPage;
++    if (!startsPage) {
++        if (group->logicalHeight <= remaining || group->logicalHeight > pageHeight || (!headerSpace && !group->avoidsBreak))
++            return 0;
++        toPageTop = remaining;
++    }
++    if (headerSpace)
++        m_repeatedHeaderTops.append(m_rowPos[rowIndex] + toPageTop + headerBorder);
++    return toPageTop + headerSpace;
++}
++
+ void RenderTableSection::layoutRows()
+ {
+     SetLayoutNeededForbiddenScope layoutForbiddenScope(*this);
+@@ -617,8 +722,16 @@ void RenderTableSection::layoutRows()
+     size_t numberOfEffectiveColumns = table()->numEffCols();
+ 
+     LayoutStateMaintainer statePusher(*this, locationOffset(), isTransformed() || writingMode().isBlockFlipped());
++    if (table()->paginatesRows())
++        view().frameView().layoutContext().layoutState()->setNeedsPaginationRelayout();
+ 
++    m_repeatedHeaderTops.clear();
++    size_t splitGroupEnd = 0;
+     for (size_t rowIndex = 0; rowIndex < numberOfRows; rowIndex++) {
++        if (auto strut = paginationStrutBeforeRow(rowIndex, splitGroupEnd)) {
++            for (size_t index = rowIndex; index <= numberOfRows; ++index)
++                m_rowPos[index] += strut;
++        }
+ 
+         auto layoutCells = [&] {
+             LayoutUnit rowHeightIncreaseForPagination;
+@@ -630,6 +743,12 @@ void RenderTableSection::layoutRows()
+                 if (!cell || cs.inColSpan)
+                     continue;
+ 
++                // ZWebKit (#35): laid out with its first row, on the page of that row.
++                if (table()->paginatesRows() && cell->rowIndex() != rowIndex) {
++                    cell->setLogicalHeight(m_rowPos[cell->rowIndex() + cell->rowSpan()] - m_rowPos[cell->rowIndex()] - vspacing);
++                    continue;
++                }
++
+                 int rowIndex = cell->rowIndex();
+                 auto rowHeight = m_rowPos[rowIndex + cell->rowSpan()] - m_rowPos[rowIndex] - vspacing;
+ 
+@@ -646,7 +765,7 @@ void RenderTableSection::layoutRows()
+                 setLogicalPositionForCell(cell, columnIndex);
+ 
+                 auto* layoutState = view().frameView().layoutContext().layoutState();
+-                if (!cell->needsLayout() && layoutState->pageLogicalHeight() && layoutState->pageLogicalOffset(cell, cell->logicalTop()) != cell->pageLogicalOffset())
++                if (!cell->needsLayout() && layoutState->pageLogicalHeight() && (table()->paginatesRows() || layoutState->pageLogicalOffset(cell, cell->logicalTop()) != cell->pageLogicalOffset()))
+                     cell->setChildNeedsLayout(MarkingBehavior::MarkOnlyThis);
+ 
+                 if (cell->isOrthogonal()) {
+@@ -680,6 +799,9 @@ void RenderTableSection::layoutRows()
+                 for (size_t index = rowIndex + 1; index <= numberOfRows; ++index)
+                     m_rowPos[index] += rowHeightIncreaseForPagination;
+                 for (size_t index = 0; index < numberOfEffectiveColumns; ++index) {
++                    // A cell over several columns is in each of them.
++                    if (table()->paginatesRows() && cellAt(rowIndex, index).inColSpan)
++                        continue;
+                     Vector<RenderTableCell*, 1>& cells = cellAt(rowIndex, index).cells;
+                     for (size_t cellIndex = 0; cellIndex < cells.size(); ++cellIndex)
+                         cells[cellIndex]->setLogicalHeight(cells[cellIndex]->logicalHeight() + rowHeightIncreaseForPagination);
+@@ -710,6 +832,8 @@ void RenderTableSection::layoutRows()
+             // are consistent with what RenderTableRow::layout() pushes.
+             LayoutStateMaintainer rowStatePusher(*rowRenderer, rowRenderer->locationOffset());
+             layoutCells();
++            if (table()->paginatesRows() && !rowHasVisibilityCollapse)
++                rowRenderer->setLogicalHeight(rowsLogicalHeight(rowIndex, rowIndex + 1));
+ 
+             rowRenderer->clearOverflow();
+             rowRenderer->addVisualEffectOverflow();
+@@ -726,7 +850,7 @@ void RenderTableSection::layoutRows()
+     // committing the final logical height.
+     auto distributeExplicitSectionHeightToRows = [&] {
+         auto fixedHeight = style().logicalHeight().tryFixed();
+-        if (!fixedHeight)
++        if (!fixedHeight || !m_repeatedHeaderTops.isEmpty())
+             return;
+         LayoutUnit specifiedHeight = Style::evaluate<LayoutUnit>(*fixedHeight, style().usedZoomForLength());
+         if (specifiedHeight <= m_rowPos[numberOfRows])
+@@ -1055,10 +1179,10 @@ void RenderTableSection::paintCell(RenderTableCell* cell, PaintInfo& paintInfo,
+ 
+         // Paint the row next, but only if it doesn't have a layer.  If a row has a layer, it will be responsible for
+         // painting the row background for the cell.
+-        if (!row.hasSelfPaintingLayer())
++        if (!row.hasSelfPaintingLayer() || table()->isPaintingRepeatedHeader())
+             cell->paintBackgroundsBehindCell(paintInfo, cellPoint, &row, rowBackgroundPaintOffset);
+     }
+-    if ((!cell->hasSelfPaintingLayer() && !row.hasSelfPaintingLayer()))
++    if ((!cell->hasSelfPaintingLayer() && !row.hasSelfPaintingLayer()) || table()->isPaintingRepeatedHeader())
+         cell->paint(paintInfo, cellPoint);
+ }
+ 
+diff --git a/Source/WebCore/rendering/RenderTableSection.h b/Source/WebCore/rendering/RenderTableSection.h
+index 2324b53e02b912c4a51b2cb795f4842d7a313382..4bbfb914ec251f36aa564aaedd1d1681ba90c6e8 100644
+--- a/Source/WebCore/rendering/RenderTableSection.h
++++ b/Source/WebCore/rendering/RenderTableSection.h
+@@ -73,6 +73,18 @@ public:
+ 
+     LayoutUnit calcRowLogicalHeight();
+     void layoutRows();
++
++    // ZWebKit (#35): rows that cells join with `rowspan`, from the row at rowIndex on.
++    struct RowGroup {
++        size_t end { 0 };
++        LayoutUnit logicalHeight;
++        bool avoidsBreak { false };
++    };
++    std::optional<RowGroup> rowGroupAt(size_t rowIndex);
++    bool hasRowThatAvoidsBreak();
++    LayoutUnit rowsLogicalHeight() const { return m_rowPos.isEmpty() ? 0_lu : m_rowPos.last(); }
++    LayoutUnit rowLogicalTop(size_t rowIndex) const { return m_rowPos[rowIndex]; }
++    const Vector<LayoutUnit>& repeatedHeaderTops() const LIFETIME_BOUND { return m_repeatedHeaderTops; }
+     void computeOverflowFromCells();
+ 
+     RenderTable* table() const { return downcast<RenderTable>(parent()); }
+@@ -227,7 +239,11 @@ private:
+     void lastChild() const = delete;
+ 
+     Vector<RowStruct> m_grid;
++    LayoutUnit paginationStrutBeforeRow(size_t rowIndex, size_t& splitGroupEnd);
++    LayoutUnit rowsLogicalHeight(size_t start, size_t end) const;
++
+     Vector<LayoutUnit> m_rowPos;
++    Vector<LayoutUnit> m_repeatedHeaderTops;
+ 
+     // the current insertion position
+     unsigned m_cCol { 0 };

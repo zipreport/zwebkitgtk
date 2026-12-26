@@ -1,0 +1,15 @@
+# mutation: 22-table-repeated-header
+# the header of a long table is not repeated
+# revert with: patch -p1 -R < 22-table-repeated-header.patch
+diff --git a/Source/WebCore/rendering/RenderTableSection.cpp b/Source/WebCore/rendering/RenderTableSection.cpp
+--- a/Source/WebCore/rendering/RenderTableSection.cpp
++++ b/Source/WebCore/rendering/RenderTableSection.cpp
+@@ -682,7 +682,7 @@
+     if (!group || group->logicalHeight <= 0)
+         return 0;
+ 
+-    LayoutUnit headerHeight = this == table()->header() ? 0_lu : table()->repeatedHeaderLogicalHeight();
++    LayoutUnit headerHeight = 0_lu;
+     // Half of a collapsed border is above the header.
+     LayoutUnit headerBorder = headerHeight && table()->collapseBorders() ? table()->borderBefore() : 0_lu;
+     LayoutUnit headerSpace = headerHeight + headerBorder;

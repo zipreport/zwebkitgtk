@@ -218,3 +218,13 @@ footnotes at its end.
 
 `Source/WebCore/page/PrintContext.cpp`: the first block in flow does not name the page. Caught by
 `render/test_native_paged.py`.
+
+## 22. The header of a long table is not repeated (`22-table-repeated-header.patch`)
+
+`Source/WebCore/rendering/RenderTableSection.cpp`: no row leaves space for the header. Caught by
+`render/test_tables.py`.
+
+## 23. Break-inside: avoid does not keep a table row whole (`23-table-row-avoid-break.patch`)
+
+`Source/WebCore/rendering/RenderTableSection.cpp`: `break-inside: avoid` on rows and cells is ignored. Caught by
+`render/test_tables.py`.

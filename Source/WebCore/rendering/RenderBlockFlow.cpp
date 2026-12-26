@@ -71,6 +71,7 @@
 #include "RenderMultiColumnFlow.h"
 #include "RenderMultiColumnSet.h"
 #include "RenderObjectInlines.h"
+#include "RenderTable.h"
 #include "RenderTableCellInlines.h"
 #include "RenderText.h"
 #include "RenderTreeBuilder.h"
@@ -1268,7 +1269,8 @@ void RenderBlockFlow::layoutBlockChild(RenderBox& child, MarginInfo& marginInfo,
             if (!child.avoidsFloats() && childBlockFlow->containsFloats())
                 childBlockFlow->markAllDescendantsWithFloatsForLayout();
             child.markForPaginationRelayoutIfNeeded();
-        }
+        } else if (CheckedPtr table = dynamicDowncast<RenderTable>(child); table && table->paginatesRows())
+            child.markForPaginationRelayoutIfNeeded(); // The rows depend on the page they are on (#35).
     }
 
     if (updateFragmentRangeForBoxChild(child))
@@ -2189,7 +2191,7 @@ LayoutUnit RenderBlockFlow::adjustBlockChildForPagination(LayoutUnit logicalTopA
     if (unsplittableAdjustmentDelta) {
         setPageBreak(result, childLogicalHeight - unsplittableAdjustmentDelta);
         paginationStrut = unsplittableAdjustmentDelta;
-    } else if (childRenderBlock && childRenderBlock->paginationStrut())
+    } else if (childRenderBlock && childRenderBlock->paginationStrut() && (result == oldTop || !is<RenderTable>(child)))
         paginationStrut = childRenderBlock->paginationStrut();
 
     if (paginationStrut) {

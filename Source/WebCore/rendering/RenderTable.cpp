@@ -61,10 +61,12 @@
 #include "RenderTableSectionInlines.h"
 #include "RenderTreeBuilder.h"
 #include "RenderView.h"
+#include "Settings.h"
 #include "StyleComputedStyle+GettersInlines.h"
 #include "StylePrimitiveNumericTypes+Evaluation.h"
 #include "StylePrimitiveNumericTypes+EvaluationMinimum.h"
 #include "StyleSizing.h"
+#include <wtf/NeverDestroyed.h>
 #include <wtf/SetForScope.h>
 #include <wtf/StackStats.h>
 #include <wtf/TZoneMallocInlines.h>
@@ -520,6 +522,111 @@ void RenderTable::setNeedsSectionRecalc()
     setNeedsLayout();
 }
 
+// ZWebKit (#35): the print code moves the page tops of a document with footnotes after
+// layout, so space that layout leaves for a page top would end up inside a page.
+static bool documentHasFootnotes(RenderView& view)
+{
+    static NeverDestroyed<SingleThreadWeakPtr<RenderView>> cachedView;
+    static unsigned cachedLayout;
+    static bool cachedResult;
+    unsigned layout = view.frameView().layoutContext().layoutUpdateCount();
+    if (cachedView.get().get() == &view && cachedLayout == layout)
+        return cachedResult;
+
+    cachedView.get() = view;
+    cachedLayout = layout;
+    cachedResult = false;
+    for (auto& renderer : descendantsOfType<RenderElement>(view)) {
+        auto& stringSet = renderer.style().stringSet();
+        if (stringSet.isNone())
+            continue;
+        for (auto& entry : stringSet.values()) {
+            if (entry.name == "wpfootnote"_s) {
+                cachedResult = true;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+RenderTableSection* RenderTable::header() const
+{
+    return m_head.get();
+}
+
+// Only tables that have a header, or rows that must not be split, are laid out in another way.
+bool RenderTable::shouldPaginateRows()
+{
+    if (!settings().zWebKitPagedMedia() || !isHorizontalWritingMode() || enclosingFragmentedFlow()
+        || !view().frameView().layoutContext().layoutState()->pageLogicalHeight())
+        return false;
+
+    bool hasHeader = m_head && m_head->numRows();
+    bool hasRowThatAvoidsBreak = false;
+    for (auto* section = topSection(); section && !hasHeader && !hasRowThatAvoidsBreak; section = sectionBelow(section))
+        hasRowThatAvoidsBreak = section->hasRowThatAvoidsBreak();
+    if (!hasHeader && !hasRowThatAvoidsBreak)
+        return false;
+
+    // Flex and grid items are laid out before they get their position.
+    for (CheckedPtr<const RenderElement> box = this; box; box = box->parent()) {
+        if (CheckedPtr parent = box->parent(); parent && (parent->isFlexibleBoxIncludingDeprecated() || parent->isRenderGrid()))
+            return false;
+    }
+    return !documentHasFootnotes(view());
+}
+
+// Such a table moves to the next page as a whole: with space for page ends in it, it could seem too high for that.
+bool RenderTable::fitsInBlockThatAvoidsBreak(LayoutUnit rowsLogicalHeight) const
+{
+    if (logicalHeight() + rowsLogicalHeight > view().frameView().layoutContext().layoutState()->pageLogicalHeight())
+        return false;
+    for (CheckedPtr<const RenderElement> box = this; box && !box->isRenderTableCell(); box = box->parent()) {
+        auto value = box->style().breakInside();
+        if (value == BreakInside::Avoid || value == BreakInside::AvoidPage)
+            return true;
+    }
+    return false;
+}
+
+LayoutUnit RenderTable::repeatedHeaderLogicalHeight() const
+{
+    // A header that is split itself has space for a page end in it.
+    if (!m_movesRows || !m_head || m_head->rowsLogicalHeight() != m_measuredHeaderLogicalHeight)
+        return 0;
+    LayoutUnit height = m_measuredHeaderLogicalHeight;
+    return height * 2 <= view().frameView().layoutContext().layoutState()->pageLogicalHeight() ? height : 0_lu;
+}
+
+// Moves the table to the next page when its header and first row do not fit on this one.
+void RenderTable::keepStartOfRowsTogether()
+{
+    auto* firstSection = topSection();
+    if (!m_movesRows || !firstSection || !is<RenderBlockFlow>(parent()) || isFloatingOrOutOfFlowPositioned())
+        return;
+
+    LayoutUnit height = logicalHeight();
+    bool keepTogether = false;
+    if (firstSection == header() && repeatedHeaderLogicalHeight()) {
+        height += firstSection->rowsLogicalHeight();
+        keepTogether = true;
+        firstSection = sectionBelow(firstSection, SkipEmptySections);
+    }
+    if (firstSection && firstSection->numRows()) {
+        if (auto group = firstSection->rowGroupAt(0)) {
+            keepTogether = keepTogether || group->avoidsBreak;
+            height += firstSection->rowLogicalTop(0) + group->logicalHeight;
+        }
+    }
+
+    auto* layoutState = view().frameView().layoutContext().layoutState();
+    LayoutUnit pageHeight = layoutState->pageLogicalHeight();
+    LayoutUnit usedOnPage = intMod(layoutState->pageLogicalOffset(topSection(), 0_lu), pageHeight);
+    if (keepTogether && usedOnPage && height <= pageHeight && height > pageHeight - usedOnPage)
+        setPaginationStrut(pageHeight - usedOnPage);
+}
+
 void RenderTable::layout()
 {
     StackStats::LayoutCheckPoint layoutCheckPoint;
@@ -566,9 +673,11 @@ void RenderTable::layout()
 
         bool collapsing = collapseBorders();
 
+        m_paginatesRows = shouldPaginateRows();
+
         for (auto& child : childrenOfType<RenderElement>(*this)) {
             if (CheckedPtr section = dynamicDowncast<RenderTableSection>(child)) {
-                if (m_columnLogicalWidthChanged)
+                if (m_columnLogicalWidthChanged || m_paginatesRows)
                     section->setChildNeedsLayout(MarkingBehavior::MarkOnlyThis);
                 section->layoutIfNeeded();
                 totalSectionLogicalHeight += section->calcRowLogicalHeight();
@@ -630,8 +739,20 @@ void RenderTable::layout()
 
         distributeExtraLogicalHeight(computedLogicalHeight - totalSectionLogicalHeight);
 
-        for (RenderTableSection* section = topSection(); section; section = sectionBelow(section))
+        if (settings().zWebKitPagedMedia())
+            setPaginationStrut(0);
+        m_movesRows = m_paginatesRows && !fitsInBlockThatAvoidsBreak(totalSectionLogicalHeight);
+        m_measuredHeaderLogicalHeight = m_head ? m_head->rowsLogicalHeight() : 0_lu;
+        keepStartOfRowsTogether();
+
+        LayoutUnit rowsLogicalTop = logicalHeight();
+        for (RenderTableSection* section = topSection(); section; section = sectionBelow(section)) {
+            // The rows need the page that they are on.
+            if (m_paginatesRows)
+                section->setLogicalTop(rowsLogicalTop);
             section->layoutRows();
+            rowsLogicalTop += section->logicalHeight();
+        }
 
         if (!topSection() && computedLogicalHeight > totalSectionLogicalHeight && !document().inQuirksMode()) {
             // Completely empty tables (with no sections or anything) should at least honor their
@@ -885,6 +1006,7 @@ void RenderTable::paintObject(PaintInfo& paintInfo, const LayoutPoint& paintOffs
             box.paint(info, childPoint);
         }
     }
+    paintRepeatedHeaders(info, paintOffset);
     
     if (collapseBorders() && paintPhase == PaintPhase::ChildBlockBackground && style().usedVisibility() == Visibility::Visible) {
         recalcCollapsedBorders();
@@ -898,6 +1020,7 @@ void RenderTable::paintObject(PaintInfo& paintInfo, const LayoutPoint& paintOffs
                 LayoutPoint childPoint = flipForWritingModeForChild(*section, paintOffset);
                 section->paint(info, childPoint);
             }
+            paintRepeatedHeaders(info, paintOffset);
         }
         m_currentBorder = nullptr;
     }
@@ -905,6 +1028,19 @@ void RenderTable::paintObject(PaintInfo& paintInfo, const LayoutPoint& paintOffs
     // Paint outline.
     if ((paintPhase == PaintPhase::Outline || paintPhase == PaintPhase::SelfOutline) && hasOutline() && style().usedVisibility() == Visibility::Visible)
         paintOutline(paintInfo, LayoutRect(paintOffset, borderBoxSize()));
+}
+
+void RenderTable::paintRepeatedHeaders(PaintInfo& paintInfo, const LayoutPoint& paintOffset)
+{
+    if (!m_paginatesRows || !m_head || paintInfo.phase == PaintPhase::Accessibility || paintInfo.phase == PaintPhase::EventRegion)
+        return;
+
+    SetForScope isPaintingRepeatedHeader(m_isPaintingRepeatedHeader, true);
+    CheckedRef header = *m_head;
+    for (auto* section = sectionBelow(header.ptr()); section; section = sectionBelow(section)) {
+        for (auto top : section->repeatedHeaderTops())
+            header->paint(paintInfo, paintOffset + LayoutSize(0_lu, section->y() + top - header->y()));
+    }
 }
 
 void RenderTable::paintCollapsedBordersForRow(PaintInfo& paintInfo, RenderTableRow& row, const LayoutPoint& paintOffset)
