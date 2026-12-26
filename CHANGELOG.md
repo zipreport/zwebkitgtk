@@ -6,10 +6,6 @@ All notable changes to **ZWebKitGTK** are recorded here. Versions are
 
 ## Unreleased
 
-## zwebkitgtk-2.54.6-r1 — 2026-12-26
-
-Fork revision 1 (75 patches, 62 files, 142 hunks) on upstream **WebKitGTK 2.54.6**.
-
 - **Upstream base is now WebKitGTK 2.54.6 (#30)**, a bug-fix release. Upstream
   changes that touch paged media:
   - setting `selectorText` on an `@page` rule from script now takes page

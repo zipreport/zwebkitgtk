@@ -9,20 +9,20 @@ small, rebasable, and (where possible) upstreamable.
 - `PIN` = **2.54.6** — the **only supported line**. 2.52.6 support was dropped.
 - Fork: `zipreport/zwebkitgtk`.
 - Release tags are `zwebkitgtk-<version>-rN`; the current release is
-  `zwebkitgtk-2.54.6-r1` (75 patches). The fork's `.github/workflows/verify.yml`
+  `zwebkitgtk-2.54.5-r6` (72 patches). The fork's `.github/workflows/verify.yml`
   verifies the series against `PIN`; build via `GTK4=ON ./build.sh`.
 
 ## Branches (fork = code review surface)
 
 | ref | contents |
 |---|---|
-| `webkitgtk-2.54.6` (tag) / `upstream` | pristine upstream base |
+| `upstream` | pristine upstream base |
 | `zwebkitgtk/paged-media-2.54` | **our delta on 2.54.6** — the supported feature branch |
 | `master` | integrated fork (2.54.6 base + delta) |
 | `webkitgtk-2.54.5`, `webkitgtk-2.54.1`, `webkitgtk-2.52.6`, the 2.52.6 feature branch | **archived / unsupported** |
 
-Review: `git log webkitgtk-2.54.6..zwebkitgtk/paged-media-2.54` and
-`git diff webkitgtk-2.54.6..zwebkitgtk/paged-media-2.54 --stat`.
+Review: `git log upstream..zwebkitgtk/paged-media-2.54` and
+`git diff upstream..zwebkitgtk/paged-media-2.54 --stat`.
 
 ## Update to 2.54.6 (performed)
 
@@ -61,8 +61,6 @@ settings), `zwebkitgtk-2.54.5-r4` tags the 71-patch tree (patch 0071:
 CSSOM edits next to an `@page` rule), `zwebkitgtk-2.54.5-r5` tags the 71-patch
 tree (renamed environment variables and setting), and `zwebkitgtk-2.54.5-r6` tags
 the 72-patch tree (patch 0072: no multi-column flow in print).
-`zwebkitgtk-2.54.6-r1` tags the current 75-patch tree (patch 0073: font
-subsetting in PDFs; 0074-0075: fonts and margins of footnotes) on `webkitgtk-2.54.6`.
 
 **Historical: rebase to 2.54.1 (performed)
 
