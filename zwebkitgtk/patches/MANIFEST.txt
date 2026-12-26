@@ -2,8 +2,8 @@ ZWebKitGTK fork — patch
 
 Base : WebKitGTK 2.54.6 (cache/webkitgtk-2.54.6.tar.xz)
 SHA  : 805aa90870a94c22832cf2630acb92af3e9ef7fc8992bc70134c443483d1ca1b (upstream tarball, tag webkitgtk-2.54.6)
-Patch: zwebkitgtk-paged-media-2.54.patch (63 files, 146 hunks) — squashed diff, equivalent to the series
-Series: patches/series/*.patch (76 patches)
+Patch: zwebkitgtk-paged-media-2.54.patch (69 files, 176 hunks) — squashed diff, equivalent to the series
+Series: patches/series/*.patch (77 patches)
 
 Apply:
   tar xJf cache/webkitgtk-2.54.6.tar.xz
@@ -50,6 +50,12 @@ Files touched:
   Source/WebCore/page/Settings.yaml
   Source/WebCore/rendering/PageNames.h
   Source/WebCore/rendering/RenderBlockFlow.cpp
+  Source/WebCore/rendering/RenderLayoutState.cpp
+  Source/WebCore/rendering/RenderLayoutState.h
+  Source/WebCore/rendering/RenderTable.cpp
+  Source/WebCore/rendering/RenderTable.h
+  Source/WebCore/rendering/RenderTableSection.cpp
+  Source/WebCore/rendering/RenderTableSection.h
   Source/WebCore/rendering/style/RenderStyleConstants.cpp
   Source/WebCore/rendering/style/RenderStyleConstants.h
   Source/WebCore/rendering/updating/RenderTreeBuilderMultiColumn.cpp

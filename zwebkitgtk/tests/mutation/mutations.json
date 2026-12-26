@@ -160,6 +160,22 @@
       "patch": "cpp/21-page-name-first-block.patch",
       "test": "render/test_native_paged.py",
       "note": "the first named element names the page; the section and body checks must fail"
+    },
+    {
+      "name": "cpp-table-repeated-header",
+      "kind": "cpp",
+      "file": "Source/WebCore/rendering/RenderTableSection.cpp",
+      "patch": "cpp/22-table-repeated-header.patch",
+      "test": "render/test_tables.py",
+      "note": "no space and no header on later pages; the header checks must fail"
+    },
+    {
+      "name": "cpp-table-row-avoid-break",
+      "kind": "cpp",
+      "file": "Source/WebCore/rendering/RenderTableSection.cpp",
+      "patch": "cpp/23-table-row-avoid-break.patch",
+      "test": "render/test_tables.py",
+      "note": "rows are split without a header; the break-inside checks must fail"
     }
   ]
 }

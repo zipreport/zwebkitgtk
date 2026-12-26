@@ -157,8 +157,10 @@ void RenderLayoutState::computePaginationInformation(const LocalFrameViewLayoutC
         if (renderer.isUnsplittableForPagination()) {
             m_pageLogicalHeight = 0;
             m_isPaginated = false;
-        } else
-            m_isPaginated = m_pageLogicalHeight || renderer.enclosingFragmentedFlow();
+        } else {
+            m_measuresWithoutPages = ancestor->m_measuresWithoutPages;
+            m_isPaginated = m_pageLogicalHeight || m_measuresWithoutPages || renderer.enclosingFragmentedFlow();
+        }
     }
 
     // Propagate line grid information.

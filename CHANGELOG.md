@@ -36,6 +36,14 @@ All notable changes to **ZWebKitGTK** are recorded here. Versions are
   an inline element, a float, a positioned box, or a block inside an inline
   element has no effect on a page with other content. Documents that use several
   page names can get more pages.
+- **Long tables repeat their header and keep rows whole (patch 0077, #35).** The
+  `thead` prints at the top of each page that starts with a row of the table. A
+  table with such a header does not split its rows, or rows that a `rowspan` cell
+  joins, when they fit on a page below the header; without one, `break-inside:
+  avoid` on a row or a cell keeps rows whole. A header more than half a page high
+  is not repeated. Tables inside flex or grid items, in vertical writing mode, or
+  in documents with footnotes print as before. Documents with long tables can break
+  pages at other places than before.
 - **New dependency:** HarfBuzz 4.4.0 or later with its subset library. If you
   copy the libraries out of the image, or install its runtime packages by hand,
   add `libharfbuzz-subset0`.

@@ -71,6 +71,7 @@
 #include "RenderMultiColumnFlow.h"
 #include "RenderMultiColumnSet.h"
 #include "RenderObjectInlines.h"
+#include "RenderTable.h"
 #include "RenderTableCellInlines.h"
 #include "RenderText.h"
 #include "RenderTreeBuilder.h"
@@ -1268,7 +1269,8 @@ void RenderBlockFlow::layoutBlockChild(RenderBox& child, MarginInfo& marginInfo,
             if (!child.avoidsFloats() && childBlockFlow->containsFloats())
                 childBlockFlow->markAllDescendantsWithFloatsForLayout();
             child.markForPaginationRelayoutIfNeeded();
-        }
+        } else if (CheckedPtr table = dynamicDowncast<RenderTable>(child); table && table->paginatesRows())
+            child.markForPaginationRelayoutIfNeeded(); // The rows depend on the page they are on (#35).
     }
 
     if (updateFragmentRangeForBoxChild(child))
@@ -2180,6 +2182,7 @@ LayoutUnit RenderBlockFlow::adjustBlockChildForPagination(LayoutUnit logicalTopA
         adjustSizeContainmentChildForPagination(child, result);
 
     // For replaced elements and scrolled elements, we want to shift them to the next page if they don't fit on the current one.
+    RenderTable::moveRowsInBlockHigherThanPage(child, logicalHeightForChild(child));
     LayoutUnit logicalTopBeforeUnsplittableAdjustment = result;
     LayoutUnit logicalTopAfterUnsplittableAdjustment = adjustForUnsplittableChild(child, result);
     
@@ -2189,7 +2192,7 @@ LayoutUnit RenderBlockFlow::adjustBlockChildForPagination(LayoutUnit logicalTopA
     if (unsplittableAdjustmentDelta) {
         setPageBreak(result, childLogicalHeight - unsplittableAdjustmentDelta);
         paginationStrut = unsplittableAdjustmentDelta;
-    } else if (childRenderBlock && childRenderBlock->paginationStrut())
+    } else if (childRenderBlock && childRenderBlock->paginationStrut() && (result == oldTop || !is<RenderTable>(child)))
         paginationStrut = childRenderBlock->paginationStrut();
 
     if (paginationStrut) {
@@ -2587,7 +2590,8 @@ LayoutUnit RenderBlockFlow::logicalHeightForChildForFragmentation(const RenderBo
 
 void RenderBlockFlow::adjustSizeContainmentChildForPagination(RenderBox& child, LayoutUnit offset)
 {
-    if (!child.shouldApplySizeContainment())
+    // ZWebKit (#35): only columns use the result, and rows are measured on a page without height.
+    if (!child.shouldApplySizeContainment() || !enclosingFragmentedFlow())
         return;
 
     LayoutUnit childOverflowHeight = child.isHorizontalWritingMode() ? child.layoutOverflowRect().maxY() : child.layoutOverflowRect().maxX();
@@ -3110,6 +3114,7 @@ bool RenderBlockFlow::positionNewFloats()
         if (isPaginated) {
             // If we are unsplittable and don't fit, then we need to move down.
             // We include our margins as part of the unsplittable area.
+            RenderTable::moveRowsInBlockHigherThanPage(childBox, childLogicalTop - logicalTop + logicalHeightForChild(childBox) + marginAfterForChild(childBox));
             LayoutUnit newLogicalTop = adjustForUnsplittableChild(childBox, logicalTop, childLogicalTop - logicalTop, marginAfterForChild(childBox));
             
             // See if we have a pagination strut that is making us move down further.

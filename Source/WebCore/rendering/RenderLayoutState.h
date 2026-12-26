@@ -70,6 +70,15 @@ public:
     LayoutUnit pageLogicalHeight() const { return m_pageLogicalHeight; }
     bool pageLogicalHeightChanged() const { return m_pageLogicalHeightChanged; }
 
+    // ZWebKit (#35): table rows are measured without pages, then laid out again where they end up.
+    void setMeasuresWithoutPages()
+    {
+        m_pageLogicalHeight = 0;
+        m_pageLogicalHeightChanged = true;
+        m_measuresWithoutPages = true;
+    }
+    void setNeedsPaginationRelayout() { m_pageLogicalHeightChanged = true; }
+
     RenderBlockFlow* lineGrid() const { return m_lineGrid.get(); }
     LayoutSize lineGridOffset() const { return m_lineGridOffset; }
     LayoutSize lineGridPaginationOrigin() const { return m_lineGridPaginationOrigin; }
@@ -116,6 +125,8 @@ private:
     bool m_isPaginated : 1 { false };
     // If our page height has changed, this will force all blocks to relayout.
     bool m_pageLogicalHeightChanged : 1 { false };
+    // ZWebKit (#35): descendants are laid out again, as if paginated, on no page.
+    bool m_measuresWithoutPages : 1 { false };
 #if ASSERT_ENABLED
     bool m_layoutDeltaForRepaintXSaturated : 1 { false };
     bool m_layoutDeltaForRepaintYSaturated : 1 { false };

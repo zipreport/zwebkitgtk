@@ -17,7 +17,7 @@ directory carries the build, patch-series and release tooling.
 |---|---|
 | `PIN` | pinned upstream WebKitGTK release (currently `2.54.6`) |
 | `SHA256SUMS` | pinned upstream tarball checksum |
-| `patches/series/*.patch` | authoritative 76-patch series |
+| `patches/series/*.patch` | authoritative 77-patch series |
 | `patches/zwebkitgtk-paged-media-2.54.patch` | squashed portable aggregate |
 | `patches/MANIFEST.txt` | counts + file list of the aggregate |
 | `build.sh` / `Dockerfile` | reproducible Docker image build (GTK4 ABI) |

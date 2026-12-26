@@ -73,6 +73,19 @@ public:
 
     LayoutUnit calcRowLogicalHeight();
     void layoutRows();
+
+    // ZWebKit (#35): rows that cells join with `rowspan`, from the row at rowIndex on.
+    struct RowGroup {
+        size_t end { 0 };
+        LayoutUnit logicalHeight;
+        bool avoidsBreak { false };
+    };
+    std::optional<RowGroup> rowGroupAt(size_t rowIndex);
+    LayoutUnit specifiedLogicalHeight() const;
+    bool paginationChangedRows() const { return m_paginationChangedRows; }
+    LayoutUnit rowsLogicalHeight() const { return m_rowPos.isEmpty() ? 0_lu : m_rowPos.last(); }
+    LayoutUnit rowLogicalTop(size_t rowIndex) const { return m_rowPos[rowIndex]; }
+    const Vector<LayoutUnit>& repeatedHeaderTops() const LIFETIME_BOUND { return m_repeatedHeaderTops; }
     void computeOverflowFromCells();
 
     RenderTable* table() const { return downcast<RenderTable>(parent()); }
@@ -227,7 +240,12 @@ private:
     void lastChild() const = delete;
 
     Vector<RowStruct> m_grid;
+    LayoutUnit paginationStrutBeforeRow(size_t rowIndex, size_t& splitGroupEnd);
+    LayoutUnit rowsLogicalHeight(size_t start, size_t end) const;
+
     Vector<LayoutUnit> m_rowPos;
+    Vector<LayoutUnit> m_repeatedHeaderTops;
+    bool m_paginationChangedRows { false };
 
     // the current insertion position
     unsigned m_cCol { 0 };

@@ -103,6 +103,14 @@ public:
         m_columnPos[index] = position;
     }
 
+    // ZWebKit (#35): printed tables keep rows whole and repeat their header.
+    RenderTableSection* header() const;
+    bool paginatesRows() const { return m_paginatesRows; }
+    bool movesRows() const { return m_movesRows; }
+    LayoutUnit repeatedHeaderLogicalHeight() const;
+    static void moveRowsInBlockHigherThanPage(RenderBox&, LayoutUnit blockLogicalHeight);
+    bool isPaintingRepeatedHeader() const { return m_isPaintingRepeatedHeader; }
+
     // This function returns 0 if the table has no section.
     RenderTableSection* NODELETE topSection() const;
     RenderTableSection* bottomSection() const;
@@ -308,6 +316,18 @@ protected:
     mutable LayoutUnit m_columnOffsetTop { -1 };
     mutable LayoutUnit m_columnOffsetHeight { -1 };
     unsigned m_recursiveSectionMovedWithPaginationLevel { 0 };
+
+    bool shouldPaginateRows();
+    bool hasHeaderOrRowThatAvoidsBreak() const;
+    const RenderBox* blockThatAvoidsBreak() const;
+    bool movesWithBlockThatAvoidsBreak(LayoutUnit rowsLogicalHeight) const;
+    void keepStartOfRowsTogether();
+    // The table width and page height with which that block is higher than a page.
+    std::optional<LayoutSize> m_blockIsHigherThanPageAt;
+    void paintRepeatedHeaders(PaintInfo&, const LayoutPoint&);
+    bool m_paginatesRows { false };
+    bool m_movesRows { false };
+    bool m_isPaintingRepeatedHeader { false };
 };
 
 } // namespace WebCore
