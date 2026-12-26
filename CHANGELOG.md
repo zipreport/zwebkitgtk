@@ -29,6 +29,10 @@ All notable changes to **ZWebKitGTK** are recorded here. Versions are
   margins than the job's was laid out on its own margins and then scaled to the
   job's, which could cut or remove footnotes. Such documents now print at their
   real size, so text size and page breaks can change.
+- **A block with another page name starts a new page (patch 0076, #34).** Before,
+  `page: <name>` on a block chose the margin boxes of a page that the block shared
+  with its neighbours. A name on `body` no longer wins over the name of a block
+  inside it. Documents that use several page names can get more pages.
 - **New dependency:** HarfBuzz 4.4.0 or later with its subset library. If you
   copy the libraries out of the image, or install its runtime packages by hand,
   add `libharfbuzz-subset0`.

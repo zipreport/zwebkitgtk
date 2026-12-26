@@ -1,0 +1,15 @@
+# mutation: 20-page-name-break
+# a block with another page name does not start a new page
+# revert with: patch -p1 -R < 20-page-name-break.patch
+diff --git a/Source/WebCore/rendering/RenderBlockFlow.cpp b/Source/WebCore/rendering/RenderBlockFlow.cpp
+--- a/Source/WebCore/rendering/RenderBlockFlow.cpp
++++ b/Source/WebCore/rendering/RenderBlockFlow.cpp
+@@ -2069,7 +2069,7 @@
+             || pageRemainingLogicalHeightForOffset(logicalTopForChild(*previous) + logicalHeightForChild(*previous), IncludePageBoundary));
+     };
+     bool checkBeforeAlways = (checkColumnBreaks && child.style().breakBefore() == BreakBetween::Column)
+-        || (checkPageBreaks && (alwaysPageBreak(child.style().breakBefore()) || pageNameChanges()));
++        || (checkPageBreaks && (alwaysPageBreak(child.style().breakBefore())));
+     if (checkBeforeAlways && inNormalFlow(child) && hasNextPage(logicalOffset, IncludePageBoundary)) {
+         if (checkColumnBreaks) {
+             if (isInsideMulticolFlow)

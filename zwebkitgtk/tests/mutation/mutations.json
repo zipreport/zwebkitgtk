@@ -144,6 +144,22 @@
       "patch": "cpp/19-print-job-margins.patch",
       "test": "render/test_print_text_fonts.py",
       "note": "layout and paint use different margins; the job margin checks must fail"
+    },
+    {
+      "name": "cpp-page-name-break",
+      "kind": "cpp",
+      "file": "Source/WebCore/rendering/RenderBlockFlow.cpp",
+      "patch": "cpp/20-page-name-break.patch",
+      "test": "render/test_native_paged.py",
+      "note": "named blocks share a page with their neighbours; the page name checks must fail"
+    },
+    {
+      "name": "cpp-page-name-innermost",
+      "kind": "cpp",
+      "file": "Source/WebCore/page/PrintContext.cpp",
+      "patch": "cpp/21-page-name-innermost.patch",
+      "test": "render/test_native_paged.py",
+      "note": "the page takes the outermost name; the name of the body check must fail"
     }
   ]
 }
