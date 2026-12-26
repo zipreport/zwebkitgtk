@@ -4,7 +4,7 @@
 diff --git a/Source/WebCore/rendering/RenderBlockFlow.cpp b/Source/WebCore/rendering/RenderBlockFlow.cpp
 --- a/Source/WebCore/rendering/RenderBlockFlow.cpp
 +++ b/Source/WebCore/rendering/RenderBlockFlow.cpp
-@@ -2094,7 +2094,7 @@
+@@ -2100,7 +2100,7 @@
          return logicalOffset < previousEnd || pageRemainingLogicalHeightForOffset(previousEnd, IncludePageBoundary);
      };
      bool checkBeforeAlways = (checkColumnBreaks && child.style().breakBefore() == BreakBetween::Column)

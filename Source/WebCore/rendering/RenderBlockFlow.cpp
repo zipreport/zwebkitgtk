@@ -2020,7 +2020,8 @@ static bool takesPartInPageBreaks(const RenderBox& box)
 
 bool canNamePage(const RenderBox& box)
 {
-    return takesPartInPageBreaks(box) && box.logicalHeight() > 0;
+    // The height of a box that needs layout is not known yet: assume that it has content.
+    return takesPartInPageBreaks(box) && (box.needsLayout() || box.logicalHeight() > 0);
 }
 
 enum class PageEdgeSide : bool { Start, End };
@@ -2066,6 +2067,11 @@ static CheckedPtr<const RenderBox> previousBoxWithOtherPageName(const RenderBox&
 {
     if (!child.settings().zWebKitPagedMedia() || !child.parentBox() || !childrenNamePages(*child.parentBox()) || !canNamePage(child))
         return nullptr;
+    // The page context does not look for names inside an inline box.
+    for (CheckedPtr ancestor = child.parent(); ancestor; ancestor = ancestor->parent()) {
+        if (ancestor->isRenderInline())
+            return nullptr;
+    }
     bool hasForcedBreak = false;
     CheckedPtr previous = nextBoxThatNamesPage(child.previousSiblingBox(), PageEdgeSide::End, hasForcedBreak);
     if (!previous || hasForcedBreak)

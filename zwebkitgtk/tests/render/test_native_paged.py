@@ -1171,6 +1171,21 @@ def main():
             ("anchor at the start of a section", "<p>1</p><section><a id=x></a><p class=a>2</p></section>", "", ["DEF 1", "AAA 2"]),
             ("empty block with a break", "<p>1</p><div style='break-after:page'></div><p class=a>2</p>", "", ["DEF 1", "AAA 2"]),
             ("fieldset with a legend", "<p>1</p><fieldset><legend>T</legend><p class=a>2</p></fieldset>", "", ["DEF 1", "AAA T 2"]),
+            ("blocks in a table cell", "<table><tr><td><p>1</p><section class=a>2</section><p>3</p></table>", "", ["DEF 1", "AAA 2", "DEF 3"]),
+            ("blocks in a flex item", "<div style='display:flex'><div><p>1</p><section class=a>2</section><p>3</p></div></div>", "",
+             ["DEF 1", "AAA 2", "DEF 3"]),
+            ("section in a flex body", "<section class=a>1</section>", "body{display:flex;flex-direction:column}", ["AAA 1"]),
+            ("positioned cover", "<div class='a abs'>1</div>", "html,body{height:100%;margin:0}", ["AAA 1"]),
+            ("coloured cover", "<section class=a style='position:relative;height:300px'><h1 class=abs>1</h1></section><p>2</p>", "body{page:b}",
+             ["AAA 1", "BBB 2"]),
+            ("block image", "<p>1</p><svg class=a style='display:block' width=50 height=50><rect width=50 height=50 /></svg><p>3</p>", "",
+             ["DEF 1", "AAA", "DEF 3"]),
+            ("scrolling wrapper", "<div style='overflow:auto'><section class=a>1</section></div>", "", ["AAA 1"]),
+            ("blocks in a block in an inline", "<a href=x><div><p>1</p><section class=a>2</section></div></a>", "", ["DEF 1 2"]),
+            ("vertical document", "<p>1</p><p class=a>2</p>", "html{writing-mode:vertical-rl}", ["DEF 1", "AAA 2"]),
+            ("vertical document, left to right", "<p>1</p><p class=a>2</p>", "html{writing-mode:vertical-lr}", ["DEF 1", "AAA 2"]),
+            ("shifted box", "<div style='height:590px'>1</div><p style='position:relative;top:40px;margin:0;height:9px'></p><p class=a>2</p>",
+             "body{margin:0}", ["DEF 1", "AAA 2"]),
             ("text and a block", "1<p class=a>2</p>3", "", ["DEF 1", "AAA 2", "DEF 3"]),
             ("table", "<p>1</p><table class=a><tr><td>2</table><p>3</p>", "", ["DEF 1", "AAA 2", "DEF 3"]),
             ("longer than a page", "<p>1</p><div class=a>" + "<p>x</p>" * 30 + "</div><p>3</p>", "", 4)):
@@ -1187,6 +1202,18 @@ def main():
     def pages_after(height, margin):
         return len(named_pages(f"full_{height}_{margin}", f"<div style='height:{height}px'>1</div><p class=a style='margin:{margin}px 0'>2</p>",
                                "body{margin:0}"))
+    # A block that only print shows starts at the top of its page, wherever the one before it ends.
+    def top_of_second(height):
+        named_pages(f"print_only_{height}", f"<div style='height:{height}px'>1</div><div class='a c'>two</div>",
+                    "body{margin:0}.c{display:none}@media print{.c{display:block}}")
+        words = subprocess.run(["pdftotext", "-bbox", "-f", "2", "-l", "2", os.path.join(work, f"names_print_only_{height}.pdf"), "-"],
+                               capture_output=True, text=True).stdout
+        found = re.search(r'yMin="([0-9.]+)"[^>]*>two<', words)
+        return float(found.group(1)) if found else None
+    tops = [top_of_second(h) for h in (300, 580, 590, 598)]
+    c.check("page names: a block that only print shows starts at the page top (#34)",
+            None not in tops and max(tops) - min(tops) < 1, f"{tops}")
+
     heights = range(598, 606)
     without, with_margin = ([pages_after(h, m) for h in heights] for m in (0, 16))
     c.check("page names: a block that fills its page (#34)", without == with_margin and set(without) == {2, 3}, f"{without} {with_margin}")

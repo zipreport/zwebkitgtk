@@ -4,11 +4,11 @@
 diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
 --- a/Source/WebCore/page/PrintContext.cpp
 +++ b/Source/WebCore/page/PrintContext.cpp
-@@ -2514,7 +2514,6 @@
-                     isNamed[p] = true;
-                 }
+@@ -2532,7 +2532,6 @@
+                 if (!hasNamedPages && (hasContent || box.isRenderReplaced() || !usedPageName(box).isNull()))
+                     namePagesOf(box, location);
              };
--            namePages(*renderView);
+-            namePages(*renderView, { });
          }
      }
      bool isBlankPage = pageIndex >= 0 && pageIndex < static_cast<int>(m_pageBlank.size()) && m_pageBlank[pageIndex];

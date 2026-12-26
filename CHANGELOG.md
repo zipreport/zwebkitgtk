@@ -32,10 +32,10 @@ All notable changes to **ZWebKitGTK** are recorded here. Versions are
 - **A block with another page name starts a new page (patch 0076, #34).** Before,
   `page: <name>` on a block chose the margin boxes of a page that the block shared
   with its neighbours. A page now takes the name of its first block in flow, so
-  a name on `body` no longer wins over the name of a block inside it, and names on
-  inline elements, flex and grid items, table cells, floats and positioned boxes
-  have no effect next to other content. Documents that use several page names can
-  get more pages.
+  a name on `body` no longer wins over the name of a block inside it. A name on
+  an inline element, a float, a positioned box, or a block inside an inline
+  element has no effect on a page with other content. Documents that use several
+  page names can get more pages.
 - **New dependency:** HarfBuzz 4.4.0 or later with its subset library. If you
   copy the libraries out of the image, or install its runtime packages by hand,
   add `libharfbuzz-subset0`.

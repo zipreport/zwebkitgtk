@@ -1,5 +1,5 @@
 diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
-index db8993b4353ec159731df697f2a05ce01e32618a..08e992b332dfd22e00f421c24f6d8c747d979406 100644
+index db8993b4353ec159731df697f2a05ce01e32618a..ba225c2bebe9178814cf8c7927271ad8d4faa665 100644
 --- a/Source/WebCore/page/PrintContext.cpp
 +++ b/Source/WebCore/page/PrintContext.cpp
 @@ -57,6 +57,7 @@
@@ -10,7 +10,7 @@ index db8993b4353ec159731df697f2a05ce01e32618a..08e992b332dfd22e00f421c24f6d8c74
  #include "PageRuleCollector.h"
  #include "PseudoElementIdentifier.h"
  #include "RenderElement.h"
-@@ -2485,6 +2486,35 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex,
+@@ -2485,6 +2486,53 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex,
                      markPages(*child);
              };
              markPages(*renderView);
@@ -18,31 +18,49 @@ index db8993b4353ec159731df697f2a05ce01e32618a..08e992b332dfd22e00f421c24f6d8c74
 +            // The first box in flow on a page names it, as layout starts a new page
 +            // where the name changes. The names from above stay on other pages.
 +            Vector<bool> isNamed(FillWith { }, m_pageNames.size(), false);
-+            std::function<void(const RenderBox&)> namePages = [&](const RenderBox& box) {
-+                bool hasChildren = false;
-+                if (childrenNamePages(box)) {
-+                    for (CheckedPtr child = box.firstChildBox(); child; child = child->nextSiblingBox()) {
-+                        if (canNamePage(*child)) {
-+                            hasChildren = true;
-+                            namePages(*child);
-+                        }
-+                    }
-+                }
-+                if (hasChildren)
-+                    return;
-+                auto rect = box.absoluteBoundingBoxRect();
-+                const auto& rects = pageRects();
-+                size_t firstPage = static_cast<size_t>(std::lower_bound(
-+                    rects.begin(), rects.end(), rect.y(),
-+                    [](const IntRect& pageRect, int y) { return pageRect.maxY() <= y; })
-+                    - rects.begin());
-+                for (size_t p = firstPage; p < rects.size() && rects[p].y() < rect.maxY(); ++p) {
++            const auto& rects = pageRects();
++            auto namePagesOf = [&](const RenderBox& box, const LayoutPoint& location) {
++                auto namePage = [&](size_t p) {
 +                    if (!isNamed[p])
 +                        m_pageNames[p] = usedPageName(box);
 +                    isNamed[p] = true;
++                };
++                if (!m_pageHorizontal) {
++                    auto rect = box.absoluteBoundingBoxRect();
++                    for (size_t p = 0; p < rects.size(); ++p) {
++                        if (rects[p].x() < rect.maxX() && rect.x() < rects[p].maxX())
++                            namePage(p);
++                    }
++                    return;
 +                }
++                // Where layout put the box: without transforms and relative positions.
++                LayoutUnit bottom = location.y() + box.borderBoxHeight();
++                size_t firstPage = static_cast<size_t>(std::lower_bound(
++                    rects.begin(), rects.end(), location.y(),
++                    [](const IntRect& pageRect, LayoutUnit y) { return pageRect.maxY() <= y; })
++                    - rects.begin());
++                for (size_t p = firstPage; p < rects.size() && rects[p].y() < bottom; ++p)
++                    namePage(p);
 +            };
-+            namePages(*renderView);
++            std::function<void(const RenderBox&, const LayoutPoint&)> namePages = [&](const RenderBox& box, const LayoutPoint& location) {
++                bool hasContent = false;
++                bool hasNamedPages = false;
++                if (box.childrenInline()) {
++                    for (CheckedPtr child = box.firstChild(); child && !hasContent; child = child->nextSibling())
++                        hasContent = !child->isFloatingOrOutOfFlowPositioned();
++                } else if (!box.isRenderReplaced()) {
++                    for (CheckedPtr child = box.firstChildBox(); child; child = child->nextSiblingBox()) {
++                        if (!canNamePage(*child))
++                            continue;
++                        hasNamedPages = true;
++                        namePages(*child, location + toLayoutSize(child->location()));
++                    }
++                }
++                // An empty page area without a name does not hide the name of a positioned box.
++                if (!hasNamedPages && (hasContent || box.isRenderReplaced() || !usedPageName(box).isNull()))
++                    namePagesOf(box, location);
++            };
++            namePages(*renderView, { });
          }
      }
      bool isBlankPage = pageIndex >= 0 && pageIndex < static_cast<int>(m_pageBlank.size()) && m_pageBlank[pageIndex];
@@ -73,7 +91,7 @@ index 0000000000000000000000000000000000000000..ef8fcee24512971999d2930efb33bafe
 +
 +} // namespace WebCore
 diff --git a/Source/WebCore/rendering/RenderBlockFlow.cpp b/Source/WebCore/rendering/RenderBlockFlow.cpp
-index de926d71d2d60d7c18084f2a50069e17833c8af8..7176cadd02e8a7001aa633ffd28db8b24c7f3812 100644
+index de926d71d2d60d7c18084f2a50069e17833c8af8..7d4897d72fa6628bf157f3edb2905e210699907a 100644
 --- a/Source/WebCore/rendering/RenderBlockFlow.cpp
 +++ b/Source/WebCore/rendering/RenderBlockFlow.cpp
 @@ -51,6 +51,7 @@
@@ -84,7 +102,7 @@ index de926d71d2d60d7c18084f2a50069e17833c8af8..7176cadd02e8a7001aa633ffd28db8b2
  #include "RenderBlockFlowInlines.h"
  #include "RenderBlockInlines.h"
  #include "RenderBoxInlines.h"
-@@ -1998,6 +1999,84 @@ static bool inNormalFlow(RenderBox& child)
+@@ -1998,6 +1999,90 @@ static bool inNormalFlow(RenderBox& child)
      return true;
  }
  
@@ -109,7 +127,8 @@ index de926d71d2d60d7c18084f2a50069e17833c8af8..7176cadd02e8a7001aa633ffd28db8b2
 +
 +bool canNamePage(const RenderBox& box)
 +{
-+    return takesPartInPageBreaks(box) && box.logicalHeight() > 0;
++    // The height of a box that needs layout is not known yet: assume that it has content.
++    return takesPartInPageBreaks(box) && (box.needsLayout() || box.logicalHeight() > 0);
 +}
 +
 +enum class PageEdgeSide : bool { Start, End };
@@ -155,6 +174,11 @@ index de926d71d2d60d7c18084f2a50069e17833c8af8..7176cadd02e8a7001aa633ffd28db8b2
 +{
 +    if (!child.settings().zWebKitPagedMedia() || !child.parentBox() || !childrenNamePages(*child.parentBox()) || !canNamePage(child))
 +        return nullptr;
++    // The page context does not look for names inside an inline box.
++    for (CheckedPtr ancestor = child.parent(); ancestor; ancestor = ancestor->parent()) {
++        if (ancestor->isRenderInline())
++            return nullptr;
++    }
 +    bool hasForcedBreak = false;
 +    CheckedPtr previous = nextBoxThatNamesPage(child.previousSiblingBox(), PageEdgeSide::End, hasForcedBreak);
 +    if (!previous || hasForcedBreak)
@@ -169,7 +193,7 @@ index de926d71d2d60d7c18084f2a50069e17833c8af8..7176cadd02e8a7001aa633ffd28db8b2
  LayoutUnit RenderBlockFlow::applyBeforeBreak(RenderBox& child, LayoutUnit logicalOffset)
  {
      // FIXME: Add page break checking here when we support printing.
-@@ -2006,8 +2085,16 @@ LayoutUnit RenderBlockFlow::applyBeforeBreak(RenderBox& child, LayoutUnit logica
+@@ -2006,8 +2091,16 @@ LayoutUnit RenderBlockFlow::applyBeforeBreak(RenderBox& child, LayoutUnit logica
      bool checkColumnBreaks = fragmentedFlow && fragmentedFlow->shouldCheckColumnBreaks() && (!shouldApplyLayoutContainment() || child.previousSibling());
      bool checkPageBreaks = !checkColumnBreaks && view().frameView().layoutContext().layoutState()->pageLogicalHeight(); // FIXME: Once columns can print we have to check this.
      bool checkFragmentBreaks = false;
