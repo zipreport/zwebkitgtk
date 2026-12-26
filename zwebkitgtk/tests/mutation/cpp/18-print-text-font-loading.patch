@@ -1,0 +1,15 @@
+# mutation: 18-print-text-font-loading
+# a font that is still loading is used, which paints nothing (part of patch 0074 undone)
+# revert with: patch -p1 -R < 18-print-text-font-loading.patch
+diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
+--- a/Source/WebCore/page/PrintContext.cpp
++++ b/Source/WebCore/page/PrintContext.cpp
+@@ -1449,7 +1449,7 @@
+     // only once: skip such a font, which no text of the page itself uses.
+     Vector<FontFamily> usable;
+     for (auto& family : families) {
+-        if (!fontSelector || !fontSelector->fontRangesForFamily(description, family).isLoading())
++        if (true)
+             usable.append(family);
+     }
+     if (!usable.isEmpty())

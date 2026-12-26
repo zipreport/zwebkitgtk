@@ -180,3 +180,30 @@ column-span box ... keeps its place`).
 
 Why: entering print removes the flow of every multi-column box, so a heading
 that spans the columns would print after the text that follows it.
+
+## 17. Fonts of footnotes and margin boxes (`17-print-text-fonts.patch`)
+
+`Source/WebCore/page/PrintContext.cpp`: `textFont` builds the font without the
+document's font selector. Caught by `render/test_print_text_fonts.py`.
+
+Why: this text is painted outside the render tree, so nothing else gives it the
+document's `@font-face` fonts or the body's fallback font. Without a fallback
+the note's line has no height and is cut.
+
+## 18. A font that is still loading (`18-print-text-font-loading.patch`)
+
+`Source/WebCore/page/PrintContext.cpp`: `textFont` keeps a font that is still
+loading. Caught by `render/test_print_text_fonts.py` (`... in a font that is not
+loaded is visible`).
+
+Why: WebKit paints nothing in such a font and repaints later; a page is printed
+once.
+
+## 19. Margins of the print job (`19-print-job-margins.patch`)
+
+`Source/WebKit/WebProcess/WebPage/WebPage.cpp`: `beginPrinting` lays out on the
+`@page` margins without `zwebkit-css-page-size`. Caught by
+`render/test_print_text_fonts.py` (`job margins: ...`).
+
+Why: the painter uses the job's margins, so it scaled the page and clipped the
+footnotes at its end.

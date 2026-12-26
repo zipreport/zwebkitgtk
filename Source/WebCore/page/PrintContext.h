@@ -24,6 +24,7 @@
 #include <WebCore/Image.h>
 #include <WebCore/WritingMode.h>
 #include <WebCore/Color.h>
+#include <WebCore/FontCascadeDescription.h>
 #include <WebCore/FrameDestructionObserver.h>
 #include <tuple>
 #include <wtf/Forward.h>
@@ -98,7 +99,7 @@ public:
         float width { 0 };
         float fontSize { 0 };
         float fontWeight { 0 };
-        String family;
+        Vector<FontFamily> fontFamilies;
         String fontStyle;
         Color color;
     };
@@ -144,7 +145,7 @@ public:
         Color color;    // invalid = default
         String textAlign;
         String verticalAlign;
-        String fontFamily;
+        Vector<FontFamily> fontFamilies;
         String fontStyle;    // "", normal, italic, oblique
         float fontWeight { 0 }; // 0 = default
         // Box sizing (CSS px; 0 = auto/unset). Used width = clamp(width, min, max).
@@ -176,6 +177,10 @@ public:
     };
     WEBCORE_EXPORT Vector<MarginBox> marginBoxesForPage(int pageIndex, size_t totalPages) const;
     WEBCORE_EXPORT WritingMode pageWritingMode() const;
+
+    // ZWebKit: the font for text that is painted outside the render tree. It
+    // finds the document's @font-face fonts and falls back as the body does.
+    WEBCORE_EXPORT FontCascade textFont(float size, const Vector<FontFamily>&, float weight, const String& style) const;
 
     // ZWebKit: footnotes (`float: footnote`) belonging to a page, in document
     // order, with their 1-based footnote number.
@@ -306,7 +311,7 @@ private:
     struct RunningStyle {
         float fontSize { 0 };
         float fontWeight { 0 };
-        String family;
+        Vector<FontFamily> fontFamilies;
         String fontStyle;
         Color color;
         Color background;

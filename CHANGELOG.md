@@ -8,7 +8,7 @@ All notable changes to **ZWebKitGTK** are recorded here. Versions are
 
 ## zwebkitgtk-2.54.6-r1 — 2026-12-26
 
-Fork revision 1 (73 patches, 62 files, 142 hunks) on upstream **WebKitGTK 2.54.6**.
+Fork revision 1 (75 patches, 62 files, 142 hunks) on upstream **WebKitGTK 2.54.6**.
 
 - **Upstream base is now WebKitGTK 2.54.6 (#30)**, a bug-fix release. Upstream
   changes that touch paged media:
@@ -22,6 +22,17 @@ Fork revision 1 (73 patches, 62 files, 142 hunks) on upstream **WebKitGTK 2.54.6
   font that forbids subsetting, or cannot be subsetted, is still embedded whole.
   Static TrueType web fonts in WOFF and WOFF2 format are now embedded as fonts too,
   instead of being drawn as Type 3 glyphs.
+- **Footnotes and page margin boxes use the document's fonts (patch 0074, #33):**
+  `@font-face` fonts, every name of the `font-family` list, and the body's
+  fallback font. Before, only the first name was looked up, among installed fonts;
+  if it was not found, most of a footnote's text could be cut away. A web font that
+  only this text uses may not be loaded when the page prints: the next font of the
+  list is then used.
+- **`@page` margins no longer scale the page when the print job's margins apply
+  (patch 0075, #33).** Without `zwebkit-css-page-size`, a document with other
+  margins than the job's was laid out on its own margins and then scaled to the
+  job's, which could cut or remove footnotes. Such documents now print at their
+  real size, so text size and page breaks can change.
 - **New dependency:** HarfBuzz 4.4.0 or later with its subset library. If you
   copy the libraries out of the image, or install its runtime packages by hand,
   add `libharfbuzz-subset0`.

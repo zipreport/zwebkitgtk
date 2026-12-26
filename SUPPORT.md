@@ -7,7 +7,7 @@ requirements, known limitations, and how to get help or report a problem.
 
 | Release tag | Upstream WebKitGTK | Status | Notes |
 |---|---|---|---|
-| `zwebkitgtk-2.54.6-r1` | 2.54.6 | **Supported** | 73 patches, 62 files, 142 hunks; upstream 2.54.6; patch 0073 (PDFs embed only the glyphs they use; needs `libharfbuzz-subset0` at runtime) |
+| `zwebkitgtk-2.54.6-r1` | 2.54.6 | **Supported** | 75 patches, 62 files, 142 hunks; upstream 2.54.6; patch 0073 (PDFs embed only the glyphs they use; needs `libharfbuzz-subset0` at runtime); patches 0074-0075 (fonts of footnotes and margin boxes, layout on the job's margins) |
 | `zwebkitgtk-2.54.5-r6` | 2.54.5 | Superseded | 72 patches, 58 files, 132 hunks; patch 0072 (multi-column content no longer loses or cuts text in print); otherwise as r5 |
 | `zwebkitgtk-2.54.5-r5` | 2.54.5 | Superseded | 71 patches, 55 files, 126 hunks; the environment variables `ZWEBKIT_TARGET_PAGES_FILE` and `ZWEBKIT_FOOTNOTE_DUMP` replace the old `WEBPRINT_*` names; otherwise as r4 |
 | `zwebkitgtk-2.54.5-r4` | 2.54.5 | Superseded | 71 patches, 55 files, 126 hunks; patch 0071 (CSSOM edits next to an `@page` rule no longer abort the web process); otherwise as r3 |

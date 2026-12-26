@@ -1,0 +1,15 @@
+# mutation: 19-print-job-margins
+# layout uses the @page margins although the job did not ask for them (patch 0075 undone)
+# revert with: patch -p1 -R < 19-print-job-margins.patch
+diff --git a/Source/WebKit/WebProcess/WebPage/WebPage.cpp b/Source/WebKit/WebProcess/WebPage/WebPage.cpp
+--- a/Source/WebKit/WebProcess/WebPage/WebPage.cpp
++++ b/Source/WebKit/WebProcess/WebPage/WebPage.cpp
+@@ -7095,7 +7095,7 @@
+     // carry the document's @page margins when the job asked for them. A second
+     // @page lookup would lay out on other margins, so that the painter scales
+     // the page and clips the footnotes at its end.
+-    FloatSize computedPageSize(printInfo.availablePaperWidth, printInfo.availablePaperHeight);
++    auto computedPageSize = printContext->computedPageSize(FloatSize(printInfo.availablePaperWidth, printInfo.availablePaperHeight), printInfo.margin);
+ #else
+     auto computedPageSize = printContext->computedPageSize(FloatSize(printInfo.availablePaperWidth, printInfo.availablePaperHeight), printInfo.margin);
+ #endif
