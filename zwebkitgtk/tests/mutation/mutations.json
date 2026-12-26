@@ -176,6 +176,14 @@
       "patch": "cpp/23-table-row-avoid-break.patch",
       "test": "render/test_tables.py",
       "note": "rows are split without a header; the break-inside checks must fail"
+    },
+    {
+      "name": "cpp-print-to-file-recent-list",
+      "kind": "cpp",
+      "file": "Source/WebKit/UIProcess/API/gtk/WebKitPrintOperation.cpp",
+      "patch": "cpp/24-print-to-file-recent-list.patch",
+      "test": "render/test_print_recent_files.py",
+      "note": "GTK's file printer saves the recent-files list again; the list checks must fail"
     }
   ]
 }

@@ -44,6 +44,15 @@ All notable changes to **ZWebKitGTK** are recorded here. Versions are
   is not repeated. Tables inside flex or grid items, in vertical writing mode, or
   in documents with footnotes print as before. Documents with long tables can break
   pages at other places than before.
+- **Printing to a file without the dialog leaves the recent-files list alone
+  (patch 0078, #40).** `webkit_print_operation_print()` with the "Print to File"
+  printer and an output URI now writes the PDF without GTK's file printer. GTK added
+  each PDF to the user's list of recently used files and saved the list with `fsync`
+  in the main thread, which could stall the program on a busy disk. A program that
+  wants its PDFs in the list must add them with `gtk_recent_manager_add_item()`.
+  Printing from the dialog is unchanged. Calling `webkit_print_operation_print()`
+  again from the `failed` signal of the same operation now works; before, the second
+  print was lost.
 - **New dependency:** HarfBuzz 4.4.0 or later with its subset library. If you
   copy the libraries out of the image, or install its runtime packages by hand,
   add `libharfbuzz-subset0`.
