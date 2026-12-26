@@ -1,0 +1,15 @@
+# mutation: 24-print-to-file-recent-list
+# files printed without a dialog go through GTK's file printer again (patch 0078 undone)
+# revert with: patch -p1 -R < 24-print-to-file-recent-list.patch
+diff --git a/Source/WebKit/UIProcess/API/gtk/WebKitPrintOperation.cpp b/Source/WebKit/UIProcess/API/gtk/WebKitPrintOperation.cpp
+--- a/Source/WebKit/UIProcess/API/gtk/WebKitPrintOperation.cpp
++++ b/Source/WebKit/UIProcess/API/gtk/WebKitPrintOperation.cpp
+@@ -455,7 +455,7 @@
+ 
+         // An earlier print of the same operation that ends now clears priv->printJob.
+         const char* outputURI = gtk_print_settings_get(gtk_print_job_get_settings(printJob.get()), GTK_PRINT_SETTINGS_OUTPUT_URI);
+-        if (fileChosenInDialog == FileChosenInDialog::No && outputURI && isFilePrinter(gtk_print_job_get_printer(printJob.get()))) {
++        if (false && fileChosenInDialog == FileChosenInDialog::No && outputURI && isFilePrinter(gtk_print_job_get_printer(printJob.get()))) {
+             webkitPrintOperationWriteDataToFile(WTF::move(printOperation), data->releaseHandle(), outputURI);
+             return;
+         }

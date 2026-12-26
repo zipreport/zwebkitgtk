@@ -33,6 +33,7 @@
 #include <WebCore/SharedMemory.h>
 #include <fcntl.h>
 #include <gio/gunixfdlist.h>
+#include <gio/gunixinputstream.h>
 #include <glib/gi18n-lib.h>
 #include <unistd.h>
 #include <wtf/SafeStrerror.h>
@@ -364,9 +365,61 @@ static void webkitPrintOperationFailed(WebKitPrintOperation* printOperation, Web
     webkitPrintOperationFinished(printOperation);
 }
 
+#if HAVE(GTK_UNIX_PRINTING)
+static bool isFilePrinter(GtkPrinter* printer)
+{
+    const char* fileBackendName = gtk_check_version(4, 19, 3) ? "GtkPrintBackendFile" : "GtkPrintBackendFileBuiltin";
+    return !g_strcmp0(G_OBJECT_TYPE_NAME(gtk_printer_get_backend(printer)), fileBackendName);
+}
+
+struct WriteFileData {
+    GRefPtr<WebKitPrintOperation> printOperation;
+    GRefPtr<GInputStream> input;
+};
+WEBKIT_DEFINE_ASYNC_DATA_STRUCT(WriteFileData)
+
+// GTK's file printer adds each file to the list of recently used files, which GTK then saves
+// with fsync() in the main thread. Nobody chose the file in a dialog here, so write it without GTK.
+static void webkitPrintOperationWriteDataToFile(GRefPtr<WebKitPrintOperation>&& printOperation, UnixFileDescriptor&& data, const char* uri)
+{
+    lseek(data.value(), 0, SEEK_SET);
+    auto* writeData = createWriteFileData();
+    writeData->printOperation = WTF::move(printOperation);
+    writeData->input = adoptGRef(g_unix_input_stream_new(data.release(), TRUE));
+
+    GRefPtr<GFile> file = adoptGRef(g_file_new_for_uri(uri));
+    g_file_replace_async(file.get(), nullptr, FALSE, G_FILE_CREATE_NONE, G_PRIORITY_DEFAULT, nullptr, [](GObject* file, GAsyncResult* result, gpointer userData) {
+        auto* writeData = static_cast<WriteFileData*>(userData);
+        GRefPtr<WebKitPrintOperation> printOperation = WTF::move(writeData->printOperation);
+        GRefPtr<GInputStream> input = WTF::move(writeData->input);
+        destroyWriteFileData(writeData);
+
+        GUniqueOutPtr<GError> error;
+        GRefPtr<GFileOutputStream> output = adoptGRef(g_file_replace_finish(G_FILE(file), result, &error.outPtr()));
+        if (error) {
+            webkitPrintOperationFailed(printOperation.get(), GUniquePtr<GError> { g_error_new_literal(WEBKIT_PRINT_ERROR, WEBKIT_PRINT_ERROR_GENERAL, error->message) });
+            return;
+        }
+
+        auto flags = static_cast<GOutputStreamSpliceFlags>(G_OUTPUT_STREAM_SPLICE_CLOSE_SOURCE | G_OUTPUT_STREAM_SPLICE_CLOSE_TARGET);
+        g_output_stream_splice_async(G_OUTPUT_STREAM(output.get()), input.get(), flags, G_PRIORITY_DEFAULT, nullptr, [](GObject* output, GAsyncResult* result, gpointer userData) {
+            auto printOperation = adoptGRef(static_cast<WebKitPrintOperation*>(userData));
+            GUniqueOutPtr<GError> error;
+            g_output_stream_splice_finish(G_OUTPUT_STREAM(output), result, &error.outPtr());
+            if (error)
+                webkitPrintOperationFailed(printOperation.get(), GUniquePtr<GError> { g_error_new_literal(WEBKIT_PRINT_ERROR, WEBKIT_PRINT_ERROR_GENERAL, error->message) });
+            else
+                webkitPrintOperationFinished(printOperation.get());
+        }, printOperation.leakRef());
+    }, writeData);
+}
+#endif
+
 static unsigned jobNumber = 0;
 
-static void webkitPrintOperationPrintPagesForFrame(WebKitPrintOperation* printOperation, WebFrameProxy* webFrame, GtkPrinter* printer, GtkPrintSettings* printSettings, GtkPageSetup* pageSetup)
+enum class FileChosenInDialog : bool { No, Yes };
+
+static void webkitPrintOperationPrintPagesForFrame(WebKitPrintOperation* printOperation, WebFrameProxy* webFrame, GtkPrinter* printer, GtkPrintSettings* printSettings, GtkPageSetup* pageSetup, FileChosenInDialog fileChosenInDialog)
 {
     if (!printer) {
         webkitPrintOperationFailed(printOperation, GUniquePtr<GError> { g_error_new_literal(WEBKIT_PRINT_ERROR, WEBKIT_PRINT_ERROR_PRINTER_NOT_FOUND, _("Printer not found")) });
@@ -386,7 +439,7 @@ static void webkitPrintOperationPrintPagesForFrame(WebKitPrintOperation* printOp
 
     PrintInfo printInfo(priv->printJob.get(), printOperation->priv->printMode);
     auto& page = webkitWebViewGetPage(printOperation->priv->webView.get());
-    page.drawPagesForPrinting(*webFrame, printInfo, [printOperation = GRefPtr<WebKitPrintOperation>(printOperation)](std::optional<WebCore::SharedMemory::Handle>&& data, WebCore::ResourceError&& error) mutable {
+    page.drawPagesForPrinting(*webFrame, printInfo, [printOperation = GRefPtr<WebKitPrintOperation>(printOperation), printJob = priv->printJob, fileChosenInDialog](std::optional<WebCore::SharedMemory::Handle>&& data, WebCore::ResourceError&& error) mutable {
         auto* priv = printOperation->priv;
         // When running synchronously, WebPageProxy::printFrame() calls endPrinting().
         if (priv->printMode == PrintInfo::PrintMode::Async && priv->webView)
@@ -400,15 +453,22 @@ static void webkitPrintOperationPrintPagesForFrame(WebKitPrintOperation* printOp
             return;
         }
 
+        // An earlier print of the same operation that ends now clears priv->printJob.
+        const char* outputURI = gtk_print_settings_get(gtk_print_job_get_settings(printJob.get()), GTK_PRINT_SETTINGS_OUTPUT_URI);
+        if (fileChosenInDialog == FileChosenInDialog::No && outputURI && isFilePrinter(gtk_print_job_get_printer(printJob.get()))) {
+            webkitPrintOperationWriteDataToFile(WTF::move(printOperation), data->releaseHandle(), outputURI);
+            return;
+        }
+
         priv->data = data->releaseHandle();
         GUniqueOutPtr<GError> jobError;
-        gtk_print_job_set_source_fd(priv->printJob.get(), priv->data.value(), &jobError.outPtr());
+        gtk_print_job_set_source_fd(printJob.get(), priv->data.value(), &jobError.outPtr());
         if (jobError) {
             webkitPrintOperationFailed(printOperation.get(), GUniquePtr<GError> { g_error_new_literal(WEBKIT_PRINT_ERROR, WEBKIT_PRINT_ERROR_GENERAL, jobError->message) });
             return;
         }
 
-        gtk_print_job_send(priv->printJob.get(), [](GtkPrintJob* printJob, gpointer userData, const GError* error) {
+        gtk_print_job_send(printJob.get(), [](GtkPrintJob* printJob, gpointer userData, const GError* error) {
             auto printOperation = adoptGRef(static_cast<WebKitPrintOperation*>(userData));
             if (error)
                 webkitPrintOperationFailed(printOperation.get(), GUniquePtr<GError> { g_error_new_literal(WEBKIT_PRINT_ERROR, WEBKIT_PRINT_ERROR_GENERAL, error->message) });
@@ -427,10 +487,7 @@ static GRefPtr<GtkPrinter> findFilePrinter(GtkPrintSettings* settings)
 
     gtk_enumerate_printers([](GtkPrinter* printer, gpointer userData) -> gboolean {
         auto& data = *static_cast<FindPrinterData*>(userData);
-        auto* backend = gtk_printer_get_backend(printer);
-        const char* fileBackendName = gtk_check_version(4, 19, 3) ? "GtkPrintBackendFile" : "GtkPrintBackendFileBuiltin";
-
-        if (!g_strcmp0(G_OBJECT_TYPE_NAME(backend), fileBackendName)) {
+        if (isFilePrinter(printer)) {
             data.printer = printer;
             return TRUE;
         }
@@ -697,7 +754,7 @@ WebKitPrintOperationResponse webkitPrintOperationRunDialogForFrame(WebKitPrintOp
     if (shouldUsePortal())
         webkitPrintOperationSendPagesToPrintPortal(printOperation, webFrame, priv->printSettings.get(), priv->pageSetup.get());
     else
-        webkitPrintOperationPrintPagesForFrame(printOperation, webFrame, priv->printer.get(), priv->printSettings.get(), priv->pageSetup.get());
+        webkitPrintOperationPrintPagesForFrame(printOperation, webFrame, priv->printer.get(), priv->printSettings.get(), priv->pageSetup.get(), FileChosenInDialog::Yes);
 
     return response;
 }
@@ -888,5 +945,5 @@ void webkit_print_operation_print(WebKitPrintOperation* printOperation)
     GRefPtr<GtkPrinter> printer = printerFromSettingsOrDefault(printSettings.get());
 
     auto& page = webkitWebViewGetPage(printOperation->priv->webView.get());
-    webkitPrintOperationPrintPagesForFrame(printOperation, page.mainFrame(), printer.get(), printSettings.get(), pageSetup.get());
+    webkitPrintOperationPrintPagesForFrame(printOperation, page.mainFrame(), printer.get(), printSettings.get(), pageSetup.get(), FileChosenInDialog::No);
 }

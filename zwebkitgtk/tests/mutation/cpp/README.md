@@ -228,3 +228,8 @@ footnotes at its end.
 
 `Source/WebCore/rendering/RenderTableSection.cpp`: `break-inside: avoid` on rows and cells is ignored. Caught by
 `render/test_tables.py`.
+
+## 24. Printing to a file changes the recent-files list (`24-print-to-file-recent-list.patch`)
+
+`Source/WebKit/UIProcess/API/gtk/WebKitPrintOperation.cpp`: a print without the dialog goes through GTK's file
+printer. Caught by `render/test_print_recent_files.py`.
