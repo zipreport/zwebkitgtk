@@ -1129,6 +1129,95 @@ def main():
     c.check("@page name:first wins over a later @page :first (#30)",
             "NAMEDFIRST" in t and "PLAINFIRST" not in t, t.strip()[:60])
 
+    # #34: a block with another page name than the block before it starts a new page.
+    def named_pages(name, body, css=""):
+        html = write(os.path.join(work, f"names_{name}.html"),
+                     '<style>@page{size:A5;margin:20mm;@top-left{content:"DEF"}}'
+                     '@page a{@top-left{content:"AAA"}}@page b{@top-left{content:"BBB"}}'
+                     'body{font-family:sans-serif}.a{page:a}.b{page:b}.f{float:left}.abs{position:absolute}'
+                     f'{css}</style><body>{body}</body>')
+        pdf = os.path.join(work, f"names_{name}.pdf")
+        WebKitEngine().render(html, pdf)
+        return [" ".join(p.split()) for p in pdf_page_texts(pdf)]
+
+    for name, body, css, want in (
+            ("between", "<p>1</p><p class=a>2</p><p>3</p>", "", ["DEF 1", "AAA 2", "DEF 3"]),
+            ("two names", "<p class=a>1</p><p class=b>2</p>", "", ["AAA 1", "BBB 2"]),
+            ("same name", "<p class=a>1</p><p class=a>2</p><div class=a><p>3</p></div>", "", ["AAA 1 2 3"]),
+            ("no names", "<p>1</p><div><p>2</p></div>", "", ["DEF 1 2"]),
+            ("first block of a section", "<p>1</p><div><p class=a>2</p><p class=a>3</p></div>", "", ["DEF 1", "AAA 2 3"]),
+            ("last block of a section", "<div><p>1</p><p class=a>2</p></div><p>3</p>", "", ["DEF 1", "AAA 2", "DEF 3"]),
+            ("name goes on after a section", "<div><p>1</p><p class=a>2</p></div><p class=a>3</p>", "", ["DEF 1", "AAA 2 3"]),
+            ("name of the body", "<p>1</p><p class=b>2</p><p>3</p>", "body{page:a}", ["AAA 1", "BBB 2", "AAA 3"]),
+            ("auto takes the parent's", "<div class=a><p>1</p><p style='page:auto'>2</p></div>", "", ["AAA 1 2"]),
+            ("float", "<p>1</p><p class='a f'>2</p><p>3</p>", "", "DEF"),
+            ("positioned", "<p>1</p><p class='a abs'>2</p><p>3</p>", "", "DEF"),
+            ("explicit breaks too", "<p>1</p><p class=a style='break-before:page;break-after:page'>2</p><p>3</p>", "",
+             ["DEF 1", "AAA 2", "DEF 3"]),
+            ("break after, in a section", "<p>1</p><div><p class=a style='break-after:page'>2</p></div><p>3</p>", "",
+             ["DEF 1", "AAA 2", "DEF 3"]),
+            ("break before, in a section", "<p>1</p><div style='padding:9pt'><p class=a style='break-before:page'>2</p></div><p>3</p>", "",
+             ["DEF 1", "AAA 2", "DEF 3"]),
+            ("break in a named section", "<p>1</p><section class=a style='padding:9pt'><h1 style='break-before:page'>2</h1></section>", "",
+             ["DEF 1", "AAA 2"]),
+            ("break at the end of a named section",
+             "<p>1</p><section class=a style='padding-bottom:9pt'><p style='break-after:page'>2</p></section><p>3</p>", "",
+             ["DEF 1", "AAA 2", "DEF 3"]),
+            ("flex item", "<p>1</p><div style='display:flex'><div class=b>2</div></div><p>3</p>", "body{page:a}", ["AAA 1 2 3"]),
+            ("table cell", "<p>1</p><table><tr><td class=b>2</table><p>3</p>", "body{page:a}", ["AAA 1 2 3"]),
+            ("block in an inline", "<p>1</p><a href=x>t<div class=a>2</div></a><p>3</p>", "", ["DEF 1 t 2 3"]),
+            ("anchor before a heading", "<p style='break-after:page'>1</p><a id=x></a><h1 class=a>2</h1>", "", ["DEF 1", "AAA 2"]),
+            ("anchor between equal names", "<div class=a>1</div><a id=x></a><p class=a>2</p>", "", ["AAA 1 2"]),
+            ("anchor at the start of a section", "<p>1</p><section><a id=x></a><p class=a>2</p></section>", "", ["DEF 1", "AAA 2"]),
+            ("empty block with a break", "<p>1</p><div style='break-after:page'></div><p class=a>2</p>", "", ["DEF 1", "AAA 2"]),
+            ("fieldset with a legend", "<p>1</p><fieldset><legend>T</legend><p class=a>2</p></fieldset>", "", ["DEF 1", "AAA T 2"]),
+            ("blocks in a table cell", "<table><tr><td><p>1</p><section class=a>2</section><p>3</p></table>", "", ["DEF 1", "AAA 2", "DEF 3"]),
+            ("blocks in a flex item", "<div style='display:flex'><div><p>1</p><section class=a>2</section><p>3</p></div></div>", "",
+             ["DEF 1", "AAA 2", "DEF 3"]),
+            ("section in a flex body", "<section class=a>1</section>", "body{display:flex;flex-direction:column}", ["AAA 1"]),
+            ("positioned cover", "<div class='a abs'>1</div>", "html,body{height:100%;margin:0}", ["AAA 1"]),
+            ("coloured cover", "<section class=a style='position:relative;height:300px'><h1 class=abs>1</h1></section><p>2</p>", "body{page:b}",
+             ["AAA 1", "BBB 2"]),
+            ("block image", "<p>1</p><svg class=a style='display:block' width=50 height=50><rect width=50 height=50 /></svg><p>3</p>", "",
+             ["DEF 1", "AAA", "DEF 3"]),
+            ("scrolling wrapper", "<div style='overflow:auto'><section class=a>1</section></div>", "", ["AAA 1"]),
+            ("blocks in a block in an inline", "<a href=x><div><p>1</p><section class=a>2</section></div></a>", "", ["DEF 1 2"]),
+            ("vertical document", "<p>1</p><p class=a>2</p>", "html{writing-mode:vertical-rl}", ["DEF 1", "AAA 2"]),
+            ("vertical document, left to right", "<p>1</p><p class=a>2</p>", "html{writing-mode:vertical-lr}", ["DEF 1", "AAA 2"]),
+            ("shifted box", "<div style='height:590px'>1</div><p style='position:relative;top:40px;margin:0;height:9px'></p><p class=a>2</p>",
+             "body{margin:0}", ["DEF 1", "AAA 2"]),
+            ("text and a block", "1<p class=a>2</p>3", "", ["DEF 1", "AAA 2", "DEF 3"]),
+            ("table", "<p>1</p><table class=a><tr><td>2</table><p>3</p>", "", ["DEF 1", "AAA 2", "DEF 3"]),
+            ("longer than a page", "<p>1</p><div class=a>" + "<p>x</p>" * 30 + "</div><p>3</p>", "", 4)):
+        got = named_pages(name.replace(" ", "_").replace("'", ""), body, css)
+        if want == "DEF":  # out of flow: no page and no name of its own
+            ok = len(got) == 1 and got[0].startswith("DEF")
+        elif isinstance(want, int):
+            ok = got[0] == "DEF 1" and got[-1] == "DEF 3" and len(got) >= want and all(p.startswith("AAA") for p in got[1:-1])
+        else:
+            ok = got == want
+        c.check(f"page names: {name} (#34)", ok, f"{[p[:24] for p in got]}")
+
+    # A block that ends exactly at the page end: the margin of the next one must not add a page.
+    def pages_after(height, margin):
+        return len(named_pages(f"full_{height}_{margin}", f"<div style='height:{height}px'>1</div><p class=a style='margin:{margin}px 0'>2</p>",
+                               "body{margin:0}"))
+    # A block that only print shows starts at the top of its page, wherever the one before it ends.
+    def top_of_second(height):
+        named_pages(f"print_only_{height}", f"<div style='height:{height}px'>1</div><div class='a c'>two</div>",
+                    "body{margin:0}.c{display:none}@media print{.c{display:block}}")
+        words = subprocess.run(["pdftotext", "-bbox", "-f", "2", "-l", "2", os.path.join(work, f"names_print_only_{height}.pdf"), "-"],
+                               capture_output=True, text=True).stdout
+        found = re.search(r'yMin="([0-9.]+)"[^>]*>two<', words)
+        return float(found.group(1)) if found else None
+    tops = [top_of_second(h) for h in (300, 580, 590, 598)]
+    c.check("page names: a block that only print shows starts at the page top (#34)",
+            None not in tops and max(tops) - min(tops) < 1, f"{tops}")
+
+    heights = range(598, 606)
+    without, with_margin = ([pages_after(h, m) for h in heights] for m in (0, 16))
+    c.check("page names: a block that fills its page (#34)", without == with_margin and set(without) == {2, 3}, f"{without} {with_margin}")
+
     return c.done()
 
 

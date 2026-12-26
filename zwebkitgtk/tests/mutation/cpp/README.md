@@ -208,3 +208,13 @@ measuring and painting (the selector remembers what it left out).
 
 Why: the painter uses the job's margins, so it scaled the page and clipped the
 footnotes at its end.
+
+## 20. A block with another page name does not start a new page (`20-page-name-break.patch`)
+
+`Source/WebCore/rendering/RenderBlockFlow.cpp`: a change of the page name starts no new page. Caught by
+`render/test_native_paged.py`.
+
+## 21. A page takes the first page name in document order (`21-page-name-first-block.patch`)
+
+`Source/WebCore/page/PrintContext.cpp`: the first block in flow does not name the page. Caught by
+`render/test_native_paged.py`.

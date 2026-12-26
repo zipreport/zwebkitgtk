@@ -51,6 +51,7 @@
 #include "LineSelection.h"
 #include "LocalFrame.h"
 #include "Logging.h"
+#include "PageNames.h"
 #include "RenderBlockFlowInlines.h"
 #include "RenderBlockInlines.h"
 #include "RenderBoxInlines.h"
@@ -1998,6 +1999,90 @@ static bool inNormalFlow(RenderBox& child)
     return true;
 }
 
+AtomString usedPageName(const RenderElement& renderer)
+{
+    for (CheckedPtr<const RenderElement> current = &renderer; current; current = current->parent()) {
+        if (auto& page = current->style().page(); !page.isAuto())
+            return page.name();
+    }
+    return nullAtom();
+}
+
+bool childrenNamePages(const RenderBox& box)
+{
+    return is<RenderBlockFlow>(box) && !box.childrenInline() && !box.isUnsplittableForPagination();
+}
+
+static bool takesPartInPageBreaks(const RenderBox& box)
+{
+    return !box.isFloatingOrOutOfFlowPositioned() && !box.isExcludedFromNormalLayout();
+}
+
+bool canNamePage(const RenderBox& box)
+{
+    // The height of a box that needs layout is not known yet: assume that it has content.
+    return takesPartInPageBreaks(box) && (box.needsLayout() || box.logicalHeight() > 0);
+}
+
+enum class PageEdgeSide : bool { Start, End };
+
+struct PageEdge {
+    AtomString name;
+    bool hasForcedBreak { false };
+};
+
+// Goes from `box`, away from the edge, to the first box that can name a page.
+static CheckedPtr<const RenderBox> nextBoxThatNamesPage(const RenderBox* box, PageEdgeSide side, bool& hasForcedBreak)
+{
+    CheckedPtr<const RenderBox> current = box;
+    while (current && !canNamePage(*current)) {
+        if (takesPartInPageBreaks(*current))
+            hasForcedBreak = hasForcedBreak || alwaysPageBreak(current->style().breakBefore()) || alwaysPageBreak(current->style().breakAfter());
+        current = side == PageEdgeSide::Start ? current->nextSiblingBox() : current->previousSiblingBox();
+    }
+    return current;
+}
+
+// The first or last box in flow gives its own page name to the boxes it starts or ends.
+static PageEdge pageEdge(const RenderBox& box, PageEdgeSide side)
+{
+    bool hasForcedBreak = false;
+    CheckedPtr<const RenderBox> current = &box;
+    while (true) {
+        auto& style = current->style();
+        hasForcedBreak = hasForcedBreak || alwaysPageBreak(side == PageEdgeSide::Start ? style.breakBefore() : style.breakAfter());
+        if (!childrenNamePages(*current))
+            break;
+        CheckedPtr next = nextBoxThatNamesPage(side == PageEdgeSide::Start ? current->firstChildBox() : current->lastChildBox(), side, hasForcedBreak);
+        if (!next)
+            break;
+        current = WTF::move(next);
+    }
+    return { usedPageName(*current), hasForcedBreak };
+}
+
+// The box before `child`, when the page name changes between the two and no
+// forced break there starts a new page already.
+static CheckedPtr<const RenderBox> previousBoxWithOtherPageName(const RenderBox& child)
+{
+    if (!child.settings().zWebKitPagedMedia() || !child.parentBox() || !childrenNamePages(*child.parentBox()) || !canNamePage(child))
+        return nullptr;
+    // The page context does not look for names inside an inline box.
+    for (CheckedPtr ancestor = child.parent(); ancestor; ancestor = ancestor->parent()) {
+        if (ancestor->isRenderInline())
+            return nullptr;
+    }
+    bool hasForcedBreak = false;
+    CheckedPtr previous = nextBoxThatNamesPage(child.previousSiblingBox(), PageEdgeSide::End, hasForcedBreak);
+    if (!previous || hasForcedBreak)
+        return nullptr;
+    auto end = pageEdge(*previous, PageEdgeSide::End);
+    auto start = pageEdge(child, PageEdgeSide::Start);
+    if (end.hasForcedBreak || start.hasForcedBreak || end.name == start.name)
+        return nullptr;
+    return previous;
+}
+
 LayoutUnit RenderBlockFlow::applyBeforeBreak(RenderBox& child, LayoutUnit logicalOffset)
 {
     // FIXME: Add page break checking here when we support printing.
@@ -2006,8 +2091,16 @@ LayoutUnit RenderBlockFlow::applyBeforeBreak(RenderBox& child, LayoutUnit logica
     bool checkColumnBreaks = fragmentedFlow && fragmentedFlow->shouldCheckColumnBreaks() && (!shouldApplyLayoutContainment() || child.previousSibling());
     bool checkPageBreaks = !checkColumnBreaks && view().frameView().layoutContext().layoutState()->pageLogicalHeight(); // FIXME: Once columns can print we have to check this.
     bool checkFragmentBreaks = false;
+    auto pageNameChanges = [&] {
+        CheckedPtr previous = previousBoxWithOtherPageName(child);
+        if (!previous)
+            return false;
+        // After a box that ends exactly at the end of its page, the child is on a new page already.
+        LayoutUnit previousEnd = logicalTopForChild(*previous) + logicalHeightForChild(*previous);
+        return logicalOffset < previousEnd || pageRemainingLogicalHeightForOffset(previousEnd, IncludePageBoundary);
+    };
     bool checkBeforeAlways = (checkColumnBreaks && child.style().breakBefore() == BreakBetween::Column)
-        || (checkPageBreaks && alwaysPageBreak(child.style().breakBefore()));
+        || (checkPageBreaks && (alwaysPageBreak(child.style().breakBefore()) || pageNameChanges()));
     if (checkBeforeAlways && inNormalFlow(child) && hasNextPage(logicalOffset, IncludePageBoundary)) {
         if (checkColumnBreaks) {
             if (isInsideMulticolFlow)

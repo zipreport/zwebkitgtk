@@ -26,7 +26,7 @@ The Python binding layer (`zipreport/pyzwebkitgtk`) adds two-pass
 | `margin`, `margin-top/right/bottom/left` | Yes | describes the page content box and margin bands |
 | Margin-box-only `@page` rules | Yes | a rule with `@top-*`/`@bottom-*`/etc. and no declarations is still collected and matched |
 | Page declarations after margin boxes | Yes | declarations are not swallowed by a preceding nested margin at-rule |
-| Named pages | Yes | `page: <custom-ident>` on an element (or `body`) selects `@page <name>`; `page` serialises in CSSOM as a custom-ident, not a string |
+| Named pages | Yes | `page: <custom-ident>` on an element (or `body`) selects `@page <name>`; a block with another page name than the block before it starts a new page, and the first block in flow on a page names it. Flex and grid items, table cells, floats, positioned boxes and blocks inside an inline element start no page of their own; a float, a positioned box or a block inside an inline element names a page only when nothing else is on it. Of columns side by side, the first one in the document names the page. Page breaks in a document with footnotes are approximate, and so are its page names; `page` serialises in CSSOM as a custom-ident, not a string |
 | `:first` | Yes | overrides base rules on page 1 |
 | `:left` / `:right` | Yes | based on the print page's side/parity |
 | `:nth(An+B)` | Yes | integer `An+B` forms such as `:nth(2)`, `:nth(3n)`, `:nth(-n+2)`; invalid forms such as `:nth(2px)` are rejected |

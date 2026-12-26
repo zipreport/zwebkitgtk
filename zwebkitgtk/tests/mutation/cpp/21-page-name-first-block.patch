@@ -1,0 +1,14 @@
+# mutation: 21-page-name-first-block
+# a page takes the first page name in document order
+# revert with: patch -p1 -R < 21-page-name-first-block.patch
+diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
+--- a/Source/WebCore/page/PrintContext.cpp
++++ b/Source/WebCore/page/PrintContext.cpp
+@@ -2532,7 +2532,6 @@
+                 if (!hasNamedPages && (hasContent || box.isRenderReplaced() || !usedPageName(box).isNull()))
+                     namePagesOf(box, location);
+             };
+-            namePages(*renderView, { });
+         }
+     }
+     bool isBlankPage = pageIndex >= 0 && pageIndex < static_cast<int>(m_pageBlank.size()) && m_pageBlank[pageIndex];

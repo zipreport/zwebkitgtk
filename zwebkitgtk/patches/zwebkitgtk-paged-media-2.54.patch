@@ -1733,10 +1733,10 @@ index 0f02f72c3b25050dfbee27b54b529b242a1c2ae9..c288259a81f4074808ed9aa933c45843
      // See https://bugs.webkit.org/show_bug.cgi?id=43704
      ResourceCacheValidationSuppressor validationSuppressor(document->cachedResourceLoader());
 diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
-index bb751e12490e4cdbeacf06b59251549383ff2208..db8993b4353ec159731df697f2a05ce01e32618a 100644
+index bb751e12490e4cdbeacf06b59251549383ff2208..ba225c2bebe9178814cf8c7927271ad8d4faa665 100644
 --- a/Source/WebCore/page/PrintContext.cpp
 +++ b/Source/WebCore/page/PrintContext.cpp
-@@ -25,18 +25,70 @@
+@@ -25,18 +25,71 @@
  #include "AXObjectCacheInlines.h"
  #include "CommonAtomStrings.h"
  #include "ContainerNodeInlines.h"
@@ -1772,6 +1772,7 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..db8993b4353ec159731df697f2a05ce0
 +#include "Node.h"
 +#include "Text.h"
  #include "NodeDocument.h"
++#include "PageNames.h"
 +#include "PageRuleCollector.h"
 +#include "PseudoElementIdentifier.h"
 +#include "RenderElement.h"
@@ -1807,7 +1808,7 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..db8993b4353ec159731df697f2a05ce0
  #include "StyleDocumentScope.h"
  #include "StylePrimitiveNumericTypes+Evaluation.h"
  #include "StyleResolver.h"
-@@ -45,6 +97,8 @@
+@@ -45,6 +98,8 @@
  
  namespace WebCore {
  
@@ -1816,7 +1817,7 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..db8993b4353ec159731df697f2a05ce0
  WTF_MAKE_TZONE_ALLOCATED_IMPL(PrintContext);
  
  Ref<PrintContext> PrintContext::create(LocalFrame* frame)
-@@ -212,11 +266,219 @@ void PrintContext::computePageRectsWithPageSizeInternal(const FloatSize& pageSiz
+@@ -212,11 +267,219 @@ void PrintContext::computePageRectsWithPageSizeInternal(const FloatSize& pageSiz
          }
      }
  
@@ -2036,7 +2037,7 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..db8993b4353ec159731df697f2a05ce0
      if (!frame())
          return;
  
-@@ -227,6 +489,103 @@ void PrintContext::begin(float width, float height)
+@@ -227,6 +490,103 @@ void PrintContext::begin(float width, float height)
      FloatSize originalPageSize = FloatSize(width, height);
      FloatSize minLayoutSize = frame->resizePageRectsKeepingRatio(originalPageSize, FloatSize(width * minimumShrinkFactor(), height * minimumShrinkFactor()));
  
@@ -2140,7 +2141,7 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..db8993b4353ec159731df697f2a05ce0
      // This changes layout, so callers need to make sure that they don't paint to screen while in printing mode.
      frame->setPrinting(true, minLayoutSize, originalPageSize, maximumShrinkFactor() / minimumShrinkFactor(), AdjustViewSize::Yes);
  }
-@@ -279,6 +638,2055 @@ void PrintContext::spoolPage(GraphicsContext& ctx, int pageNumber, float width)
+@@ -279,6 +639,2102 @@ void PrintContext::spoolPage(GraphicsContext& ctx, int pageNumber, float width)
      ctx.restore();
  }
  
@@ -3991,6 +3992,53 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..db8993b4353ec159731df697f2a05ce0
 +                    markPages(*child);
 +            };
 +            markPages(*renderView);
++
++            // The first box in flow on a page names it, as layout starts a new page
++            // where the name changes. The names from above stay on other pages.
++            Vector<bool> isNamed(FillWith { }, m_pageNames.size(), false);
++            const auto& rects = pageRects();
++            auto namePagesOf = [&](const RenderBox& box, const LayoutPoint& location) {
++                auto namePage = [&](size_t p) {
++                    if (!isNamed[p])
++                        m_pageNames[p] = usedPageName(box);
++                    isNamed[p] = true;
++                };
++                if (!m_pageHorizontal) {
++                    auto rect = box.absoluteBoundingBoxRect();
++                    for (size_t p = 0; p < rects.size(); ++p) {
++                        if (rects[p].x() < rect.maxX() && rect.x() < rects[p].maxX())
++                            namePage(p);
++                    }
++                    return;
++                }
++                // Where layout put the box: without transforms and relative positions.
++                LayoutUnit bottom = location.y() + box.borderBoxHeight();
++                size_t firstPage = static_cast<size_t>(std::lower_bound(
++                    rects.begin(), rects.end(), location.y(),
++                    [](const IntRect& pageRect, LayoutUnit y) { return pageRect.maxY() <= y; })
++                    - rects.begin());
++                for (size_t p = firstPage; p < rects.size() && rects[p].y() < bottom; ++p)
++                    namePage(p);
++            };
++            std::function<void(const RenderBox&, const LayoutPoint&)> namePages = [&](const RenderBox& box, const LayoutPoint& location) {
++                bool hasContent = false;
++                bool hasNamedPages = false;
++                if (box.childrenInline()) {
++                    for (CheckedPtr child = box.firstChild(); child && !hasContent; child = child->nextSibling())
++                        hasContent = !child->isFloatingOrOutOfFlowPositioned();
++                } else if (!box.isRenderReplaced()) {
++                    for (CheckedPtr child = box.firstChildBox(); child; child = child->nextSiblingBox()) {
++                        if (!canNamePage(*child))
++                            continue;
++                        hasNamedPages = true;
++                        namePages(*child, location + toLayoutSize(child->location()));
++                    }
++                }
++                // An empty page area without a name does not hide the name of a positioned box.
++                if (!hasNamedPages && (hasContent || box.isRenderReplaced() || !usedPageName(box).isNull()))
++                    namePagesOf(box, location);
++            };
++            namePages(*renderView, { });
 +        }
 +    }
 +    bool isBlankPage = pageIndex >= 0 && pageIndex < static_cast<int>(m_pageBlank.size()) && m_pageBlank[pageIndex];
@@ -4196,7 +4244,7 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..db8993b4353ec159731df697f2a05ce0
  void PrintContext::spoolRect(GraphicsContext& ctx, const IntRect& rect)
  {
      if (!frame())
-@@ -306,6 +2714,8 @@ void PrintContext::end()
+@@ -306,6 +2762,8 @@ void PrintContext::end()
      ASSERT(m_isPrinting);
      m_isPrinting = false;
      frame->setPrinting(false, FloatSize(), FloatSize(), 0, AdjustViewSize::Yes);
@@ -4205,7 +4253,7 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..db8993b4353ec159731df697f2a05ce0
      m_linkedDestinations = nullptr;
  }
  
-@@ -447,6 +2857,49 @@ bool PrintContext::isPageBoxVisible(LocalFrame* frame, int pageNumber)
+@@ -447,6 +2905,49 @@ bool PrintContext::isPageBoxVisible(LocalFrame* frame, int pageNumber)
      return protect(frame->document())->isPageBoxVisible(pageNumber);
  }
  
@@ -4591,11 +4639,45 @@ index 84160bcc4650df32ba745525984403c105325769..514602d81a69221a7d269cfa7ba2d49e
 +  defaultValue:
 +    WebCore:
 +      default: true
+diff --git a/Source/WebCore/rendering/PageNames.h b/Source/WebCore/rendering/PageNames.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..ef8fcee24512971999d2930efb33bafe538c5dfd
+--- /dev/null
++++ b/Source/WebCore/rendering/PageNames.h
+@@ -0,0 +1,20 @@
++// ZWebKit: css-page-3 "using named pages", shared by layout and the page context.
++#pragma once
++
++#include <wtf/text/AtomString.h>
++
++namespace WebCore {
++
++class RenderBox;
++class RenderElement;
++
++// `page` is not inherited, but `auto` uses the parent's value.
++AtomString usedPageName(const RenderElement&);
++
++// Whether pages can break between the children of the box, so that these name the pages.
++bool childrenNamePages(const RenderBox&);
++
++// Floats, positioned boxes, legends and empty boxes do not name a page.
++bool canNamePage(const RenderBox&);
++
++} // namespace WebCore
 diff --git a/Source/WebCore/rendering/RenderBlockFlow.cpp b/Source/WebCore/rendering/RenderBlockFlow.cpp
-index 42c5128feb27877fc7e4045f7106222dfcf3c43d..de926d71d2d60d7c18084f2a50069e17833c8af8 100644
+index 42c5128feb27877fc7e4045f7106222dfcf3c43d..7d4897d72fa6628bf157f3edb2905e210699907a 100644
 --- a/Source/WebCore/rendering/RenderBlockFlow.cpp
 +++ b/Source/WebCore/rendering/RenderBlockFlow.cpp
-@@ -475,6 +475,13 @@ bool RenderBlockFlow::willCreateColumns() const
+@@ -51,6 +51,7 @@
+ #include "LineSelection.h"
+ #include "LocalFrame.h"
+ #include "Logging.h"
++#include "PageNames.h"
+ #include "RenderBlockFlowInlines.h"
+ #include "RenderBlockInlines.h"
+ #include "RenderBoxInlines.h"
+@@ -475,6 +476,13 @@ bool RenderBlockFlow::willCreateColumns() const
      if (!style().specifiesColumns())
          return false;
  
@@ -4609,6 +4691,115 @@ index 42c5128feb27877fc7e4045f7106222dfcf3c43d..de926d71d2d60d7c18084f2a50069e17
      // column-axis with opposite writing direction initiates MultiColumnFlow.
      if (!style().hasInlineColumnAxis())
          return true;
+@@ -1991,6 +1999,90 @@ static bool inNormalFlow(RenderBox& child)
+     return true;
+ }
+ 
++AtomString usedPageName(const RenderElement& renderer)
++{
++    for (CheckedPtr<const RenderElement> current = &renderer; current; current = current->parent()) {
++        if (auto& page = current->style().page(); !page.isAuto())
++            return page.name();
++    }
++    return nullAtom();
++}
++
++bool childrenNamePages(const RenderBox& box)
++{
++    return is<RenderBlockFlow>(box) && !box.childrenInline() && !box.isUnsplittableForPagination();
++}
++
++static bool takesPartInPageBreaks(const RenderBox& box)
++{
++    return !box.isFloatingOrOutOfFlowPositioned() && !box.isExcludedFromNormalLayout();
++}
++
++bool canNamePage(const RenderBox& box)
++{
++    // The height of a box that needs layout is not known yet: assume that it has content.
++    return takesPartInPageBreaks(box) && (box.needsLayout() || box.logicalHeight() > 0);
++}
++
++enum class PageEdgeSide : bool { Start, End };
++
++struct PageEdge {
++    AtomString name;
++    bool hasForcedBreak { false };
++};
++
++// Goes from `box`, away from the edge, to the first box that can name a page.
++static CheckedPtr<const RenderBox> nextBoxThatNamesPage(const RenderBox* box, PageEdgeSide side, bool& hasForcedBreak)
++{
++    CheckedPtr<const RenderBox> current = box;
++    while (current && !canNamePage(*current)) {
++        if (takesPartInPageBreaks(*current))
++            hasForcedBreak = hasForcedBreak || alwaysPageBreak(current->style().breakBefore()) || alwaysPageBreak(current->style().breakAfter());
++        current = side == PageEdgeSide::Start ? current->nextSiblingBox() : current->previousSiblingBox();
++    }
++    return current;
++}
++
++// The first or last box in flow gives its own page name to the boxes it starts or ends.
++static PageEdge pageEdge(const RenderBox& box, PageEdgeSide side)
++{
++    bool hasForcedBreak = false;
++    CheckedPtr<const RenderBox> current = &box;
++    while (true) {
++        auto& style = current->style();
++        hasForcedBreak = hasForcedBreak || alwaysPageBreak(side == PageEdgeSide::Start ? style.breakBefore() : style.breakAfter());
++        if (!childrenNamePages(*current))
++            break;
++        CheckedPtr next = nextBoxThatNamesPage(side == PageEdgeSide::Start ? current->firstChildBox() : current->lastChildBox(), side, hasForcedBreak);
++        if (!next)
++            break;
++        current = WTF::move(next);
++    }
++    return { usedPageName(*current), hasForcedBreak };
++}
++
++// The box before `child`, when the page name changes between the two and no
++// forced break there starts a new page already.
++static CheckedPtr<const RenderBox> previousBoxWithOtherPageName(const RenderBox& child)
++{
++    if (!child.settings().zWebKitPagedMedia() || !child.parentBox() || !childrenNamePages(*child.parentBox()) || !canNamePage(child))
++        return nullptr;
++    // The page context does not look for names inside an inline box.
++    for (CheckedPtr ancestor = child.parent(); ancestor; ancestor = ancestor->parent()) {
++        if (ancestor->isRenderInline())
++            return nullptr;
++    }
++    bool hasForcedBreak = false;
++    CheckedPtr previous = nextBoxThatNamesPage(child.previousSiblingBox(), PageEdgeSide::End, hasForcedBreak);
++    if (!previous || hasForcedBreak)
++        return nullptr;
++    auto end = pageEdge(*previous, PageEdgeSide::End);
++    auto start = pageEdge(child, PageEdgeSide::Start);
++    if (end.hasForcedBreak || start.hasForcedBreak || end.name == start.name)
++        return nullptr;
++    return previous;
++}
++
+ LayoutUnit RenderBlockFlow::applyBeforeBreak(RenderBox& child, LayoutUnit logicalOffset)
+ {
+     // FIXME: Add page break checking here when we support printing.
+@@ -1999,8 +2091,16 @@ LayoutUnit RenderBlockFlow::applyBeforeBreak(RenderBox& child, LayoutUnit logica
+     bool checkColumnBreaks = fragmentedFlow && fragmentedFlow->shouldCheckColumnBreaks() && (!shouldApplyLayoutContainment() || child.previousSibling());
+     bool checkPageBreaks = !checkColumnBreaks && view().frameView().layoutContext().layoutState()->pageLogicalHeight(); // FIXME: Once columns can print we have to check this.
+     bool checkFragmentBreaks = false;
++    auto pageNameChanges = [&] {
++        CheckedPtr previous = previousBoxWithOtherPageName(child);
++        if (!previous)
++            return false;
++        // After a box that ends exactly at the end of its page, the child is on a new page already.
++        LayoutUnit previousEnd = logicalTopForChild(*previous) + logicalHeightForChild(*previous);
++        return logicalOffset < previousEnd || pageRemainingLogicalHeightForOffset(previousEnd, IncludePageBoundary);
++    };
+     bool checkBeforeAlways = (checkColumnBreaks && child.style().breakBefore() == BreakBetween::Column)
+-        || (checkPageBreaks && alwaysPageBreak(child.style().breakBefore()));
++        || (checkPageBreaks && (alwaysPageBreak(child.style().breakBefore()) || pageNameChanges()));
+     if (checkBeforeAlways && inNormalFlow(child) && hasNextPage(logicalOffset, IncludePageBoundary)) {
+         if (checkColumnBreaks) {
+             if (isInsideMulticolFlow)
 diff --git a/Source/WebCore/rendering/style/RenderStyleConstants.cpp b/Source/WebCore/rendering/style/RenderStyleConstants.cpp
 index 07c9e7f50583d1e1fd0acff43a2b10e7b15ef3b7..6d524b5d1db29f2fe3541cad12ae7639c72a409d 100644
 --- a/Source/WebCore/rendering/style/RenderStyleConstants.cpp

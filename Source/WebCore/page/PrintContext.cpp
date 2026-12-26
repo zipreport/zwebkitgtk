@@ -57,6 +57,7 @@
 #include "Node.h"
 #include "Text.h"
 #include "NodeDocument.h"
+#include "PageNames.h"
 #include "PageRuleCollector.h"
 #include "PseudoElementIdentifier.h"
 #include "RenderElement.h"
@@ -2485,6 +2486,53 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
                     markPages(*child);
             };
             markPages(*renderView);
+
+            // The first box in flow on a page names it, as layout starts a new page
+            // where the name changes. The names from above stay on other pages.
+            Vector<bool> isNamed(FillWith { }, m_pageNames.size(), false);
+            const auto& rects = pageRects();
+            auto namePagesOf = [&](const RenderBox& box, const LayoutPoint& location) {
+                auto namePage = [&](size_t p) {
+                    if (!isNamed[p])
+                        m_pageNames[p] = usedPageName(box);
+                    isNamed[p] = true;
+                };
+                if (!m_pageHorizontal) {
+                    auto rect = box.absoluteBoundingBoxRect();
+                    for (size_t p = 0; p < rects.size(); ++p) {
+                        if (rects[p].x() < rect.maxX() && rect.x() < rects[p].maxX())
+                            namePage(p);
+                    }
+                    return;
+                }
+                // Where layout put the box: without transforms and relative positions.
+                LayoutUnit bottom = location.y() + box.borderBoxHeight();
+                size_t firstPage = static_cast<size_t>(std::lower_bound(
+                    rects.begin(), rects.end(), location.y(),
+                    [](const IntRect& pageRect, LayoutUnit y) { return pageRect.maxY() <= y; })
+                    - rects.begin());
+                for (size_t p = firstPage; p < rects.size() && rects[p].y() < bottom; ++p)
+                    namePage(p);
+            };
+            std::function<void(const RenderBox&, const LayoutPoint&)> namePages = [&](const RenderBox& box, const LayoutPoint& location) {
+                bool hasContent = false;
+                bool hasNamedPages = false;
+                if (box.childrenInline()) {
+                    for (CheckedPtr child = box.firstChild(); child && !hasContent; child = child->nextSibling())
+                        hasContent = !child->isFloatingOrOutOfFlowPositioned();
+                } else if (!box.isRenderReplaced()) {
+                    for (CheckedPtr child = box.firstChildBox(); child; child = child->nextSiblingBox()) {
+                        if (!canNamePage(*child))
+                            continue;
+                        hasNamedPages = true;
+                        namePages(*child, location + toLayoutSize(child->location()));
+                    }
+                }
+                // An empty page area without a name does not hide the name of a positioned box.
+                if (!hasNamedPages && (hasContent || box.isRenderReplaced() || !usedPageName(box).isNull()))
+                    namePagesOf(box, location);
+            };
+            namePages(*renderView, { });
         }
     }
     bool isBlankPage = pageIndex >= 0 && pageIndex < static_cast<int>(m_pageBlank.size()) && m_pageBlank[pageIndex];
