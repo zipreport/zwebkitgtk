@@ -108,6 +108,7 @@ public:
     bool paginatesRows() const { return m_paginatesRows; }
     bool movesRows() const { return m_movesRows; }
     LayoutUnit repeatedHeaderLogicalHeight() const;
+    static void moveRowsInBlockHigherThanPage(RenderBox&, LayoutUnit blockLogicalHeight);
     bool isPaintingRepeatedHeader() const { return m_isPaintingRepeatedHeader; }
 
     // This function returns 0 if the table has no section.
@@ -317,9 +318,12 @@ protected:
     unsigned m_recursiveSectionMovedWithPaginationLevel { 0 };
 
     bool shouldPaginateRows();
-    bool fitsInBlockThatAvoidsBreak(LayoutUnit rowsLogicalHeight) const;
+    bool hasHeaderOrRowThatAvoidsBreak() const;
+    const RenderBox* blockThatAvoidsBreak() const;
+    bool movesWithBlockThatAvoidsBreak(LayoutUnit rowsLogicalHeight) const;
     void keepStartOfRowsTogether();
-    LayoutUnit m_measuredHeaderLogicalHeight;
+    // The table width and page height with which that block is higher than a page.
+    std::optional<LayoutSize> m_blockIsHigherThanPageAt;
     void paintRepeatedHeaders(PaintInfo&, const LayoutPoint&);
     bool m_paginatesRows { false };
     bool m_movesRows { false };

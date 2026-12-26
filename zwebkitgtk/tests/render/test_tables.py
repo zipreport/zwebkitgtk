@@ -141,6 +141,63 @@ def main():
     found = [w for p in texts for w in p.split()]
     c.check("seven nested tables", found == [f"row{i:03}" for i in range(1, 31)] and took < 15, f"{len(found)} rows, {took:.1f}s")
 
+    nested = "".join(f"<tr><td>row{i:03}</td></tr>" for i in range(1, 31))
+    for level in range(6, -1, -1):
+        nested = f"<table><thead><tr><th>H{level}</th></tr></thead>{nested}</table>"
+        nested = f"<tr><td>{nested}</td></tr>" if level else nested
+    start = time.monotonic()
+    texts, _ = render("nested_heads", "td{height:auto}", nested)
+    took = time.monotonic() - start
+    found = [w for p in texts for w in p.split() if w.startswith("row")]
+    c.check("seven nested tables with headers", found == [f"row{i:03}" for i in range(1, 31)] and took < 15, f"{len(found)} rows, {took:.1f}s")
+
+    # The outer table is laid out at another height first, because its text wraps differently.
+    inner = f"<table>{head}{rows(20)}</table>"
+    outer = f"<table class=o><tr><td>{'word ' * 150}</td></tr><tr><td>{inner}</td></tr><tr><td class=e>end</td></tr></table>"
+    texts, bars = render("nested_after_text", head_css + ".o>tbody>tr>td{height:auto;background:none;color:#000}.o .o,.o td td{height:30pt}"
+                         ".o>tbody>tr>td.e{height:30pt;background:#000}", outer)
+    alone, _ = render("nested_plain", head_css, f"<p>{'word ' * 150}</p>{inner}<p>end</p>")
+    c.check("no space is left below a nested table", len(texts) == len(alone) and whole([[b for b in p if b > 25] for p in bars]),
+            f"{len(texts)} pages, {len(alone)} without the outer table")
+
+    for name, style in (("size", "contain:size"), ("strict", "contain:strict"), ("container", "container-type:size")):
+        texts, _ = render("contain_" + name, head_css + ".s{height:20pt;position:relative}.s i{position:absolute;contain:size}",
+                          f"<table>{head}<tr><td><div class=s style='{style}'><i>x</i></div></td></tr>{rows(20)}</table>")
+        c.check(f"a box with size containment in a cell ({name})", sum(p.count("row") for p in texts) == 20
+                and all("HEAD" in p for p in texts), f"{len(texts)} pages")
+
+    for name, count, before in (("fits a page itself", 10, 300), ("higher than a page", 40, 100)):
+        texts, bars = render("tall_avoid_" + str(count), head_css + f"section,tr{{break-inside:avoid}}p{{margin:0;height:{before}pt}}",
+                             f"<section><p>i</p><table>{head}{rows(count)}</table></section>")
+        c.check(f"a table in a block with break-inside avoid that is higher than a page ({name})",
+                len(texts) > 1 and all(p.count("HEAD") == 1 for p in texts) and whole([[b for b in p if b > 25] for p in bars]),
+                f"{[p.split()[:2] for p in texts]}")
+
+    for name, before, after in (("in a cell", "<table><tr><td class=o><section>", "</section></td></tr></table>"),
+                                ("in a float next to text", "<div>text<div class=f>", "</div></div>")):
+        texts, bars = render("tall_avoid_" + name.replace(" ", "_"), head_css + "section,.f,tr.r{break-inside:avoid}p{margin:0;height:300pt}"
+                             "td.o{height:auto;background:none;color:#000}.f{float:left;width:100%}",
+                             f"{before}<p>i</p><table>{head}{rows(10, ' class=r')}</table>{after}")
+        c.check(f"a table in such a block {name}", len(texts) > 1 and sum(p.count("row") for p in texts) == 10
+                and all(p.count("HEAD") == 1 for p in texts) and whole([[b for b in p if b > 25] for p in bars]),
+                f"{[p.split()[:3] for p in texts]}")
+
+    many = "<br>".join(["line"] * 9)
+    lines = f"<tbody>{f'<tr><td>{many}</td></tr>' * 20}</tbody>"
+    empty, _ = render("empty_head", "td{height:auto;line-height:15pt}", f"<table><thead></thead>{lines}</table>")
+    none, _ = render("no_head", "td{height:auto;line-height:15pt}", f"<table>{lines}</table>")
+    c.check("an empty header changes nothing", [p.split() for p in empty] == [p.split() for p in none], f"{len(empty)} and {len(none)} pages")
+
+    texts, bars = render("high_head", "thead{height:60pt}th{background:#000}", f"<table>{head}{rows(40)}</table>")
+    c.check("a header with a set height is repeated", len(texts) > 2 and all(p.count("HEAD") == 1 for p in texts), f"{[p.split()[:2] for p in texts]}")
+
+    # The first row is split, so the third page starts inside it and has no header.
+    texts, _ = render("head_at_end", "th{line-height:15pt}p{margin:0;height:440pt}.b{height:420pt}",
+                      f"<p>i</p><table><thead><tr><th>HEAD<br>two<br>three</th></tr></thead><tr><td class=b>big</td></tr>{rows(40)}</table>")
+    c.check("a header that starts at the page end moves and is repeated",
+            "HEAD" not in texts[0] and len(texts) > 4
+            and all(p.count("HEAD") == 1 for p in texts[1:2] + texts[3:]), f"{[p.split()[:2] for p in texts]}")
+
     # The heading moves to the next page after the table was laid out below it once.
     tall = "".join("<tr><td><div class=x>x</div></td></tr>" for i in range(12))
     tall_css = "td{height:auto}.x{height:100pt;break-inside:avoid}h2{font-size:12pt;margin:0;height:30pt}p{margin:0;height:%dpt}"

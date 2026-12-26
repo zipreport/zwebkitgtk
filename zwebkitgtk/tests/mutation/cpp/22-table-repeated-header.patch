@@ -4,7 +4,7 @@
 diff --git a/Source/WebCore/rendering/RenderTableSection.cpp b/Source/WebCore/rendering/RenderTableSection.cpp
 --- a/Source/WebCore/rendering/RenderTableSection.cpp
 +++ b/Source/WebCore/rendering/RenderTableSection.cpp
-@@ -682,7 +682,7 @@
+@@ -677,7 +677,7 @@
      if (!group || group->logicalHeight <= 0)
          return 0;
  

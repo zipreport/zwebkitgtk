@@ -555,6 +555,24 @@ RenderTableSection* RenderTable::header() const
     return m_head.get();
 }
 
+static bool avoidsPageBreakInside(const RenderElement& renderer)
+{
+    auto value = renderer.style().breakInside();
+    return value == BreakInside::Avoid || value == BreakInside::AvoidPage;
+}
+
+// Also in a nested table: its height depends on the page that it is on.
+bool RenderTable::hasHeaderOrRowThatAvoidsBreak() const
+{
+    for (auto& renderer : descendantsOfType<RenderElement>(*this)) {
+        if (auto* section = dynamicDowncast<RenderTableSection>(renderer); section && section->firstRow() && section->style().display() == Style::DisplayType::TableHeaderGroup)
+            return true;
+        if ((is<RenderTableRow>(renderer) || is<RenderTableCell>(renderer)) && avoidsPageBreakInside(renderer))
+            return true;
+    }
+    return false;
+}
+
 // Only tables that have a header, or rows that must not be split, are laid out in another way.
 bool RenderTable::shouldPaginateRows()
 {
@@ -562,44 +580,70 @@ bool RenderTable::shouldPaginateRows()
         || !view().frameView().layoutContext().layoutState()->pageLogicalHeight())
         return false;
 
-    bool hasHeader = m_head && m_head->numRows();
-    bool hasRowThatAvoidsBreak = false;
-    for (auto* section = topSection(); section && !hasHeader && !hasRowThatAvoidsBreak; section = sectionBelow(section))
-        hasRowThatAvoidsBreak = section->hasRowThatAvoidsBreak();
-    if (!hasHeader && !hasRowThatAvoidsBreak)
-        return false;
-
     // Flex and grid items are laid out before they get their position.
     for (CheckedPtr<const RenderElement> box = this; box; box = box->parent()) {
         if (CheckedPtr parent = box->parent(); parent && (parent->isFlexibleBoxIncludingDeprecated() || parent->isRenderGrid()))
             return false;
     }
-    return !documentHasFootnotes(view());
+    return hasHeaderOrRowThatAvoidsBreak() && !documentHasFootnotes(view());
 }
 
-// Such a table moves to the next page as a whole: with space for page ends in it, it could seem too high for that.
-bool RenderTable::fitsInBlockThatAvoidsBreak(LayoutUnit rowsLogicalHeight) const
+// The nearest block that moves to the next page as a whole when it does not fit on this one.
+const RenderBox* RenderTable::blockThatAvoidsBreak() const
 {
-    if (logicalHeight() + rowsLogicalHeight > view().frameView().layoutContext().layoutState()->pageLogicalHeight())
-        return false;
-    for (CheckedPtr<const RenderElement> box = this; box && !box->isRenderTableCell(); box = box->parent()) {
-        auto value = box->style().breakInside();
-        if (value == BreakInside::Avoid || value == BreakInside::AvoidPage)
-            return true;
+    for (const RenderBox* box = this; box && !box->isRenderTableCell(); box = box->parentBox()) {
+        if (avoidsPageBreakInside(*box)) {
+            // Boxes in lines, also floats, do not get to moveRowsInBlockHigherThanPage().
+            auto* parent = dynamicDowncast<RenderBlockFlow>(box->parent());
+            return parent && !box->isOutOfFlowPositioned() && !parent->childrenInline() ? box : nullptr;
+        }
+        // The height of the block around such a box can be without the table.
+        if (box->isFloatingOrOutOfFlowPositioned())
+            return nullptr;
     }
-    return false;
+    return nullptr;
+}
+
+// With space for page ends in the table, its block could seem too high to move.
+bool RenderTable::movesWithBlockThatAvoidsBreak(LayoutUnit rowsLogicalHeight) const
+{
+    LayoutUnit pageHeight = view().frameView().layoutContext().layoutState()->pageLogicalHeight();
+    return blockThatAvoidsBreak() && logicalHeight() + rowsLogicalHeight <= pageHeight
+        && m_blockIsHigherThanPageAt != LayoutSize { logicalWidth(), pageHeight };
+}
+
+// Such a block stays where it is, so its tables have to move their rows.
+void RenderTable::moveRowsInBlockHigherThanPage(RenderBox& block, LayoutUnit blockLogicalHeight)
+{
+    LayoutUnit pageHeight = block.view().frameView().layoutContext().layoutState()->pageLogicalHeight();
+    if (!pageHeight || blockLogicalHeight <= pageHeight || !avoidsPageBreakInside(block) || !block.settings().zWebKitPagedMedia())
+        return;
+
+    auto moveRows = [&](RenderTable& table) {
+        if (!table.m_paginatesRows || table.m_movesRows || table.blockThatAvoidsBreak() != &block)
+            return;
+        table.m_blockIsHigherThanPageAt = LayoutSize { table.logicalWidth(), pageHeight };
+        // Not above the block: a table section around it would keep the mark and not paint.
+        for (RenderElement* box = &table; box != block.parent(); box = box->parent())
+            box->setChildNeedsLayout(MarkingBehavior::MarkOnlyThis);
+    };
+    if (auto* table = dynamicDowncast<RenderTable>(block))
+        moveRows(*table);
+    for (auto& table : descendantsOfType<RenderTable>(block))
+        moveRows(table);
+    block.layoutIfNeeded();
 }
 
 LayoutUnit RenderTable::repeatedHeaderLogicalHeight() const
 {
     // A header that is split itself has space for a page end in it.
-    if (!m_movesRows || !m_head || m_head->rowsLogicalHeight() != m_measuredHeaderLogicalHeight)
+    if (!m_movesRows || !m_head || !m_head->numRows() || m_head->paginationChangedRows())
         return 0;
-    LayoutUnit height = m_measuredHeaderLogicalHeight;
+    LayoutUnit height = std::max(m_head->rowsLogicalHeight(), m_head->specifiedLogicalHeight());
     return height * 2 <= view().frameView().layoutContext().layoutState()->pageLogicalHeight() ? height : 0_lu;
 }
 
-// Moves the table to the next page when its header and first row do not fit on this one.
+// Moves the table to the next page when its header and first row, or else its header, do not fit on this one.
 void RenderTable::keepStartOfRowsTogether()
 {
     auto* firstSection = topSection();
@@ -607,9 +651,11 @@ void RenderTable::keepStartOfRowsTogether()
         return;
 
     LayoutUnit height = logicalHeight();
+    LayoutUnit headerBottom;
     bool keepTogether = false;
     if (firstSection == header() && repeatedHeaderLogicalHeight()) {
-        height += firstSection->rowsLogicalHeight();
+        height += repeatedHeaderLogicalHeight();
+        headerBottom = height;
         keepTogether = true;
         firstSection = sectionBelow(firstSection, SkipEmptySections);
     }
@@ -623,6 +669,8 @@ void RenderTable::keepStartOfRowsTogether()
     auto* layoutState = view().frameView().layoutContext().layoutState();
     LayoutUnit pageHeight = layoutState->pageLogicalHeight();
     LayoutUnit usedOnPage = intMod(layoutState->pageLogicalOffset(topSection(), 0_lu), pageHeight);
+    if (height > pageHeight)
+        height = headerBottom;
     if (keepTogether && usedOnPage && height <= pageHeight && height > pageHeight - usedOnPage)
         setPaginationStrut(pageHeight - usedOnPage);
 }
@@ -741,8 +789,7 @@ void RenderTable::layout()
 
         if (settings().zWebKitPagedMedia())
             setPaginationStrut(0);
-        m_movesRows = m_paginatesRows && !fitsInBlockThatAvoidsBreak(totalSectionLogicalHeight);
-        m_measuredHeaderLogicalHeight = m_head ? m_head->rowsLogicalHeight() : 0_lu;
+        m_movesRows = m_paginatesRows && !movesWithBlockThatAvoidsBreak(totalSectionLogicalHeight);
         keepStartOfRowsTogether();
 
         LayoutUnit rowsLogicalTop = logicalHeight();

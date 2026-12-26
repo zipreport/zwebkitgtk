@@ -41,9 +41,9 @@ All notable changes to **ZWebKitGTK** are recorded here. Versions are
   table with such a header does not split its rows, or rows that a `rowspan` cell
   joins, when they fit on a page below the header; without one, `break-inside:
   avoid` on a row or a cell keeps rows whole. A header more than half a page high
-  is not repeated. Tables inside flex or grid items, and tables in documents with
-  footnotes, print as before. Documents with long tables can break pages at other
-  places than before.
+  is not repeated. Tables inside flex or grid items, in vertical writing mode, or
+  in documents with footnotes print as before. Documents with long tables can break
+  pages at other places than before.
 - **New dependency:** HarfBuzz 4.4.0 or later with its subset library. If you
   copy the libraries out of the image, or install its runtime packages by hand,
   add `libharfbuzz-subset0`.

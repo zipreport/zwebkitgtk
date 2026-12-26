@@ -81,7 +81,8 @@ public:
         bool avoidsBreak { false };
     };
     std::optional<RowGroup> rowGroupAt(size_t rowIndex);
-    bool hasRowThatAvoidsBreak();
+    LayoutUnit specifiedLogicalHeight() const;
+    bool paginationChangedRows() const { return m_paginationChangedRows; }
     LayoutUnit rowsLogicalHeight() const { return m_rowPos.isEmpty() ? 0_lu : m_rowPos.last(); }
     LayoutUnit rowLogicalTop(size_t rowIndex) const { return m_rowPos[rowIndex]; }
     const Vector<LayoutUnit>& repeatedHeaderTops() const LIFETIME_BOUND { return m_repeatedHeaderTops; }
@@ -244,6 +245,7 @@ private:
 
     Vector<LayoutUnit> m_rowPos;
     Vector<LayoutUnit> m_repeatedHeaderTops;
+    bool m_paginationChangedRows { false };
 
     // the current insertion position
     unsigned m_cCol { 0 };

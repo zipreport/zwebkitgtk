@@ -229,6 +229,8 @@ static LayoutUnit resolveLogicalHeightForRow(const Style::PreferredSize& rowLogi
 
 LayoutUnit RenderTableSection::calcRowLogicalHeight()
 {
+    m_paginationChangedRows = false;
+
     SetLayoutNeededForbiddenScope layoutForbiddenScope(*this);
 
     ASSERT(!needsLayout());
@@ -610,17 +612,10 @@ static bool avoidsPageBreakInside(const RenderElement& renderer)
     return value == BreakInside::Avoid || value == BreakInside::AvoidPage;
 }
 
-bool RenderTableSection::hasRowThatAvoidsBreak()
+LayoutUnit RenderTableSection::specifiedLogicalHeight() const
 {
-    for (auto& row : m_grid) {
-        if (CheckedPtr rowRenderer = row.rowRenderer; rowRenderer && avoidsPageBreakInside(*rowRenderer))
-            return true;
-        for (auto& cell : row.row) {
-            if (cell.hasCells() && avoidsPageBreakInside(*cell.primaryCell()))
-                return true;
-        }
-    }
-    return false;
+    auto fixedHeight = style().logicalHeight().tryFixed();
+    return fixedHeight ? Style::evaluate<LayoutUnit>(*fixedHeight, style().usedZoomForLength()) : 0_lu;
 }
 
 // ZWebKit (#35): nullopt when a cell of an earlier row reaches into this row.
@@ -731,6 +726,7 @@ void RenderTableSection::layoutRows()
         if (auto strut = paginationStrutBeforeRow(rowIndex, splitGroupEnd)) {
             for (size_t index = rowIndex; index <= numberOfRows; ++index)
                 m_rowPos[index] += strut;
+            m_paginationChangedRows = true;
         }
 
         auto layoutCells = [&] {
@@ -796,6 +792,7 @@ void RenderTableSection::layoutRows()
                 }
             }
             if (rowHeightIncreaseForPagination) {
+                m_paginationChangedRows = true;
                 for (size_t index = rowIndex + 1; index <= numberOfRows; ++index)
                     m_rowPos[index] += rowHeightIncreaseForPagination;
                 for (size_t index = 0; index < numberOfEffectiveColumns; ++index) {
