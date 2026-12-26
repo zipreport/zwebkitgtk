@@ -197,7 +197,8 @@ not loaded. Caught by `render/test_print_text_fonts.py` (`... in a font that is
 not loaded is visible`, `... a file that is not loaded is visible`).
 
 Why: WebKit paints nothing in such a font and repaints later; a page is printed
-once.
+once. Not covered by any test: a file that finishes loading, or fails, between
+measuring and painting (the selector remembers what it left out).
 
 ## 19. Margins of the print job (`19-print-job-margins.patch`)
 

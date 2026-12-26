@@ -1,5 +1,5 @@
 diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
-index 3c774ec7059cb7e775540a505cd205b89402e433..aeb61460b432adc309495b404582c2069236870a 100644
+index 3c774ec7059cb7e775540a505cd205b89402e433..db8993b4353ec159731df697f2a05ce01e32618a 100644
 --- a/Source/WebCore/page/PrintContext.cpp
 +++ b/Source/WebCore/page/PrintContext.cpp
 @@ -25,6 +25,7 @@
@@ -51,7 +51,15 @@ index 3c774ec7059cb7e775540a505cd205b89402e433..aeb61460b432adc309495b404582c206
  #include <wtf/text/StringBuilder.h>
  #include "RenderView.h"
  #include "Settings.h"
-@@ -904,6 +914,30 @@ static Color marginColorValue(const String& value, const Document& document)
+@@ -447,6 +457,7 @@ void PrintContext::begin(float width, float height)
+ {
+     // Print parameters can change on reuse: drop per-print caches.
+     m_runningStringsComputed = false;
++    m_textFontSelector = nullptr;
+     m_runningStringEntries.clear();
+     m_runningStringFlowRuns.clear();
+     m_pageBlankComputed = false;
+@@ -904,6 +915,30 @@ static Color marginColorValue(const String& value, const Document& document)
      return CSSPropertyParserHelpers::parseColorRawSimple(value, CSSParserContext { document });
  }
  
@@ -82,7 +90,7 @@ index 3c774ec7059cb7e775540a505cd205b89402e433..aeb61460b432adc309495b404582c206
  // Expand the `font` shorthand into the longhands the margin painter uses.
  static Vector<std::pair<CSSPropertyID, String>> expandFontShorthand(const String& value, const Document&)
  {
-@@ -1217,6 +1251,13 @@ static bool textIsRtl(const String& text)
+@@ -1217,6 +1252,13 @@ static bool textIsRtl(const String& text)
      return false;
  }
  
@@ -96,7 +104,7 @@ index 3c774ec7059cb7e775540a505cd205b89402e433..aeb61460b432adc309495b404582c206
  static void collectRunningTextRuns(Node& node, const Style::ComputedStyle& style, Vector<PrintContext::RunningTextRun>& runs)
  {
      if (auto* text = dynamicDowncast<Text>(node)) {
-@@ -1232,7 +1273,7 @@ static void collectRunningTextRuns(Node& node, const Style::ComputedStyle& style
+@@ -1232,7 +1274,7 @@ static void collectRunningTextRuns(Node& node, const Style::ComputedStyle& style
              run.rtl = textIsRtl(segment);
              run.fontSize = style.fontCascade().size();
              run.fontWeight = static_cast<float>(style.fontDescription().weight());
@@ -105,7 +113,7 @@ index 3c774ec7059cb7e775540a505cd205b89402e433..aeb61460b432adc309495b404582c206
              if (auto slope = style.fontDescription().fontStyleSlope(); slope && *slope)
                  run.fontStyle = "italic"_s;
              run.color = style.color();
-@@ -1273,7 +1314,7 @@ static void collectRunningTextRuns(Node& node, const Style::ComputedStyle& style
+@@ -1273,7 +1315,7 @@ static void collectRunningTextRuns(Node& node, const Style::ComputedStyle& style
                  lineBreak.rtl = false;
                  lineBreak.fontSize = childStyle->fontCascade().size();
                  lineBreak.fontWeight = static_cast<float>(childStyle->fontDescription().weight());
@@ -114,7 +122,7 @@ index 3c774ec7059cb7e775540a505cd205b89402e433..aeb61460b432adc309495b404582c206
                  lineBreak.color = childStyle->color();
                  runs.append(WTF::move(lineBreak));
                  handledLineBreak = true;
-@@ -1300,7 +1341,7 @@ static void collectRunningTextRuns(Node& node, const Style::ComputedStyle& style
+@@ -1300,7 +1342,7 @@ static void collectRunningTextRuns(Node& node, const Style::ComputedStyle& style
                  lineBreak.lineBreak = true;
                  lineBreak.fontSize = childStyle->fontCascade().size();
                  lineBreak.fontWeight = static_cast<float>(childStyle->fontDescription().weight());
@@ -123,7 +131,7 @@ index 3c774ec7059cb7e775540a505cd205b89402e433..aeb61460b432adc309495b404582c206
                  lineBreak.color = childStyle->color();
                  runs.append(WTF::move(lineBreak));
              }
-@@ -1313,7 +1354,7 @@ static void collectRunningTextRuns(Node& node, const Style::ComputedStyle& style
+@@ -1313,7 +1355,7 @@ static void collectRunningTextRuns(Node& node, const Style::ComputedStyle& style
              space.text = " "_s;
              space.fontSize = childStyle->fontCascade().size();
              space.fontWeight = static_cast<float>(childStyle->fontDescription().weight());
@@ -132,7 +140,7 @@ index 3c774ec7059cb7e775540a505cd205b89402e433..aeb61460b432adc309495b404582c206
              space.color = childStyle->color();
              runs.append(WTF::move(space));
          }
-@@ -1389,29 +1430,76 @@ static void applyFootnotePseudo(Element& element, PseudoElementType type, PrintC
+@@ -1389,29 +1431,76 @@ static void applyFootnotePseudo(Element& element, PseudoElementType type, PrintC
      box.text = footnoteContentText(style->content(), number, fallbackText);
      box.fontSize = style->fontCascade().size();
      box.color = style->color();
@@ -167,7 +175,7 @@ index 3c774ec7059cb7e775540a505cd205b89402e433..aeb61460b432adc309495b404582c206
 +        FontRanges loaded;
 +        for (unsigned i = 0; i < ranges.size(); ++i) {
 +            auto& range = ranges.rangeAt(i);
-+            auto key = makeString(family.name, ' ', static_cast<float>(description.weight()), ' ', !!description.fontStyleSlope(), ' ', i);
++            auto key = makeString(family.name, ' ', static_cast<float>(description.weight()), ' ', !!description.fontStyleSlope(), ' ', static_cast<unsigned>(range.from()), '-', static_cast<unsigned>(range.to()));
 +            RefPtr font = range.font(ExternalResourceDownloadPolicy::Forbid);
 +            if (font && font->isInterstitial())
 +                m_notLoaded.add(key);
@@ -221,7 +229,7 @@ index 3c774ec7059cb7e775540a505cd205b89402e433..aeb61460b432adc309495b404582c206
      return font;
  }
  
-@@ -1428,24 +1516,10 @@ void PrintContext::measureFootnoteLines(Footnote& footnote, float contentWidthCs
+@@ -1428,24 +1517,10 @@ void PrintContext::measureFootnoteLines(Footnote& footnote, float contentWidthCs
      // Marker font in CSS/layout px. The same values drive the painter, so
      // reservation and paint cannot disagree about wrapping or line count.
      float cssSize = footnote.marker.fontSize > 0 ? footnote.marker.fontSize : 12.0f;
@@ -250,7 +258,7 @@ index 3c774ec7059cb7e775540a505cd205b89402e433..aeb61460b432adc309495b404582c206
  
      footnote.paintFontSize = cssSize;
      footnote.lineSpacing = font.metricsOfPrimaryFont().lineSpacing();
-@@ -1460,7 +1534,7 @@ void PrintContext::measureFootnoteLines(Footnote& footnote, float contentWidthCs
+@@ -1460,7 +1535,7 @@ void PrintContext::measureFootnoteLines(Footnote& footnote, float contentWidthCs
          RunningTextRun plain;
          plain.text = makeString(footnote.marker.text, footnote.text);
          plain.fontSize = cssSize;
@@ -259,7 +267,7 @@ index 3c774ec7059cb7e775540a505cd205b89402e433..aeb61460b432adc309495b404582c206
          plain.fontWeight = footnote.marker.fontWeight;
          plain.fontStyle = footnote.marker.fontStyle;
          plain.color = footnote.marker.color;
-@@ -1521,7 +1595,7 @@ void PrintContext::measureFootnoteLines(Footnote& footnote, float contentWidthCs
+@@ -1521,7 +1596,7 @@ void PrintContext::measureFootnoteLines(Footnote& footnote, float contentWidthCs
                  token.imageHeight = maxHeight;
              }
              float imageWidth = token.imageWidth;
@@ -268,7 +276,7 @@ index 3c774ec7059cb7e775540a505cd205b89402e433..aeb61460b432adc309495b404582c206
              if (line.isEmpty()) {
                  token.width = imageWidth;
                  currentWidth = imageWidth;
-@@ -1538,7 +1612,7 @@ void PrintContext::measureFootnoteLines(Footnote& footnote, float contentWidthCs
+@@ -1538,7 +1613,7 @@ void PrintContext::measureFootnoteLines(Footnote& footnote, float contentWidthCs
              }
              continue;
          }
@@ -277,7 +285,7 @@ index 3c774ec7059cb7e775540a505cd205b89402e433..aeb61460b432adc309495b404582c206
          float wordWidth = wordFont.width(TextRun(token.text));
          float spaceWidth = wordFont.width(TextRun(String { " "_s }));
          if (line.isEmpty()) {
-@@ -1755,10 +1829,7 @@ void PrintContext::collectFootnoteData(float contentWidth)
+@@ -1755,10 +1830,7 @@ void PrintContext::collectFootnoteData(float contentWidth)
                          markerRun.fontWeight = footnote.marker.fontWeight;
                          markerRun.fontStyle = footnote.marker.fontStyle;
                          markerRun.color = footnote.marker.color;
@@ -289,7 +297,7 @@ index 3c774ec7059cb7e775540a505cd205b89402e433..aeb61460b432adc309495b404582c206
                          footnote.runs.append(WTF::move(markerRun));
                      }
                      if (rewrite)
-@@ -2189,7 +2260,7 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex,
+@@ -2189,7 +2261,7 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex,
                                                          run.width = rect.width();
                                                          run.fontSize = displayStyle.fontCascade().size();
                                                          run.fontWeight = static_cast<float>(displayStyle.fontDescription().weight());
@@ -298,7 +306,7 @@ index 3c774ec7059cb7e775540a505cd205b89402e433..aeb61460b432adc309495b404582c206
                                                          if (auto slope = displayStyle.fontDescription().fontStyleSlope(); slope && *slope)
                                                              run.fontStyle = "italic"_s;
                                                          run.color = displayStyle.color();
-@@ -2228,7 +2299,7 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex,
+@@ -2228,7 +2300,7 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex,
                                  RunningStyle runningStyle;
                                  runningStyle.fontSize = style.fontCascade().size();
                                  runningStyle.fontWeight = static_cast<float>(style.fontDescription().weight());
@@ -307,7 +315,7 @@ index 3c774ec7059cb7e775540a505cd205b89402e433..aeb61460b432adc309495b404582c206
                                  if (auto slope = style.fontDescription().fontStyleSlope(); slope && *slope)
                                      runningStyle.fontStyle = "italic"_s;
                                  runningStyle.color = style.color();
-@@ -2467,7 +2538,7 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex,
+@@ -2467,7 +2539,7 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex,
                      fontSize = rootFontSize;
                  box.fontSize = fontSize;
                  box.color = marginColorValue(propertyValue(CSSPropertyColor), *document);
@@ -316,7 +324,7 @@ index 3c774ec7059cb7e775540a505cd205b89402e433..aeb61460b432adc309495b404582c206
                  box.verticalAlign = propertyValue(CSSPropertyVerticalAlign);
                  box.textAlign = propertyValue(CSSPropertyTextAlign);
                  box.width = marginLengthValue(propertyValue(CSSPropertyWidth), fontSize, rootFontSize, pageWidth, pageHeight, pageWidth).value_or(0);
-@@ -2495,8 +2566,8 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex,
+@@ -2495,8 +2567,8 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex,
                              auto& runningStyle = it->value;
                              if (!isSpecified(CSSPropertyFontSize) && runningStyle.fontSize > 0)
                                  box.fontSize = runningStyle.fontSize;
@@ -327,7 +335,7 @@ index 3c774ec7059cb7e775540a505cd205b89402e433..aeb61460b432adc309495b404582c206
                              if (!isSpecified(CSSPropertyFontStyle) && !runningStyle.fontStyle.isEmpty())
                                  box.fontStyle = runningStyle.fontStyle;
                              if (!isSpecified(CSSPropertyFontWeight) && runningStyle.fontWeight > 0)
-@@ -2584,7 +2655,7 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex,
+@@ -2584,7 +2656,7 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex,
                      if (isSpecified(CSSPropertyColor))
                          previous.color = box.color;
                      if (isSpecified(CSSPropertyFontFamily))

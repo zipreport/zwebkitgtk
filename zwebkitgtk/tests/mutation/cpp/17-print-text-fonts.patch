@@ -4,7 +4,7 @@
 diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
 --- a/Source/WebCore/page/PrintContext.cpp
 +++ b/Source/WebCore/page/PrintContext.cpp
-@@ -1499,7 +1499,7 @@
+@@ -1500,7 +1500,7 @@
      if (!m_textFontSelector && frame() && frame()->document())
          m_textFontSelector = PrintFontSelector::create(protect(frame()->document())->fontSelector());
      FontCascade font(WTF::move(description));

@@ -1733,10 +1733,10 @@ index 0f02f72c3b25050dfbee27b54b529b242a1c2ae9..c288259a81f4074808ed9aa933c45843
      // See https://bugs.webkit.org/show_bug.cgi?id=43704
      ResourceCacheValidationSuppressor validationSuppressor(document->cachedResourceLoader());
 diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
-index bb751e12490e4cdbeacf06b59251549383ff2208..3691a297cd56ec5e33ae25ca156a0c9ced32487c 100644
+index bb751e12490e4cdbeacf06b59251549383ff2208..db8993b4353ec159731df697f2a05ce01e32618a 100644
 --- a/Source/WebCore/page/PrintContext.cpp
 +++ b/Source/WebCore/page/PrintContext.cpp
-@@ -25,18 +25,67 @@
+@@ -25,18 +25,70 @@
  #include "AXObjectCacheInlines.h"
  #include "CommonAtomStrings.h"
  #include "ContainerNodeInlines.h"
@@ -1748,6 +1748,8 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..3691a297cd56ec5e33ae25ca156a0c9c
 +#include "FontCascadeDescription.h"
 +#include "FontCascadeInlines.h"
 +#include "FontMetrics.h"
++#include "FontRanges.h"
++#include "FontSelector.h"
  #include "FrameDestructionObserverInlines.h"
  #include "GraphicsContext.h"
 +#include "HTMLNames.h"
@@ -1795,6 +1797,7 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..3691a297cd56ec5e33ae25ca156a0c9c
 +#include <limits>
 +#include <wtf/ASCIICType.h>
 +#include <wtf/HashMap.h>
++#include <wtf/HashSet.h>
 +#include <wtf/text/StringBuilder.h>
  #include "RenderView.h"
  #include "Settings.h"
@@ -1804,7 +1807,7 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..3691a297cd56ec5e33ae25ca156a0c9c
  #include "StyleDocumentScope.h"
  #include "StylePrimitiveNumericTypes+Evaluation.h"
  #include "StyleResolver.h"
-@@ -45,6 +94,8 @@
+@@ -45,6 +97,8 @@
  
  namespace WebCore {
  
@@ -1813,7 +1816,7 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..3691a297cd56ec5e33ae25ca156a0c9c
  WTF_MAKE_TZONE_ALLOCATED_IMPL(PrintContext);
  
  Ref<PrintContext> PrintContext::create(LocalFrame* frame)
-@@ -212,11 +263,218 @@ void PrintContext::computePageRectsWithPageSizeInternal(const FloatSize& pageSiz
+@@ -212,11 +266,219 @@ void PrintContext::computePageRectsWithPageSizeInternal(const FloatSize& pageSiz
          }
      }
  
@@ -2008,6 +2011,7 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..3691a297cd56ec5e33ae25ca156a0c9c
  {
 +    // Print parameters can change on reuse: drop per-print caches.
 +    m_runningStringsComputed = false;
++    m_textFontSelector = nullptr;
 +    m_runningStringEntries.clear();
 +    m_runningStringFlowRuns.clear();
 +    m_pageBlankComputed = false;
@@ -2032,7 +2036,7 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..3691a297cd56ec5e33ae25ca156a0c9c
      if (!frame())
          return;
  
-@@ -227,6 +485,103 @@ void PrintContext::begin(float width, float height)
+@@ -227,6 +489,103 @@ void PrintContext::begin(float width, float height)
      FloatSize originalPageSize = FloatSize(width, height);
      FloatSize minLayoutSize = frame->resizePageRectsKeepingRatio(originalPageSize, FloatSize(width * minimumShrinkFactor(), height * minimumShrinkFactor()));
  
@@ -2136,7 +2140,7 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..3691a297cd56ec5e33ae25ca156a0c9c
      // This changes layout, so callers need to make sure that they don't paint to screen while in printing mode.
      frame->setPrinting(true, minLayoutSize, originalPageSize, maximumShrinkFactor() / minimumShrinkFactor(), AdjustViewSize::Yes);
  }
-@@ -279,6 +634,2016 @@ void PrintContext::spoolPage(GraphicsContext& ctx, int pageNumber, float width)
+@@ -279,6 +638,2055 @@ void PrintContext::spoolPage(GraphicsContext& ctx, int pageNumber, float width)
      ctx.restore();
  }
  
@@ -2939,31 +2943,70 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..3691a297cd56ec5e33ae25ca156a0c9c
 +        box.fontStyle = "italic"_s;
 +}
 +
++// ZWebKit: the document's fonts for text that is painted outside the render tree.
++// It leaves out faces that are not loaded: WebKit paints nothing in those until
++// they load, and a page is printed once. A face that was left out stays out for the
++// whole print, so that text is painted in the font it was measured in.
++class PrintFontSelector final : public FontSelector {
++public:
++    static Ref<PrintFontSelector> create(FontSelector& selector) { return adoptRef(*new PrintFontSelector(selector)); }
++
++private:
++    explicit PrintFontSelector(FontSelector& selector)
++        : m_selector(selector)
++    {
++        // CSSFontSelector counts up from 1; the two must not share an id in the font cache.
++        static unsigned lastId = 0x80000000;
++        m_uniqueId = ++lastId;
++    }
++
++    FontRanges fontRangesForFamily(const FontDescription& description, const FontFamily& family) final
++    {
++        auto ranges = m_selector->fontRangesForFamily(description, family);
++        FontRanges loaded;
++        for (unsigned i = 0; i < ranges.size(); ++i) {
++            auto& range = ranges.rangeAt(i);
++            auto key = makeString(family.name, ' ', static_cast<float>(description.weight()), ' ', !!description.fontStyleSlope(), ' ', static_cast<unsigned>(range.from()), '-', static_cast<unsigned>(range.to()));
++            RefPtr font = range.font(ExternalResourceDownloadPolicy::Forbid);
++            if (font && font->isInterstitial())
++                m_notLoaded.add(key);
++            if (font && !m_notLoaded.contains(key))
++                loaded.appendRange(FontRanges::Range { range });
++        }
++        return { WTF::move(loaded), ranges.isGenericFontFamily() ? IsGenericFontFamily::Yes : IsGenericFontFamily::No };
++    }
++
++    RefPtr<Font> fallbackFontAt(const FontDescription& description, size_t index) final { return m_selector->fallbackFontAt(description, index); }
++    size_t fallbackFontCount() final { return m_selector->fallbackFontCount(); }
++    void opportunisticallyStartFontDataURLLoading(const FontCascadeDescription&, const AtomString&) final { }
++    void registerForInvalidationCallbacks(FontSelectorClient&) final { }
++    void unregisterForInvalidationCallbacks(FontSelectorClient&) final { }
++    unsigned uniqueId() const final { return m_uniqueId; }
++    unsigned version() const final { return 0; }
++    bool isSimpleFontSelectorForDescription() const final { return false; }
++
++    const Ref<FontSelector> m_selector;
++    HashSet<String> m_notLoaded;
++    unsigned m_uniqueId;
++};
++
 +FontCascade PrintContext::textFont(float size, const Vector<FontFamily>& families, float weight, const String& style) const
 +{
 +    FontCascadeDescription description;
++    if (families.isEmpty())
++        description.setOneFamily(AtomString("Helvetica"_s));
++    else
++        description.setFamilies(families);
 +    if (weight > 0)
 +        description.setWeight(FontSelectionValue(weight));
 +    if (style.startsWithIgnoringASCIICase("italic"_s) || style.startsWithIgnoringASCIICase("oblique"_s))
 +        description.setIsItalic(true);
 +    description.setSpecifiedSize(size);
 +    description.setComputedSize(size);
-+
-+    RefPtr document = frame() ? frame()->document() : nullptr;
-+    RefPtr<CSSFontSelector> fontSelector = document ? &document->fontSelector() : nullptr;
-+    // Text in a font that is still loading is invisible, and this text is painted
-+    // only once: skip such a font, which no text of the page itself uses.
-+    Vector<FontFamily> usable;
-+    for (auto& family : families) {
-+        if (!fontSelector || !fontSelector->fontRangesForFamily(description, family).isLoading())
-+            usable.append(family);
-+    }
-+    if (!usable.isEmpty())
-+        description.setFamilies(usable);
-+    else if (families.isEmpty())
-+        description.setOneFamily(AtomString("Helvetica"_s));
++    if (!m_textFontSelector && frame() && frame()->document())
++        m_textFontSelector = PrintFontSelector::create(protect(frame()->document())->fontSelector());
 +    FontCascade font(WTF::move(description));
-+    font.update(WTF::move(fontSelector));
++    font.update(RefPtr { m_textFontSelector });
 +    return font;
 +}
 +
@@ -4153,7 +4196,7 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..3691a297cd56ec5e33ae25ca156a0c9c
  void PrintContext::spoolRect(GraphicsContext& ctx, const IntRect& rect)
  {
      if (!frame())
-@@ -306,6 +2671,8 @@ void PrintContext::end()
+@@ -306,6 +2714,8 @@ void PrintContext::end()
      ASSERT(m_isPrinting);
      m_isPrinting = false;
      frame->setPrinting(false, FloatSize(), FloatSize(), 0, AdjustViewSize::Yes);
@@ -4162,7 +4205,7 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..3691a297cd56ec5e33ae25ca156a0c9c
      m_linkedDestinations = nullptr;
  }
  
-@@ -447,6 +2814,49 @@ bool PrintContext::isPageBoxVisible(LocalFrame* frame, int pageNumber)
+@@ -447,6 +2857,49 @@ bool PrintContext::isPageBoxVisible(LocalFrame* frame, int pageNumber)
      return protect(frame->document())->isPageBoxVisible(pageNumber);
  }
  
@@ -4213,7 +4256,7 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..3691a297cd56ec5e33ae25ca156a0c9c
  {
      IntSize pageSize(width, height);
 diff --git a/Source/WebCore/page/PrintContext.h b/Source/WebCore/page/PrintContext.h
-index b51c509ece68950b0fc6b1ae152a150be5606cf0..06facccbec354046b644e1f123388b3f4293c6fb 100644
+index b51c509ece68950b0fc6b1ae152a150be5606cf0..f076beff8bf89b10bb02daf3b2fdda83c65facf9 100644
 --- a/Source/WebCore/page/PrintContext.h
 +++ b/Source/WebCore/page/PrintContext.h
 @@ -21,11 +21,17 @@
@@ -4234,7 +4277,13 @@ index b51c509ece68950b0fc6b1ae152a150be5606cf0..06facccbec354046b644e1f123388b3f
  #include <wtf/text/WTFString.h>
  
  namespace WebCore {
-@@ -39,6 +45,9 @@ class IntRect;
+@@ -34,11 +40,15 @@ class Document;
+ class Element;
+ class FloatRect;
+ class FloatSize;
++class FontSelector;
+ class GraphicsContext;
+ class IntRect;
  class LocalFrame;
  class Node;
  
@@ -4244,7 +4293,7 @@ index b51c509ece68950b0fc6b1ae152a150be5606cf0..06facccbec354046b644e1f123388b3f
  class PrintContext : public FrameDestructionObserver, public RefCounted<PrintContext> {
      WTF_MAKE_TZONE_ALLOCATED_EXPORT(PrintContext, WEBCORE_EXPORT);
  public:
-@@ -76,6 +85,180 @@ public:
+@@ -76,6 +86,180 @@ public:
  
      WEBCORE_EXPORT void spoolRect(GraphicsContext& ctx, const IntRect&);
  
@@ -4425,7 +4474,7 @@ index b51c509ece68950b0fc6b1ae152a150be5606cf0..06facccbec354046b644e1f123388b3f
      // Return to screen mode.
      WEBCORE_EXPORT void end();
  
-@@ -84,6 +267,11 @@ public:
+@@ -84,6 +268,11 @@ public:
      WEBCORE_EXPORT static String pageProperty(LocalFrame*, const String& propertyName, int pageNumber);
      WEBCORE_EXPORT static bool isPageBoxVisible(LocalFrame*, int pageNumber);
      WEBCORE_EXPORT static String pageSizeAndMarginsInPixels(LocalFrame*, int pageNumber, int width, int height, int marginTop, int marginRight, int marginBottom, int marginLeft);
@@ -4437,7 +4486,7 @@ index b51c509ece68950b0fc6b1ae152a150be5606cf0..06facccbec354046b644e1f123388b3f
      WEBCORE_EXPORT static int numberOfPages(LocalFrame&, const FloatSize& pageSizeInPixels);
      // Draw all pages into a graphics context with lines which mean page boundaries.
      // The height of the graphics context should be
-@@ -115,6 +303,89 @@ private:
+@@ -115,6 +304,90 @@ private:
      std::unique_ptr<HashMap<String, Ref<Element>>> m_linkedDestinations;
      // Used to prevent misuses of begin() and end() (e.g., call end without begin).
      bool m_isPrinting { false };
@@ -4461,6 +4510,7 @@ index b51c509ece68950b0fc6b1ae152a150be5606cf0..06facccbec354046b644e1f123388b3f
 +        float contentHeight { 0 };
 +        bool reflowable { false };
 +    };
++    mutable RefPtr<FontSelector> m_textFontSelector;
 +    mutable HashMap<AtomString, RunningStyle> m_runningStringStyles;
 +    mutable HashMap<AtomString, Vector<RunningTextRun>> m_runningStringRuns;
 +    mutable HashMap<AtomString, Vector<RunningTextRun>> m_runningStringFlowRuns;

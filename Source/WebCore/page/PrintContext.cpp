@@ -457,6 +457,7 @@ void PrintContext::begin(float width, float height)
 {
     // Print parameters can change on reuse: drop per-print caches.
     m_runningStringsComputed = false;
+    m_textFontSelector = nullptr;
     m_runningStringEntries.clear();
     m_runningStringFlowRuns.clear();
     m_pageBlankComputed = false;
@@ -1459,7 +1460,7 @@ private:
         FontRanges loaded;
         for (unsigned i = 0; i < ranges.size(); ++i) {
             auto& range = ranges.rangeAt(i);
-            auto key = makeString(family.name, ' ', static_cast<float>(description.weight()), ' ', !!description.fontStyleSlope(), ' ', i);
+            auto key = makeString(family.name, ' ', static_cast<float>(description.weight()), ' ', !!description.fontStyleSlope(), ' ', static_cast<unsigned>(range.from()), '-', static_cast<unsigned>(range.to()));
             RefPtr font = range.font(ExternalResourceDownloadPolicy::Forbid);
             if (font && font->isInterstitial())
                 m_notLoaded.add(key);
