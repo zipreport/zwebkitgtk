@@ -4,8 +4,8 @@
 diff --git a/Source/WebCore/rendering/RenderBlockFlow.cpp b/Source/WebCore/rendering/RenderBlockFlow.cpp
 --- a/Source/WebCore/rendering/RenderBlockFlow.cpp
 +++ b/Source/WebCore/rendering/RenderBlockFlow.cpp
-@@ -2069,7 +2069,7 @@
-             || pageRemainingLogicalHeightForOffset(logicalTopForChild(*previous) + logicalHeightForChild(*previous), IncludePageBoundary));
+@@ -2094,7 +2094,7 @@
+         return logicalOffset < previousEnd || pageRemainingLogicalHeightForOffset(previousEnd, IncludePageBoundary);
      };
      bool checkBeforeAlways = (checkColumnBreaks && child.style().breakBefore() == BreakBetween::Column)
 -        || (checkPageBreaks && (alwaysPageBreak(child.style().breakBefore()) || pageNameChanges()));

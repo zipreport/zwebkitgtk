@@ -214,7 +214,7 @@ footnotes at its end.
 `Source/WebCore/rendering/RenderBlockFlow.cpp`: a change of the page name starts no new page. Caught by
 `render/test_native_paged.py`.
 
-## 21. A name on body wins over the name of a block inside it (`21-page-name-innermost.patch`)
+## 21. A page takes the first page name in document order (`21-page-name-first-block.patch`)
 
-`Source/WebCore/page/PrintContext.cpp`: a page takes the first name in document order. Caught by
+`Source/WebCore/page/PrintContext.cpp`: the first block in flow does not name the page. Caught by
 `render/test_native_paged.py`.

@@ -57,6 +57,7 @@
 #include "Node.h"
 #include "Text.h"
 #include "NodeDocument.h"
+#include "PageNames.h"
 #include "PageRuleCollector.h"
 #include "PseudoElementIdentifier.h"
 #include "RenderElement.h"
@@ -2448,7 +2449,6 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
         for (size_t i = 0; i < m_pageBlank.size(); ++i)
             m_pageBlank[i] = true;
         if (auto* renderView = document->renderView()) {
-            Vector<RefPtr<Element>> nameElements(m_pageNames.size());
             std::function<void(RenderObject&)> markPages = [&](RenderObject& object) {
                 if (auto* renderElement = dynamicDowncast<RenderElement>(object)) {
                     auto* element = renderElement->element();
@@ -2476,14 +2476,8 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
                                     break;
                                 if (!isContainer)
                                     m_pageBlank[p] = false;
-                                // A page has the name of its innermost named block: a
-                                // block with another name starts a new page.
-                                if (hasName && (!nameElements[p]
-                                    || (renderElement->isRenderBlock() && !renderElement->isFloatingOrOutOfFlowPositioned()
-                                        && element->isDescendantOf(*nameElements[p])))) {
+                                if (hasName && m_pageNames[p].isEmpty())
                                     m_pageNames[p] = name;
-                                    nameElements[p] = element;
-                                }
                             }
                         }
                     }
@@ -2492,6 +2486,35 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex, 
                     markPages(*child);
             };
             markPages(*renderView);
+
+            // The first box in flow on a page names it, as layout starts a new page
+            // where the name changes. The names from above stay on other pages.
+            Vector<bool> isNamed(FillWith { }, m_pageNames.size(), false);
+            std::function<void(const RenderBox&)> namePages = [&](const RenderBox& box) {
+                bool hasChildren = false;
+                if (childrenNamePages(box)) {
+                    for (CheckedPtr child = box.firstChildBox(); child; child = child->nextSiblingBox()) {
+                        if (canNamePage(*child)) {
+                            hasChildren = true;
+                            namePages(*child);
+                        }
+                    }
+                }
+                if (hasChildren)
+                    return;
+                auto rect = box.absoluteBoundingBoxRect();
+                const auto& rects = pageRects();
+                size_t firstPage = static_cast<size_t>(std::lower_bound(
+                    rects.begin(), rects.end(), rect.y(),
+                    [](const IntRect& pageRect, int y) { return pageRect.maxY() <= y; })
+                    - rects.begin());
+                for (size_t p = firstPage; p < rects.size() && rects[p].y() < rect.maxY(); ++p) {
+                    if (!isNamed[p])
+                        m_pageNames[p] = usedPageName(box);
+                    isNamed[p] = true;
+                }
+            };
+            namePages(*renderView);
         }
     }
     bool isBlankPage = pageIndex >= 0 && pageIndex < static_cast<int>(m_pageBlank.size()) && m_pageBlank[pageIndex];

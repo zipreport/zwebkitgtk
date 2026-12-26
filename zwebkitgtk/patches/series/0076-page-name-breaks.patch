@@ -1,0 +1,189 @@
+diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
+index db8993b4353ec159731df697f2a05ce01e32618a..08e992b332dfd22e00f421c24f6d8c747d979406 100644
+--- a/Source/WebCore/page/PrintContext.cpp
++++ b/Source/WebCore/page/PrintContext.cpp
+@@ -57,6 +57,7 @@
+ #include "Node.h"
+ #include "Text.h"
+ #include "NodeDocument.h"
++#include "PageNames.h"
+ #include "PageRuleCollector.h"
+ #include "PseudoElementIdentifier.h"
+ #include "RenderElement.h"
+@@ -2485,6 +2486,35 @@ Vector<PrintContext::MarginBox> PrintContext::marginBoxesForPage(int pageIndex,
+                     markPages(*child);
+             };
+             markPages(*renderView);
++
++            // The first box in flow on a page names it, as layout starts a new page
++            // where the name changes. The names from above stay on other pages.
++            Vector<bool> isNamed(FillWith { }, m_pageNames.size(), false);
++            std::function<void(const RenderBox&)> namePages = [&](const RenderBox& box) {
++                bool hasChildren = false;
++                if (childrenNamePages(box)) {
++                    for (CheckedPtr child = box.firstChildBox(); child; child = child->nextSiblingBox()) {
++                        if (canNamePage(*child)) {
++                            hasChildren = true;
++                            namePages(*child);
++                        }
++                    }
++                }
++                if (hasChildren)
++                    return;
++                auto rect = box.absoluteBoundingBoxRect();
++                const auto& rects = pageRects();
++                size_t firstPage = static_cast<size_t>(std::lower_bound(
++                    rects.begin(), rects.end(), rect.y(),
++                    [](const IntRect& pageRect, int y) { return pageRect.maxY() <= y; })
++                    - rects.begin());
++                for (size_t p = firstPage; p < rects.size() && rects[p].y() < rect.maxY(); ++p) {
++                    if (!isNamed[p])
++                        m_pageNames[p] = usedPageName(box);
++                    isNamed[p] = true;
++                }
++            };
++            namePages(*renderView);
+         }
+     }
+     bool isBlankPage = pageIndex >= 0 && pageIndex < static_cast<int>(m_pageBlank.size()) && m_pageBlank[pageIndex];
+diff --git a/Source/WebCore/rendering/PageNames.h b/Source/WebCore/rendering/PageNames.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..ef8fcee24512971999d2930efb33bafe538c5dfd
+--- /dev/null
++++ b/Source/WebCore/rendering/PageNames.h
+@@ -0,0 +1,20 @@
++// ZWebKit: css-page-3 "using named pages", shared by layout and the page context.
++#pragma once
++
++#include <wtf/text/AtomString.h>
++
++namespace WebCore {
++
++class RenderBox;
++class RenderElement;
++
++// `page` is not inherited, but `auto` uses the parent's value.
++AtomString usedPageName(const RenderElement&);
++
++// Whether pages can break between the children of the box, so that these name the pages.
++bool childrenNamePages(const RenderBox&);
++
++// Floats, positioned boxes, legends and empty boxes do not name a page.
++bool canNamePage(const RenderBox&);
++
++} // namespace WebCore
+diff --git a/Source/WebCore/rendering/RenderBlockFlow.cpp b/Source/WebCore/rendering/RenderBlockFlow.cpp
+index de926d71d2d60d7c18084f2a50069e17833c8af8..7176cadd02e8a7001aa633ffd28db8b24c7f3812 100644
+--- a/Source/WebCore/rendering/RenderBlockFlow.cpp
++++ b/Source/WebCore/rendering/RenderBlockFlow.cpp
+@@ -51,6 +51,7 @@
+ #include "LineSelection.h"
+ #include "LocalFrame.h"
+ #include "Logging.h"
++#include "PageNames.h"
+ #include "RenderBlockFlowInlines.h"
+ #include "RenderBlockInlines.h"
+ #include "RenderBoxInlines.h"
+@@ -1998,6 +1999,84 @@ static bool inNormalFlow(RenderBox& child)
+     return true;
+ }
+ 
++AtomString usedPageName(const RenderElement& renderer)
++{
++    for (CheckedPtr<const RenderElement> current = &renderer; current; current = current->parent()) {
++        if (auto& page = current->style().page(); !page.isAuto())
++            return page.name();
++    }
++    return nullAtom();
++}
++
++bool childrenNamePages(const RenderBox& box)
++{
++    return is<RenderBlockFlow>(box) && !box.childrenInline() && !box.isUnsplittableForPagination();
++}
++
++static bool takesPartInPageBreaks(const RenderBox& box)
++{
++    return !box.isFloatingOrOutOfFlowPositioned() && !box.isExcludedFromNormalLayout();
++}
++
++bool canNamePage(const RenderBox& box)
++{
++    return takesPartInPageBreaks(box) && box.logicalHeight() > 0;
++}
++
++enum class PageEdgeSide : bool { Start, End };
++
++struct PageEdge {
++    AtomString name;
++    bool hasForcedBreak { false };
++};
++
++// Goes from `box`, away from the edge, to the first box that can name a page.
++static CheckedPtr<const RenderBox> nextBoxThatNamesPage(const RenderBox* box, PageEdgeSide side, bool& hasForcedBreak)
++{
++    CheckedPtr<const RenderBox> current = box;
++    while (current && !canNamePage(*current)) {
++        if (takesPartInPageBreaks(*current))
++            hasForcedBreak = hasForcedBreak || alwaysPageBreak(current->style().breakBefore()) || alwaysPageBreak(current->style().breakAfter());
++        current = side == PageEdgeSide::Start ? current->nextSiblingBox() : current->previousSiblingBox();
++    }
++    return current;
++}
++
++// The first or last box in flow gives its own page name to the boxes it starts or ends.
++static PageEdge pageEdge(const RenderBox& box, PageEdgeSide side)
++{
++    bool hasForcedBreak = false;
++    CheckedPtr<const RenderBox> current = &box;
++    while (true) {
++        auto& style = current->style();
++        hasForcedBreak = hasForcedBreak || alwaysPageBreak(side == PageEdgeSide::Start ? style.breakBefore() : style.breakAfter());
++        if (!childrenNamePages(*current))
++            break;
++        CheckedPtr next = nextBoxThatNamesPage(side == PageEdgeSide::Start ? current->firstChildBox() : current->lastChildBox(), side, hasForcedBreak);
++        if (!next)
++            break;
++        current = WTF::move(next);
++    }
++    return { usedPageName(*current), hasForcedBreak };
++}
++
++// The box before `child`, when the page name changes between the two and no
++// forced break there starts a new page already.
++static CheckedPtr<const RenderBox> previousBoxWithOtherPageName(const RenderBox& child)
++{
++    if (!child.settings().zWebKitPagedMedia() || !child.parentBox() || !childrenNamePages(*child.parentBox()) || !canNamePage(child))
++        return nullptr;
++    bool hasForcedBreak = false;
++    CheckedPtr previous = nextBoxThatNamesPage(child.previousSiblingBox(), PageEdgeSide::End, hasForcedBreak);
++    if (!previous || hasForcedBreak)
++        return nullptr;
++    auto end = pageEdge(*previous, PageEdgeSide::End);
++    auto start = pageEdge(child, PageEdgeSide::Start);
++    if (end.hasForcedBreak || start.hasForcedBreak || end.name == start.name)
++        return nullptr;
++    return previous;
++}
++
+ LayoutUnit RenderBlockFlow::applyBeforeBreak(RenderBox& child, LayoutUnit logicalOffset)
+ {
+     // FIXME: Add page break checking here when we support printing.
+@@ -2006,8 +2085,16 @@ LayoutUnit RenderBlockFlow::applyBeforeBreak(RenderBox& child, LayoutUnit logica
+     bool checkColumnBreaks = fragmentedFlow && fragmentedFlow->shouldCheckColumnBreaks() && (!shouldApplyLayoutContainment() || child.previousSibling());
+     bool checkPageBreaks = !checkColumnBreaks && view().frameView().layoutContext().layoutState()->pageLogicalHeight(); // FIXME: Once columns can print we have to check this.
+     bool checkFragmentBreaks = false;
++    auto pageNameChanges = [&] {
++        CheckedPtr previous = previousBoxWithOtherPageName(child);
++        if (!previous)
++            return false;
++        // After a box that ends exactly at the end of its page, the child is on a new page already.
++        LayoutUnit previousEnd = logicalTopForChild(*previous) + logicalHeightForChild(*previous);
++        return logicalOffset < previousEnd || pageRemainingLogicalHeightForOffset(previousEnd, IncludePageBoundary);
++    };
+     bool checkBeforeAlways = (checkColumnBreaks && child.style().breakBefore() == BreakBetween::Column)
+-        || (checkPageBreaks && alwaysPageBreak(child.style().breakBefore()));
++        || (checkPageBreaks && (alwaysPageBreak(child.style().breakBefore()) || pageNameChanges()));
+     if (checkBeforeAlways && inNormalFlow(child) && hasNextPage(logicalOffset, IncludePageBoundary)) {
+         if (checkColumnBreaks) {
+             if (isInsideMulticolFlow)

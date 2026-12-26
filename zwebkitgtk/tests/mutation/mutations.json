@@ -154,12 +154,12 @@
       "note": "named blocks share a page with their neighbours; the page name checks must fail"
     },
     {
-      "name": "cpp-page-name-innermost",
+      "name": "cpp-page-name-first-block",
       "kind": "cpp",
       "file": "Source/WebCore/page/PrintContext.cpp",
-      "patch": "cpp/21-page-name-innermost.patch",
+      "patch": "cpp/21-page-name-first-block.patch",
       "test": "render/test_native_paged.py",
-      "note": "the page takes the outermost name; the name of the body check must fail"
+      "note": "the first named element names the page; the section and body checks must fail"
     }
   ]
 }
