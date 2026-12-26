@@ -14,7 +14,7 @@ RUN sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.s
  && apt-get build-dep -y webkit2gtk \
  && rm -rf /var/lib/apt/lists/*
 
-ARG WEBKIT=2.54.5
+ARG WEBKIT=2.54.6
 ARG ZWEBKIT_REVISION=dev
 COPY zwebkitgtk/cache/webkitgtk-${WEBKIT}.tar.xz /src/
 COPY zwebkitgtk/patches/zwebkitgtk-paged-media-2.54.patch /src/

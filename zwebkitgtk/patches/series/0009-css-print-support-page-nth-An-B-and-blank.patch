@@ -148,7 +148,7 @@ index 3feb0b82..1f01a408 100644
  
      range.consumeWhitespace();
 @@ -290,7 +375,9 @@ CSSSelectorList CSSParser::parsePageSelector(CSSParserTokenRange range, StyleShe
-         selector = makeUnique<MutableCSSSelector>(QualifiedName(nullAtom(), typeSelector, styleSheet->defaultNamespace()));
+         selector = makeUnique<MutableCSSSelector>(QualifiedName(nullAtom(), typeSelector, defaultNamespace));
      else {
          selector = makeUnique<MutableCSSSelector>();
 -        if (!pseudo.isNull()) {

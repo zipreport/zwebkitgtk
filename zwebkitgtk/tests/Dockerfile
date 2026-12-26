@@ -1,6 +1,6 @@
 # Test image: the fork's build image plus what the paged-media tests need.
-#   docker build -f zwebkitgtk/tests/Dockerfile --build-arg BASE_IMAGE=zwebkitgtk:2.54.5-gtk4-ON -t zwebkitgtk-test:local zwebkitgtk/tests
-ARG BASE_IMAGE=zwebkitgtk:2.54.5-gtk4-ON
+#   docker build -f zwebkitgtk/tests/Dockerfile --build-arg BASE_IMAGE=zwebkitgtk:2.54.6-gtk4-ON -t zwebkitgtk-test:local zwebkitgtk/tests
+ARG BASE_IMAGE=zwebkitgtk:2.54.6-gtk4-ON
 FROM ${BASE_IMAGE}
 RUN apt-get update \
  && apt-get install -y --no-install-recommends --no-upgrade \

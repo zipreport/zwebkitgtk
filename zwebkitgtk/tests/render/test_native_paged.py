@@ -1104,6 +1104,31 @@ def main():
             and abs(ys["fn"] - ys["base"]) < 1.0,
             str(ys))
 
+    # #30: a selector set from script takes the same page selectors as a style sheet.
+    sel = write(os.path.join(work, "selector.html"),
+                '<style>@page{size:A5;margin:20mm}'
+                '@page :first{@top-center{content:"SETNTH";}}'
+                'body{font-family:sans-serif}</style>'
+                '<body>' + _para(60) +
+                '<script>document.styleSheets[0].cssRules[1].selectorText=":nth(2)"</script></body>')
+    osel = os.path.join(work, "selector.pdf")
+    WebKitEngine(js=True).render(sel, osel)
+    where = [i + 1 for i, p in enumerate(pdf_page_texts(osel)) if "SETNTH" in p]
+    c.check("selectorText set to :nth(2) from script applies (#30)", where == [2], f"on pages {where}")
+
+    # #30: a page name outranks a pseudo-class, whatever the order of the rules.
+    win = write(os.path.join(work, "wins.html"),
+                '<style>@page{size:A5;margin:20mm}'
+                '@page chap:first{@top-center{content:"NAMEDFIRST";}}'
+                '@page :first{@top-center{content:"PLAINFIRST";}}'
+                'body{font-family:sans-serif;page:chap}</style>'
+                '<body><p>body</p></body>')
+    owin = os.path.join(work, "wins.pdf")
+    WebKitEngine().render(win, owin)
+    t = pdf_page_texts(owin)[0]
+    c.check("@page name:first wins over a later @page :first (#30)",
+            "NAMEDFIRST" in t and "PLAINFIRST" not in t, t.strip()[:60])
+
     return c.done()
 
 
