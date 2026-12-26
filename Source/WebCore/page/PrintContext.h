@@ -40,6 +40,7 @@ class Document;
 class Element;
 class FloatRect;
 class FloatSize;
+class FontSelector;
 class GraphicsContext;
 class IntRect;
 class LocalFrame;
@@ -323,6 +324,7 @@ private:
         float contentHeight { 0 };
         bool reflowable { false };
     };
+    mutable RefPtr<FontSelector> m_textFontSelector;
     mutable HashMap<AtomString, RunningStyle> m_runningStringStyles;
     mutable HashMap<AtomString, Vector<RunningTextRun>> m_runningStringRuns;
     mutable HashMap<AtomString, Vector<RunningTextRun>> m_runningStringFlowRuns;

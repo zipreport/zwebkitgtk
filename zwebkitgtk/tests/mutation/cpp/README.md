@@ -192,9 +192,9 @@ the note's line has no height and is cut.
 
 ## 18. A font that is still loading (`18-print-text-font-loading.patch`)
 
-`Source/WebCore/page/PrintContext.cpp`: `textFont` keeps a font that is still
-loading. Caught by `render/test_print_text_fonts.py` (`... in a font that is not
-loaded is visible`).
+`Source/WebCore/page/PrintContext.cpp`: `PrintFontSelector` keeps faces that are
+not loaded. Caught by `render/test_print_text_fonts.py` (`... in a font that is
+not loaded is visible`, `... a file that is not loaded is visible`).
 
 Why: WebKit paints nothing in such a font and repaints later; a page is printed
 once.

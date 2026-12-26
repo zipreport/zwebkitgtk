@@ -93,9 +93,12 @@ Supported margin-box styling:
 - Long content wraps inside the box rather than being clipped.
 
 **Fonts:** margin boxes and footnotes look up `font-family` as the body does,
-`@font-face` fonts included. A web font that no text of the page itself uses is
-not loaded when the page prints; the next font of the list is used instead. To
-load it, use it in the page, e.g. in an element with `visibility: hidden`.
+`@font-face` fonts included, but use only font files that are loaded when
+printing starts. WebKit loads a file when text of the page itself needs it; with
+`unicode-range`, that holds for each file. Characters whose file is not loaded
+are printed in the next font of the list. To load a file, use its characters in
+the page, e.g. in an element with `visibility: hidden`. A margin box without
+`font-family` uses Helvetica or its substitute, not the body's font.
 
 **Margin-box gaps:** the box paint model is text/font styling plus sizing and
 alignment; it does **not** implement general CSS box decoration on the margin

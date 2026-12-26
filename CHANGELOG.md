@@ -25,9 +25,9 @@ Fork revision 1 (75 patches, 62 files, 142 hunks) on upstream **WebKitGTK 2.54.6
 - **Footnotes and page margin boxes use the document's fonts (patch 0074, #33):**
   `@font-face` fonts, every name of the `font-family` list, and the body's
   fallback font. Before, only the first name was looked up, among installed fonts;
-  if it was not found, most of a footnote's text could be cut away. A web font that
-  only this text uses may not be loaded when the page prints: the next font of the
-  list is then used.
+  if it was not found, most of a footnote's text could be cut away. Characters whose
+  font file is not loaded when printing starts, because no text of the page itself
+  uses it, are printed in the next font of the list.
 - **`@page` margins no longer scale the page when the print job's margins apply
   (patch 0075, #33).** Without `zwebkit-css-page-size`, a document with other
   margins than the job's was laid out on its own margins and then scaled to the

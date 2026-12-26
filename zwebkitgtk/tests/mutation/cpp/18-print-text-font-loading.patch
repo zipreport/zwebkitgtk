@@ -4,12 +4,12 @@
 diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
 --- a/Source/WebCore/page/PrintContext.cpp
 +++ b/Source/WebCore/page/PrintContext.cpp
-@@ -1449,7 +1449,7 @@
-     // only once: skip such a font, which no text of the page itself uses.
-     Vector<FontFamily> usable;
-     for (auto& family : families) {
--        if (!fontSelector || !fontSelector->fontRangesForFamily(description, family).isLoading())
-+        if (true)
-             usable.append(family);
-     }
-     if (!usable.isEmpty())
+@@ -1461,7 +1461,7 @@
+             auto& range = ranges.rangeAt(i);
+             auto key = makeString(family.name, ' ', static_cast<float>(description.weight()), ' ', !!description.fontStyleSlope(), ' ', i);
+             RefPtr font = range.font(ExternalResourceDownloadPolicy::Forbid);
+-            if (font && font->isInterstitial())
++            if (false)
+                 m_notLoaded.add(key);
+             if (font && !m_notLoaded.contains(key))
+                 loaded.appendRange(FontRanges::Range { range });

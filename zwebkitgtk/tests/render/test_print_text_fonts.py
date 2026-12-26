@@ -99,6 +99,21 @@ def main():
     out = render("margin_unloaded", "@page{@top-left{content:'Head';font-family:Web}}", "<p>Body</p>")
     c.check("a margin box in a font that is not loaded is visible", "Head" in words(out), repr(words(out)))
 
+    # A family in several files: only the files whose characters the body uses are loaded
+    latin = "@font-face{font-family:Split;src:url(web.ttf);unicode-range:U+0-24F}"
+    greek = "@font-face{font-family:Split;src:url(web.ttf?greek);unicode-range:U+370-3FF}"
+    whole = "@font-face{font-family:Split;src:url(web.ttf)}"
+    for name, faces in (("other file first", greek + latin), ("other file last", latin + greek),
+                        ("whole font, other file last", whole + greek)):
+        css = faces + ".load,.fn{font-family:Split}@page{@top-left{content:'%s';font-family:Split}}"
+        out = render("split_" + name.replace(" ", "_").replace(",", ""), css % "Head", load + note)
+        c.check(f"font in several files: {name}", MONO in fonts(out) and fonts(out) <= {MONO, "DejaVuSans"}
+                and NOTE in words(out) and "Head" in words(out), f"{fonts(out)} {words(out)!r}")
+        out = render("greek_" + name.replace(" ", "_").replace(",", ""), css % "Κεφάλαιο", load + "<p>Body</p>" * 60)
+        heads = pdf_text(out).split("\f")[:-1]
+        c.check(f"font in several files: {name}: text of a file that is not loaded is visible on every page",
+                len(heads) > 1 and all("Κεφάλαιο" in p for p in heads), f"{[p[:20] for p in heads]}")
+
     # Without `zwebkit-css-page-size` the margins are the job's (6.35 mm here), so
     # `@page` margins change nothing. The page used to be scaled and the note cut.
     def with_job_margins(name, css):
@@ -124,8 +139,8 @@ def main():
         for name in FEW:
             out = os.path.join(work, f"few_{name}.pdf")
             c.check(f"no serif font: {name}: the note is not cut",
-                    NOTE in words(out) and dark_rows(out) >= whole * 0.8,
-                    f"{dark_rows(out)} of {whole} rows, {pdf_text(out)!r}")
+                    NOTE in words(out) and dark_rows(out) >= whole * 0.8 and "DejaVuSerif" not in fonts(out),
+                    f"{dark_rows(out)} of {whole} rows, {fonts(out)}, {pdf_text(out)!r}")
     return c.done()
 
 

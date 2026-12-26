@@ -4,11 +4,11 @@
 diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
 --- a/Source/WebCore/page/PrintContext.cpp
 +++ b/Source/WebCore/page/PrintContext.cpp
-@@ -1457,7 +1457,7 @@
-     else if (families.isEmpty())
-         description.setOneFamily(AtomString("Helvetica"_s));
+@@ -1499,7 +1499,7 @@
+     if (!m_textFontSelector && frame() && frame()->document())
+         m_textFontSelector = PrintFontSelector::create(protect(frame()->document())->fontSelector());
      FontCascade font(WTF::move(description));
--    font.update(WTF::move(fontSelector));
+-    font.update(RefPtr { m_textFontSelector });
 +    font.update(nullptr);
      return font;
  }

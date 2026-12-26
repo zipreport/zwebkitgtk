@@ -33,6 +33,8 @@
 #include "FontCascadeDescription.h"
 #include "FontCascadeInlines.h"
 #include "FontMetrics.h"
+#include "FontRanges.h"
+#include "FontSelector.h"
 #include "FrameDestructionObserverInlines.h"
 #include "GraphicsContext.h"
 #include "HTMLNames.h"
@@ -80,6 +82,7 @@
 #include <limits>
 #include <wtf/ASCIICType.h>
 #include <wtf/HashMap.h>
+#include <wtf/HashSet.h>
 #include <wtf/text/StringBuilder.h>
 #include "RenderView.h"
 #include "Settings.h"
@@ -1433,31 +1436,70 @@ static void applyFootnotePseudo(Element& element, PseudoElementType type, PrintC
         box.fontStyle = "italic"_s;
 }
 
+// ZWebKit: the document's fonts for text that is painted outside the render tree.
+// It leaves out faces that are not loaded: WebKit paints nothing in those until
+// they load, and a page is printed once. A face that was left out stays out for the
+// whole print, so that text is painted in the font it was measured in.
+class PrintFontSelector final : public FontSelector {
+public:
+    static Ref<PrintFontSelector> create(FontSelector& selector) { return adoptRef(*new PrintFontSelector(selector)); }
+
+private:
+    explicit PrintFontSelector(FontSelector& selector)
+        : m_selector(selector)
+    {
+        // CSSFontSelector counts up from 1; the two must not share an id in the font cache.
+        static unsigned lastId = 0x80000000;
+        m_uniqueId = ++lastId;
+    }
+
+    FontRanges fontRangesForFamily(const FontDescription& description, const FontFamily& family) final
+    {
+        auto ranges = m_selector->fontRangesForFamily(description, family);
+        FontRanges loaded;
+        for (unsigned i = 0; i < ranges.size(); ++i) {
+            auto& range = ranges.rangeAt(i);
+            auto key = makeString(family.name, ' ', static_cast<float>(description.weight()), ' ', !!description.fontStyleSlope(), ' ', i);
+            RefPtr font = range.font(ExternalResourceDownloadPolicy::Forbid);
+            if (font && font->isInterstitial())
+                m_notLoaded.add(key);
+            if (font && !m_notLoaded.contains(key))
+                loaded.appendRange(FontRanges::Range { range });
+        }
+        return { WTF::move(loaded), ranges.isGenericFontFamily() ? IsGenericFontFamily::Yes : IsGenericFontFamily::No };
+    }
+
+    RefPtr<Font> fallbackFontAt(const FontDescription& description, size_t index) final { return m_selector->fallbackFontAt(description, index); }
+    size_t fallbackFontCount() final { return m_selector->fallbackFontCount(); }
+    void opportunisticallyStartFontDataURLLoading(const FontCascadeDescription&, const AtomString&) final { }
+    void registerForInvalidationCallbacks(FontSelectorClient&) final { }
+    void unregisterForInvalidationCallbacks(FontSelectorClient&) final { }
+    unsigned uniqueId() const final { return m_uniqueId; }
+    unsigned version() const final { return 0; }
+    bool isSimpleFontSelectorForDescription() const final { return false; }
+
+    const Ref<FontSelector> m_selector;
+    HashSet<String> m_notLoaded;
+    unsigned m_uniqueId;
+};
+
 FontCascade PrintContext::textFont(float size, const Vector<FontFamily>& families, float weight, const String& style) const
 {
     FontCascadeDescription description;
+    if (families.isEmpty())
+        description.setOneFamily(AtomString("Helvetica"_s));
+    else
+        description.setFamilies(families);
     if (weight > 0)
         description.setWeight(FontSelectionValue(weight));
     if (style.startsWithIgnoringASCIICase("italic"_s) || style.startsWithIgnoringASCIICase("oblique"_s))
         description.setIsItalic(true);
     description.setSpecifiedSize(size);
     description.setComputedSize(size);
-
-    RefPtr document = frame() ? frame()->document() : nullptr;
-    RefPtr<CSSFontSelector> fontSelector = document ? &document->fontSelector() : nullptr;
-    // Text in a font that is still loading is invisible, and this text is painted
-    // only once: skip such a font, which no text of the page itself uses.
-    Vector<FontFamily> usable;
-    for (auto& family : families) {
-        if (!fontSelector || !fontSelector->fontRangesForFamily(description, family).isLoading())
-            usable.append(family);
-    }
-    if (!usable.isEmpty())
-        description.setFamilies(usable);
-    else if (families.isEmpty())
-        description.setOneFamily(AtomString("Helvetica"_s));
+    if (!m_textFontSelector && frame() && frame()->document())
+        m_textFontSelector = PrintFontSelector::create(protect(frame()->document())->fontSelector());
     FontCascade font(WTF::move(description));
-    font.update(WTF::move(fontSelector));
+    font.update(RefPtr { m_textFontSelector });
     return font;
 }
 
