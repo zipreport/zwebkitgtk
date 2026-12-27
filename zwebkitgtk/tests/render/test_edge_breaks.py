@@ -68,6 +68,7 @@ def main():
             ("empty box with a break after, first", "body,p{margin:0}p{break-after:page}", "<p></p><div>B</div>", ["", "B"]),
             ("empty first box of a section", "p{break-after:page;margin:0}section{break-before:page}",
              "<div>A</div><section><p></p><div>B</div></section>", ["A", "", "B"]),
+            ("empty box after a full page", "body,p{margin:0}p{break-after:page}div{height:170mm}", "<div>A</div><p></p><section>B</section>", None),
             # claim 5 and what must stay
             ("break before the second child", ".b{break-before:page}", "<div><p>A</p><p class=b>B</p></div>", ["A", "B"]),
             ("break after the first child", ".b{break-after:page}", "<div><p class=b>A</p><p>B</p></div>", ["A", "B"]),

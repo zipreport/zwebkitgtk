@@ -1214,7 +1214,7 @@ def main():
     c.check("page names: a block that only print shows starts at the page top (#34)",
             None not in tops and max(tops) - min(tops) < 1, f"{tops}")
 
-    heights = range(598, 606)
+    heights = range(638, 648)
     without, with_margin = ([pages_after(h, m) for h in heights] for m in (0, 16))
     c.check("page names: a block that fills its page (#34)", without == with_margin and set(without) == {2, 3}, f"{without} {with_margin}")
 

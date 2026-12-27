@@ -628,7 +628,7 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
         if (m_printContext->pageCount() > 0) {
             const auto& layoutPageRect = m_printContext->pageRect(pageNumber);
             if (layoutPageRect.width() > 0 && m_yDPI > 0) {
-                float layoutToDevice = static_cast<float>((paperWidthPx - marginLeftPx - marginRightPx) / layoutPageRect.width());
+                float layoutToDevice = static_cast<float>((paperWidthPx - marginLeftPx - marginRightPx) / m_printContext->exactPageWidth(layoutPageRect));
                 m_printContext->setPointsPerLayoutUnit(layoutToDevice * static_cast<float>(72.0 / m_yDPI));
             }
         }
@@ -1161,7 +1161,7 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
                     // line model here would desynchronise reservation and ink.
                     const auto& layoutPageRect = m_printContext->pageRect(pageNumber);
                     float layoutToDevice = layoutPageRect.width() > 0
-                        ? (contentRight - contentLeft) / layoutPageRect.width() : 1.0f;
+                        ? (contentRight - contentLeft) / m_printContext->exactPageWidth(layoutPageRect) : 1.0f;
                     float contentBottom = static_cast<float>(paperHeightPx - marginBottomPx);
                     bool fallback = m_printContext->footnoteReflowFallback();
                     // Supported path: start in the reserved band left by the

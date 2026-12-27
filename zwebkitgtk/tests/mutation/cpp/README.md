@@ -243,3 +243,13 @@ printer. Caught by `render/test_print_recent_files.py`.
 
 `Source/WebCore/rendering/RenderBlockFlow.cpp`: only the style of the box itself counts. Caught by
 `render/test_edge_breaks.py`.
+
+## 27. Content prints larger than its CSS size (`27-css-size-on-paper.patch`)
+
+`Source/WebCore/page/PrintContext.h`: the layout has 1.25 pixels per point. Caught by
+`render/test_css_size.py`.
+
+## 28. The page size in pixels is rounded down (`28-page-size-rounded-up.patch`)
+
+`Source/WebCore/page/PrintContext.cpp`: a page is up to one pixel lower than the paper. Caught by
+`render/test_css_size.py`.

@@ -10,7 +10,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from _common import Checker, gtk_init, pdf_page_texts, write  # noqa: E402
 
 SCALE = 4  # pixels per point
-PRINTED = 16 / 15  # WebKit prints a CSS length of 15pt 16pt high
 
 
 def boxes(pdf, page):
@@ -55,7 +54,7 @@ def main():
         return "".join(f"<tr{extra}><td>row{i:03}</td></tr>" for i in range(1, count + 1))
 
     def whole(bars, height=30):
-        return all(abs(b - height * PRINTED) < 1 for page in bars for b in page)
+        return all(abs(b - height) < 1 for page in bars for b in page)
 
     table = f"<table>{rows(40)}</table>"
     for name, css in (("tr", "tr{break-inside:avoid}"), ("td", "td{break-inside:avoid}"),
@@ -104,7 +103,7 @@ def main():
         return texts, bars
 
     _, bars = check_header("plain", "", rows(40))
-    c.check("header: rows are whole and below it", all(abs(p[0] - 20 * PRINTED) < 1 and all(abs(b - 30 * PRINTED) < 1 for b in p[1:]) for p in bars),
+    c.check("header: rows are whole and below it", all(abs(p[0] - 20) < 1 and all(abs(b - 30) < 1 for b in p[1:]) for p in bars),
             f"{[p[:2] + p[-1:] for p in bars]}")
     check_header("collapsed borders", "table{border-collapse:collapse}td,th{border:1pt solid red}", rows(40), 3)
     check_header("two bodies", "", rows(40).replace("<tr><td>row021", "</tbody><tbody><tr><td>row021"), 3)
@@ -128,7 +127,7 @@ def main():
     # text of three lines: a row is as high as on a page of its own
     three = "".join(f"<tr><td>row{i:03}<br>b<br>c</td></tr>" for i in range(1, 41))
     _, bars = render("lines", head_css + "td{height:auto;line-height:15pt}", f"<table>{head}{three}</table>")
-    c.check("rows with text keep their height", all(abs(b - 45 * PRINTED) < 1 for p in bars for b in p[1:]) and sum(len(p) - 1 for p in bars) == 40,
+    c.check("rows with text keep their height", all(abs(b - 45) < 1 for p in bars for b in p[1:]) and sum(len(p) - 1 for p in bars) == 40,
             f"{[p[1:2] + p[-1:] for p in bars]}")
 
     # nested tables: every level is laid out again, which must not add up
@@ -152,7 +151,7 @@ def main():
     c.check("seven nested tables with headers", found == [f"row{i:03}" for i in range(1, 31)] and took < 15, f"{len(found)} rows, {took:.1f}s")
 
     # The outer table is laid out at another height first, because its text wraps differently.
-    inner = f"<table>{head}{rows(20)}</table>"
+    inner = f"<table>{head}{rows(16)}</table>"
     outer = f"<table class=o><tr><td>{'word ' * 150}</td></tr><tr><td>{inner}</td></tr><tr><td class=e>end</td></tr></table>"
     texts, bars = render("nested_after_text", head_css + ".o>tbody>tr>td{height:auto;background:none;color:#000}.o .o,.o td td{height:30pt}"
                          ".o>tbody>tr>td.e{height:30pt;background:#000}", outer)
@@ -205,7 +204,7 @@ def main():
         _, bars = render(f"twice_{before}", head_css + tall_css % before, f"<p>i</p><section><h2>T</h2><table>{head}{tall}</table></section>")
         high = [b for p in bars for b in p if b > 30]
         c.check(f"rows have their own height after the table moved ({before}pt above)",
-                len(high) == 12 and all(abs(b - 100 * PRINTED) < 1 for b in high), f"{high}")
+                len(high) == 12 and all(abs(b - 100) < 1 for b in high), f"{high}")
 
     for display in ("flex;flex-direction:column", "grid"):
         name = display.split(";")[0]
@@ -237,7 +236,7 @@ def main():
     split = "<tr><td colspan=2 style='height:auto;line-height:15pt'>" + "<br>".join(["t"] * 60) + "</td></tr>"
     texts, bars = render("colspan", "td{width:50%}", f"<table><thead><tr><td>HEAD</td><td></td></tr></thead>{split}<tr><td>end</td><td></td></tr></table>")
     c.check("a split row with a colspan cell ends where its text ends", "end" in texts[-1] and len(bars[-1]) == 2
-            and abs(bars[-1][-1] - 30 * PRINTED) < 1, f"{bars}")
+            and abs(bars[-1][-1] - 30) < 1, f"{bars}")
 
     spans = "".join(f"<tr><td rowspan=2>span{i:02}</td><td>a{i:02}</td></tr><tr><td>b{i:02}</td></tr>" for i in range(20))
     texts, _ = render("rowspan_head", head_css, f"<table>{head}{spans}</table>")

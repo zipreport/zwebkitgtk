@@ -82,6 +82,8 @@ public:
     WEBCORE_EXPORT void begin(float width, float height = 0);
 
     // FIXME: eliminate width argument.
+    // The width in layout px that fills the page content box.
+    WEBCORE_EXPORT float exactPageWidth(const IntRect& pageRect) const;
     WEBCORE_EXPORT void spoolPage(GraphicsContext& ctx, int pageNumber, float width);
 
     WEBCORE_EXPORT void spoolRect(GraphicsContext& ctx, const IntRect&);
@@ -286,6 +288,9 @@ public:
     // Wide pages will be scaled down more than this.
     static constexpr float minimumShrinkFactor() { return 1.25; }
 
+    // ZWebKit: points to CSS pixels, so that CSS lengths have their size on paper.
+    static constexpr float pixelsPerPoint() { return 96.0f / 72.0f; }
+
     // This number determines how small we are willing to reduce the page content
     // in order to accommodate the widest line. If the page would have to be
     // reduced smaller to make the widest line fit, we just clip instead (this
@@ -380,6 +385,8 @@ private:
     int measuredContentInkEnd(RenderView&) const;
     // Captured while computing page rects; reset in begin() before reuse.
     float m_basePageHeight { 0 }; // layout px
+    FloatSize m_exactLayoutPageSize; // layout px, before rounding to whole pixels
+    FloatSize m_layoutPageSize; // layout px, without shrink-to-fit
     bool m_oneTilePerPage { false };
     bool m_pageHorizontal { false };
     bool m_pageBlockFlipped { false };

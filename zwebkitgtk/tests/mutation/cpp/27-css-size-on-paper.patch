@@ -1,0 +1,15 @@
+# mutation: 27-css-size-on-paper
+# page content is laid out for 1.25 pixels per point
+# revert with: patch -p1 -R < 27-css-size-on-paper.patch
+diff --git a/Source/WebCore/page/PrintContext.h b/Source/WebCore/page/PrintContext.h
+--- a/Source/WebCore/page/PrintContext.h
++++ b/Source/WebCore/page/PrintContext.h
+@@ -289,7 +289,7 @@
+     static constexpr float minimumShrinkFactor() { return 1.25; }
+ 
+     // ZWebKit: points to CSS pixels, so that CSS lengths have their size on paper.
+-    static constexpr float pixelsPerPoint() { return 96.0f / 72.0f; }
++    static constexpr float pixelsPerPoint() { return 1.25f; }
+ 
+     // This number determines how small we are willing to reduce the page content
+     // in order to accommodate the widest line. If the page would have to be

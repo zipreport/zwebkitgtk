@@ -1,0 +1,15 @@
+# mutation: 28-page-size-rounded-up
+# the page size in pixels is rounded down
+# revert with: patch -p1 -R < 28-page-size-rounded-up.patch
+diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
+--- a/Source/WebCore/page/PrintContext.cpp
++++ b/Source/WebCore/page/PrintContext.cpp
+@@ -500,7 +500,7 @@
+         // A box as high as the paper must fit on the page, so a size that is not a whole number
+         // of pixels is rounded up. The tolerance is for errors of the unit conversion.
+         shrinkFactor = pixelsPerPoint();
+-        auto wholePixels = [](float size) { return std::max(1.0f, ceilf(size - 0.02f)); };
++        auto wholePixels = [](float size) { return std::max(1.0f, floorf(size)); };
+         m_exactLayoutPageSize = { width * shrinkFactor, height * shrinkFactor };
+         m_layoutPageSize = { wholePixels(m_exactLayoutPageSize.width()), wholePixels(m_exactLayoutPageSize.height()) };
+         minLayoutSize = m_layoutPageSize;

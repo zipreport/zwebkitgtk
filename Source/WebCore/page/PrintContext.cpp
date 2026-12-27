@@ -140,6 +140,10 @@ void PrintContext::computePageRects(const FloatRect& printRect, float headerHeig
     CheckedPtr view = frame->document()->renderView();
     const IntRect& documentRect = view->documentRect();
     FloatSize pageSize = frame->resizePageRectsKeepingRatio(FloatSize(printRect.width(), printRect.height()), FloatSize(documentRect.width(), documentRect.height()));
+    // Slice at the height that the layout used, unless it had to shrink the document.
+    bool isHorizontal = view->writingMode().isHorizontal();
+    if (!m_layoutPageSize.isEmpty() && (isHorizontal ? documentRect.width() <= m_layoutPageSize.width() : documentRect.height() <= m_layoutPageSize.height()))
+        pageSize = m_layoutPageSize;
     float pageWidth = pageSize.width();
     float pageHeight = pageSize.height();
 
@@ -488,7 +492,20 @@ void PrintContext::begin(float width, float height)
     m_isPrinting = true;
 
     FloatSize originalPageSize = FloatSize(width, height);
-    FloatSize minLayoutSize = frame->resizePageRectsKeepingRatio(originalPageSize, FloatSize(width * minimumShrinkFactor(), height * minimumShrinkFactor()));
+    float shrinkFactor = minimumShrinkFactor();
+    m_exactLayoutPageSize = { };
+    m_layoutPageSize = { };
+    FloatSize minLayoutSize;
+    if (frame->settings().zWebKitPagedMedia()) {
+        // A box as high as the paper must fit on the page, so a size that is not a whole number
+        // of pixels is rounded up. The tolerance is for errors of the unit conversion.
+        shrinkFactor = pixelsPerPoint();
+        auto wholePixels = [](float size) { return std::max(1.0f, ceilf(size - 0.02f)); };
+        m_exactLayoutPageSize = { width * shrinkFactor, height * shrinkFactor };
+        m_layoutPageSize = { wholePixels(m_exactLayoutPageSize.width()), wholePixels(m_exactLayoutPageSize.height()) };
+        minLayoutSize = m_layoutPageSize;
+    } else
+        minLayoutSize = frame->resizePageRectsKeepingRatio(originalPageSize, FloatSize(width * shrinkFactor, height * shrinkFactor));
 
     // Plan 010: wide running elements were painted at their natural width and
     // scaled. Constrain them to the margin-box width before print layout so
@@ -588,7 +605,7 @@ void PrintContext::begin(float width, float height)
     rewriteFootnoteCalls();
 
     // This changes layout, so callers need to make sure that they don't paint to screen while in printing mode.
-    frame->setPrinting(true, minLayoutSize, originalPageSize, maximumShrinkFactor() / minimumShrinkFactor(), AdjustViewSize::Yes);
+    frame->setPrinting(true, minLayoutSize, originalPageSize, maximumShrinkFactor() / shrinkFactor, AdjustViewSize::Yes);
 }
 
 float PrintContext::computeAutomaticScaleFactor(const FloatSize& availablePaperSize)
@@ -613,6 +630,13 @@ float PrintContext::computeAutomaticScaleFactor(const FloatSize& availablePaperS
     return std::max(maxShrinkToFitScaleFactor, shrinkToFitScaleFactor);
 }
 
+float PrintContext::exactPageWidth(const IntRect& pageRect) const
+{
+    if (!m_layoutPageSize.isEmpty() && pageRect.width() == m_layoutPageSize.width())
+        return m_exactLayoutPageSize.width();
+    return pageRect.width();
+}
+
 void PrintContext::spoolPage(GraphicsContext& ctx, int pageNumber, float width)
 {
     if (!frame())
@@ -628,7 +652,7 @@ void PrintContext::spoolPage(GraphicsContext& ctx, int pageNumber, float width)
 
     // FIXME: Not correct for vertical text.
     IntRect pageRect = m_pageRects[pageNumber];
-    float scale = width / pageRect.width();
+    float scale = width / exactPageWidth(pageRect);
 
     ctx.save();
     ctx.scale(scale);

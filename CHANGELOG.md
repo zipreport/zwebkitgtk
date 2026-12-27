@@ -64,6 +64,14 @@ All notable changes to **ZWebKitGTK** are recorded here. Versions are
   margin; an empty box between the two has a blank page of its own, with or without a
   margin. Documents with such breaks can have fewer pages than before. Not covered:
   the first or last box in a table cell, in a flex or grid item, or in an inline.
+- **CSS lengths have their size on paper (patch 0080, #47).** Page content used to
+  print 6.7% too large: a box of 100mm measured 106.7mm, and 20pt text was 21.3pt.
+  It now prints at its CSS size, so a cover of `height: 297mm` fits on an A4 page.
+  **Every document changes:** text and footnotes are smaller, more fits on a page,
+  and pages break at other places. If you made up for the old size with `zoom`, a
+  smaller font or shorter boxes, remove that. Page margins and the text of margin
+  boxes had the right size and do not change, except for `vw`, `vh` and `%` lengths
+  in margin boxes.
 - **New dependency:** HarfBuzz 4.4.0 or later with its subset library. If you
   copy the libraries out of the image, or install its runtime packages by hand,
   add `libharfbuzz-subset0`.
