@@ -445,10 +445,11 @@ def main():
     # lands below it without overlap.
     body_para = "<p>" + "lorem ipsum dolor sit amet " * 30 + "</p>"
     res_note = " ".join(f"RES{i}w" for i in range(1, 401))
-    res_html = ('<style>@page{size:A4;margin:20mm}body{font-family:sans-serif}</style>'
+    # the old print size of 16px: with it the page break is where the note does not touch the body (#77)
+    res_html = ('<style>@page{size:A4;margin:20mm}body{font:12.8pt sans-serif}</style>'
                 f'<body><p>RESBODY<span style="float:footnote">RESSTART {res_note} RESEND</span></p>'
                 + body_para * 25 + '</body>')
-    res_plain = ('<style>@page{size:A4;margin:20mm}body{font-family:sans-serif}</style>'
+    res_plain = ('<style>@page{size:A4;margin:20mm}body{font:12.8pt sans-serif}</style>'
                  '<body><p>RESBODY</p>' + body_para * 25 + '</body>')
     res_out = os.path.join(work, "continue-reserve.pdf")
     res_plain_out = os.path.join(work, "continue-reserve-plain.pdf")
@@ -998,7 +999,7 @@ def main():
                 '.fn{float:footnote;font-size:9pt}</style><body>%s</body>')
     push_body = "".join(
         "<p>Body %d: the quick brown fox jumps over the lazy dog repeatedly.</p>" % i
-        for i in range(12)) + "<p>BOTTOMWORD</p>"
+        for i in range(14)) + "<p>BOTTOMWORD</p>"
     push_note = " ".join("note%d" % i for i in range(30))
     without_pdf = os.path.join(work, "push-without.pdf")
     with_pdf = os.path.join(work, "push-with.pdf")

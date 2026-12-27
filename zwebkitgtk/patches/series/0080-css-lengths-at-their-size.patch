@@ -1,0 +1,123 @@
+diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
+index ba225c2bebe9178814cf8c7927271ad8d4faa665..64dc398c6f17b3d3345eddbade6e2553d3f35c2f 100644
+--- a/Source/WebCore/page/PrintContext.cpp
++++ b/Source/WebCore/page/PrintContext.cpp
+@@ -140,6 +140,10 @@ void PrintContext::computePageRects(const FloatRect& printRect, float headerHeig
+     CheckedPtr view = frame->document()->renderView();
+     const IntRect& documentRect = view->documentRect();
+     FloatSize pageSize = frame->resizePageRectsKeepingRatio(FloatSize(printRect.width(), printRect.height()), FloatSize(documentRect.width(), documentRect.height()));
++    // Slice at the height that the layout used, unless it had to shrink the document.
++    bool isHorizontal = view->writingMode().isHorizontal();
++    if (!m_layoutPageSize.isEmpty() && (isHorizontal ? documentRect.width() <= m_layoutPageSize.width() : documentRect.height() <= m_layoutPageSize.height()))
++        pageSize = m_layoutPageSize;
+     float pageWidth = pageSize.width();
+     float pageHeight = pageSize.height();
+ 
+@@ -488,7 +492,20 @@ void PrintContext::begin(float width, float height)
+     m_isPrinting = true;
+ 
+     FloatSize originalPageSize = FloatSize(width, height);
+-    FloatSize minLayoutSize = frame->resizePageRectsKeepingRatio(originalPageSize, FloatSize(width * minimumShrinkFactor(), height * minimumShrinkFactor()));
++    float shrinkFactor = minimumShrinkFactor();
++    m_exactLayoutPageSize = { };
++    m_layoutPageSize = { };
++    FloatSize minLayoutSize;
++    if (frame->settings().zWebKitPagedMedia()) {
++        // A box as high as the paper must fit on the page, so a size that is not a whole number
++        // of pixels is rounded up. The tolerance is for errors of the unit conversion.
++        shrinkFactor = pixelsPerPoint();
++        auto wholePixels = [](float size) { return std::max(1.0f, ceilf(size - 0.02f)); };
++        m_exactLayoutPageSize = { width * shrinkFactor, height * shrinkFactor };
++        m_layoutPageSize = { wholePixels(m_exactLayoutPageSize.width()), wholePixels(m_exactLayoutPageSize.height()) };
++        minLayoutSize = m_layoutPageSize;
++    } else
++        minLayoutSize = frame->resizePageRectsKeepingRatio(originalPageSize, FloatSize(width * shrinkFactor, height * shrinkFactor));
+ 
+     // Plan 010: wide running elements were painted at their natural width and
+     // scaled. Constrain them to the margin-box width before print layout so
+@@ -588,7 +605,7 @@ void PrintContext::begin(float width, float height)
+     rewriteFootnoteCalls();
+ 
+     // This changes layout, so callers need to make sure that they don't paint to screen while in printing mode.
+-    frame->setPrinting(true, minLayoutSize, originalPageSize, maximumShrinkFactor() / minimumShrinkFactor(), AdjustViewSize::Yes);
++    frame->setPrinting(true, minLayoutSize, originalPageSize, maximumShrinkFactor() / shrinkFactor, AdjustViewSize::Yes);
+ }
+ 
+ float PrintContext::computeAutomaticScaleFactor(const FloatSize& availablePaperSize)
+@@ -613,6 +630,13 @@ float PrintContext::computeAutomaticScaleFactor(const FloatSize& availablePaperS
+     return std::max(maxShrinkToFitScaleFactor, shrinkToFitScaleFactor);
+ }
+ 
++float PrintContext::exactPageWidth(const IntRect& pageRect) const
++{
++    if (!m_layoutPageSize.isEmpty() && pageRect.width() == m_layoutPageSize.width())
++        return m_exactLayoutPageSize.width();
++    return pageRect.width();
++}
++
+ void PrintContext::spoolPage(GraphicsContext& ctx, int pageNumber, float width)
+ {
+     if (!frame())
+@@ -628,7 +652,7 @@ void PrintContext::spoolPage(GraphicsContext& ctx, int pageNumber, float width)
+ 
+     // FIXME: Not correct for vertical text.
+     IntRect pageRect = m_pageRects[pageNumber];
+-    float scale = width / pageRect.width();
++    float scale = width / exactPageWidth(pageRect);
+ 
+     ctx.save();
+     ctx.scale(scale);
+diff --git a/Source/WebCore/page/PrintContext.h b/Source/WebCore/page/PrintContext.h
+index f076beff8bf89b10bb02daf3b2fdda83c65facf9..7a638d2c31c23c39893c77ff9beb174d7d767d7c 100644
+--- a/Source/WebCore/page/PrintContext.h
++++ b/Source/WebCore/page/PrintContext.h
+@@ -82,6 +82,8 @@ public:
+     WEBCORE_EXPORT void begin(float width, float height = 0);
+ 
+     // FIXME: eliminate width argument.
++    // The width in layout px that fills the page content box.
++    WEBCORE_EXPORT float exactPageWidth(const IntRect& pageRect) const;
+     WEBCORE_EXPORT void spoolPage(GraphicsContext& ctx, int pageNumber, float width);
+ 
+     WEBCORE_EXPORT void spoolRect(GraphicsContext& ctx, const IntRect&);
+@@ -286,6 +288,9 @@ public:
+     // Wide pages will be scaled down more than this.
+     static constexpr float minimumShrinkFactor() { return 1.25; }
+ 
++    // ZWebKit: points to CSS pixels, so that CSS lengths have their size on paper.
++    static constexpr float pixelsPerPoint() { return 96.0f / 72.0f; }
++
+     // This number determines how small we are willing to reduce the page content
+     // in order to accommodate the widest line. If the page would have to be
+     // reduced smaller to make the widest line fit, we just clip instead (this
+@@ -380,6 +385,8 @@ private:
+     int measuredContentInkEnd(RenderView&) const;
+     // Captured while computing page rects; reset in begin() before reuse.
+     float m_basePageHeight { 0 }; // layout px
++    FloatSize m_exactLayoutPageSize; // layout px, before rounding to whole pixels
++    FloatSize m_layoutPageSize; // layout px, without shrink-to-fit
+     bool m_oneTilePerPage { false };
+     bool m_pageHorizontal { false };
+     bool m_pageBlockFlipped { false };
+diff --git a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+index 4461156e5f16ec531022c297fa685e4767e6aa79..fc1deeaa1c497e82baa8050a3791abc1ba3e66a3 100644
+--- a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
++++ b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
+@@ -628,7 +628,7 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+         if (m_printContext->pageCount() > 0) {
+             const auto& layoutPageRect = m_printContext->pageRect(pageNumber);
+             if (layoutPageRect.width() > 0 && m_yDPI > 0) {
+-                float layoutToDevice = static_cast<float>((paperWidthPx - marginLeftPx - marginRightPx) / layoutPageRect.width());
++                float layoutToDevice = static_cast<float>((paperWidthPx - marginLeftPx - marginRightPx) / m_printContext->exactPageWidth(layoutPageRect));
+                 m_printContext->setPointsPerLayoutUnit(layoutToDevice * static_cast<float>(72.0 / m_yDPI));
+             }
+         }
+@@ -1161,7 +1161,7 @@ void WebPrintOperationGtk::renderPage(int pageNumber)
+                     // line model here would desynchronise reservation and ink.
+                     const auto& layoutPageRect = m_printContext->pageRect(pageNumber);
+                     float layoutToDevice = layoutPageRect.width() > 0
+-                        ? (contentRight - contentLeft) / layoutPageRect.width() : 1.0f;
++                        ? (contentRight - contentLeft) / m_printContext->exactPageWidth(layoutPageRect) : 1.0f;
+                     float contentBottom = static_cast<float>(paperHeightPx - marginBottomPx);
+                     bool fallback = m_printContext->footnoteReflowFallback();
+                     // Supported path: start in the reserved band left by the

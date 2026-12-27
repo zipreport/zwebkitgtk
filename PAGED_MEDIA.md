@@ -37,6 +37,11 @@ The Python binding layer (`zipreport/pyzwebkitgtk`) adds two-pass
 | Tables longer than a page | Yes, with limits | the `thead` is printed again at the top of each page that starts with a row, and rows (or rows joined by `rowspan`) that fit on a page below it are then not split; without a `thead`, `break-inside: avoid` on `tr`, `td` or `th` keeps rows whole. A page that starts inside a split row, or inside rows joined by `rowspan` that are higher than a page, or with a row that fits on it only without the header, has no header. Not repeated: `tfoot`, a header that is itself split at a page end, a header more than half a page high, content of a header cell that has a layer of its own (for example `opacity`). A table in a block of fixed height that has `break-inside: avoid`, and that is higher than this block, can print without either. Tables inside flex or grid items, in vertical writing mode, or in a document with footnotes print without either |
 | Body-level named page | Yes | `body { page: name }` (or on the root element, which wins) selects the named page; with `zwebkit-css-page-size` its size/margins set the paper, and the layout uses that paper |
 
+**Size on paper:** CSS lengths in the page content have their real size: 96px, 1in
+and 25.4mm are the same length on paper. A document that is wider than the page is
+made smaller to fit, down to two thirds of its size. The size of a page in pixels
+is rounded up to whole pixels, so a box as high as the page fits on it.
+
 **Geometry gaps:** with `zwebkit-css-page-size`, the CSS geometry is applied in
 the web process: PDF output (print to file) gets it, but a physical printer job
 keeps the media chosen in the UI process. The geometry comes from the first

@@ -1733,7 +1733,7 @@ index 0f02f72c3b25050dfbee27b54b529b242a1c2ae9..c288259a81f4074808ed9aa933c45843
      // See https://bugs.webkit.org/show_bug.cgi?id=43704
      ResourceCacheValidationSuppressor validationSuppressor(document->cachedResourceLoader());
 diff --git a/Source/WebCore/page/PrintContext.cpp b/Source/WebCore/page/PrintContext.cpp
-index bb751e12490e4cdbeacf06b59251549383ff2208..ba225c2bebe9178814cf8c7927271ad8d4faa665 100644
+index bb751e12490e4cdbeacf06b59251549383ff2208..64dc398c6f17b3d3345eddbade6e2553d3f35c2f 100644
 --- a/Source/WebCore/page/PrintContext.cpp
 +++ b/Source/WebCore/page/PrintContext.cpp
 @@ -25,18 +25,71 @@
@@ -1817,7 +1817,18 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..ba225c2bebe9178814cf8c7927271ad8
  WTF_MAKE_TZONE_ALLOCATED_IMPL(PrintContext);
  
  Ref<PrintContext> PrintContext::create(LocalFrame* frame)
-@@ -212,11 +267,219 @@ void PrintContext::computePageRectsWithPageSizeInternal(const FloatSize& pageSiz
+@@ -85,6 +140,10 @@ void PrintContext::computePageRects(const FloatRect& printRect, float headerHeig
+     CheckedPtr view = frame->document()->renderView();
+     const IntRect& documentRect = view->documentRect();
+     FloatSize pageSize = frame->resizePageRectsKeepingRatio(FloatSize(printRect.width(), printRect.height()), FloatSize(documentRect.width(), documentRect.height()));
++    // Slice at the height that the layout used, unless it had to shrink the document.
++    bool isHorizontal = view->writingMode().isHorizontal();
++    if (!m_layoutPageSize.isEmpty() && (isHorizontal ? documentRect.width() <= m_layoutPageSize.width() : documentRect.height() <= m_layoutPageSize.height()))
++        pageSize = m_layoutPageSize;
+     float pageWidth = pageSize.width();
+     float pageHeight = pageSize.height();
+ 
+@@ -212,11 +271,219 @@ void PrintContext::computePageRectsWithPageSizeInternal(const FloatSize& pageSiz
          }
      }
  
@@ -2037,10 +2048,26 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..ba225c2bebe9178814cf8c7927271ad8
      if (!frame())
          return;
  
-@@ -227,6 +490,103 @@ void PrintContext::begin(float width, float height)
-     FloatSize originalPageSize = FloatSize(width, height);
-     FloatSize minLayoutSize = frame->resizePageRectsKeepingRatio(originalPageSize, FloatSize(width * minimumShrinkFactor(), height * minimumShrinkFactor()));
+@@ -225,10 +492,120 @@ void PrintContext::begin(float width, float height)
+     m_isPrinting = true;
  
+     FloatSize originalPageSize = FloatSize(width, height);
+-    FloatSize minLayoutSize = frame->resizePageRectsKeepingRatio(originalPageSize, FloatSize(width * minimumShrinkFactor(), height * minimumShrinkFactor()));
++    float shrinkFactor = minimumShrinkFactor();
++    m_exactLayoutPageSize = { };
++    m_layoutPageSize = { };
++    FloatSize minLayoutSize;
++    if (frame->settings().zWebKitPagedMedia()) {
++        // A box as high as the paper must fit on the page, so a size that is not a whole number
++        // of pixels is rounded up. The tolerance is for errors of the unit conversion.
++        shrinkFactor = pixelsPerPoint();
++        auto wholePixels = [](float size) { return std::max(1.0f, ceilf(size - 0.02f)); };
++        m_exactLayoutPageSize = { width * shrinkFactor, height * shrinkFactor };
++        m_layoutPageSize = { wholePixels(m_exactLayoutPageSize.width()), wholePixels(m_exactLayoutPageSize.height()) };
++        minLayoutSize = m_layoutPageSize;
++    } else
++        minLayoutSize = frame->resizePageRectsKeepingRatio(originalPageSize, FloatSize(width * shrinkFactor, height * shrinkFactor));
++
 +    // Plan 010: wide running elements were painted at their natural width and
 +    // scaled. Constrain them to the margin-box width before print layout so
 +    // their subtrees reflow. Only elements wider than the box are touched;
@@ -2137,11 +2164,37 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..ba225c2bebe9178814cf8c7927271ad8
 +    // Plan 014: rewrite footnote notes to their calls before the print layout
 +    // below; end() restores the document.
 +    rewriteFootnoteCalls();
-+
+ 
      // This changes layout, so callers need to make sure that they don't paint to screen while in printing mode.
-     frame->setPrinting(true, minLayoutSize, originalPageSize, maximumShrinkFactor() / minimumShrinkFactor(), AdjustViewSize::Yes);
+-    frame->setPrinting(true, minLayoutSize, originalPageSize, maximumShrinkFactor() / minimumShrinkFactor(), AdjustViewSize::Yes);
++    frame->setPrinting(true, minLayoutSize, originalPageSize, maximumShrinkFactor() / shrinkFactor, AdjustViewSize::Yes);
  }
-@@ -279,6 +639,2102 @@ void PrintContext::spoolPage(GraphicsContext& ctx, int pageNumber, float width)
+ 
+ float PrintContext::computeAutomaticScaleFactor(const FloatSize& availablePaperSize)
+@@ -253,6 +630,13 @@ float PrintContext::computeAutomaticScaleFactor(const FloatSize& availablePaperS
+     return std::max(maxShrinkToFitScaleFactor, shrinkToFitScaleFactor);
+ }
+ 
++float PrintContext::exactPageWidth(const IntRect& pageRect) const
++{
++    if (!m_layoutPageSize.isEmpty() && pageRect.width() == m_layoutPageSize.width())
++        return m_exactLayoutPageSize.width();
++    return pageRect.width();
++}
++
+ void PrintContext::spoolPage(GraphicsContext& ctx, int pageNumber, float width)
+ {
+     if (!frame())
+@@ -268,7 +652,7 @@ void PrintContext::spoolPage(GraphicsContext& ctx, int pageNumber, float width)
+ 
+     // FIXME: Not correct for vertical text.
+     IntRect pageRect = m_pageRects[pageNumber];
+-    float scale = width / pageRect.width();
++    float scale = width / exactPageWidth(pageRect);
+ 
+     ctx.save();
+     ctx.scale(scale);
+@@ -279,6 +663,2102 @@ void PrintContext::spoolPage(GraphicsContext& ctx, int pageNumber, float width)
      ctx.restore();
  }
  
@@ -4244,7 +4297,7 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..ba225c2bebe9178814cf8c7927271ad8
  void PrintContext::spoolRect(GraphicsContext& ctx, const IntRect& rect)
  {
      if (!frame())
-@@ -306,6 +2762,8 @@ void PrintContext::end()
+@@ -306,6 +2786,8 @@ void PrintContext::end()
      ASSERT(m_isPrinting);
      m_isPrinting = false;
      frame->setPrinting(false, FloatSize(), FloatSize(), 0, AdjustViewSize::Yes);
@@ -4253,7 +4306,7 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..ba225c2bebe9178814cf8c7927271ad8
      m_linkedDestinations = nullptr;
  }
  
-@@ -447,6 +2905,49 @@ bool PrintContext::isPageBoxVisible(LocalFrame* frame, int pageNumber)
+@@ -447,6 +2929,49 @@ bool PrintContext::isPageBoxVisible(LocalFrame* frame, int pageNumber)
      return protect(frame->document())->isPageBoxVisible(pageNumber);
  }
  
@@ -4304,7 +4357,7 @@ index bb751e12490e4cdbeacf06b59251549383ff2208..ba225c2bebe9178814cf8c7927271ad8
  {
      IntSize pageSize(width, height);
 diff --git a/Source/WebCore/page/PrintContext.h b/Source/WebCore/page/PrintContext.h
-index b51c509ece68950b0fc6b1ae152a150be5606cf0..f076beff8bf89b10bb02daf3b2fdda83c65facf9 100644
+index b51c509ece68950b0fc6b1ae152a150be5606cf0..7a638d2c31c23c39893c77ff9beb174d7d767d7c 100644
 --- a/Source/WebCore/page/PrintContext.h
 +++ b/Source/WebCore/page/PrintContext.h
 @@ -21,11 +21,17 @@
@@ -4341,7 +4394,13 @@ index b51c509ece68950b0fc6b1ae152a150be5606cf0..f076beff8bf89b10bb02daf3b2fdda83
  class PrintContext : public FrameDestructionObserver, public RefCounted<PrintContext> {
      WTF_MAKE_TZONE_ALLOCATED_EXPORT(PrintContext, WEBCORE_EXPORT);
  public:
-@@ -76,6 +86,180 @@ public:
+@@ -72,10 +82,186 @@ public:
+     WEBCORE_EXPORT void begin(float width, float height = 0);
+ 
+     // FIXME: eliminate width argument.
++    // The width in layout px that fills the page content box.
++    WEBCORE_EXPORT float exactPageWidth(const IntRect& pageRect) const;
+     WEBCORE_EXPORT void spoolPage(GraphicsContext& ctx, int pageNumber, float width);
  
      WEBCORE_EXPORT void spoolRect(GraphicsContext& ctx, const IntRect&);
  
@@ -4522,7 +4581,7 @@ index b51c509ece68950b0fc6b1ae152a150be5606cf0..f076beff8bf89b10bb02daf3b2fdda83
      // Return to screen mode.
      WEBCORE_EXPORT void end();
  
-@@ -84,6 +268,11 @@ public:
+@@ -84,6 +270,11 @@ public:
      WEBCORE_EXPORT static String pageProperty(LocalFrame*, const String& propertyName, int pageNumber);
      WEBCORE_EXPORT static bool isPageBoxVisible(LocalFrame*, int pageNumber);
      WEBCORE_EXPORT static String pageSizeAndMarginsInPixels(LocalFrame*, int pageNumber, int width, int height, int marginTop, int marginRight, int marginBottom, int marginLeft);
@@ -4534,7 +4593,17 @@ index b51c509ece68950b0fc6b1ae152a150be5606cf0..f076beff8bf89b10bb02daf3b2fdda83
      WEBCORE_EXPORT static int numberOfPages(LocalFrame&, const FloatSize& pageSizeInPixels);
      // Draw all pages into a graphics context with lines which mean page boundaries.
      // The height of the graphics context should be
-@@ -115,6 +304,90 @@ private:
+@@ -97,6 +288,9 @@ public:
+     // Wide pages will be scaled down more than this.
+     static constexpr float minimumShrinkFactor() { return 1.25; }
+ 
++    // ZWebKit: points to CSS pixels, so that CSS lengths have their size on paper.
++    static constexpr float pixelsPerPoint() { return 96.0f / 72.0f; }
++
+     // This number determines how small we are willing to reduce the page content
+     // in order to accommodate the widest line. If the page would have to be
+     // reduced smaller to make the widest line fit, we just clip instead (this
+@@ -115,6 +309,92 @@ private:
      std::unique_ptr<HashMap<String, Ref<Element>>> m_linkedDestinations;
      // Used to prevent misuses of begin() and end() (e.g., call end without begin).
      bool m_isPrinting { false };
@@ -4614,6 +4683,8 @@ index b51c509ece68950b0fc6b1ae152a150be5606cf0..f076beff8bf89b10bb02daf3b2fdda83
 +    int measuredContentInkEnd(RenderView&) const;
 +    // Captured while computing page rects; reset in begin() before reuse.
 +    float m_basePageHeight { 0 }; // layout px
++    FloatSize m_exactLayoutPageSize; // layout px, before rounding to whole pixels
++    FloatSize m_layoutPageSize; // layout px, without shrink-to-fit
 +    bool m_oneTilePerPage { false };
 +    bool m_pageHorizontal { false };
 +    bool m_pageBlockFlipped { false };
@@ -6776,7 +6847,7 @@ index 979839e2396326ac68091ad651bc76e80a3f925f..c9da3f5afcd8748952de113e80ba0a2a
  
      // PrintContext::begin() performed a synchronous layout which might have executed a
 diff --git a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
-index abf5caf89c43ec3ad9d69a5896cc67223456281a..4461156e5f16ec531022c297fa685e4767e6aa79 100644
+index abf5caf89c43ec3ad9d69a5896cc67223456281a..fc1deeaa1c497e82baa8050a3791abc1ba3e66a3 100644
 --- a/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
 +++ b/Source/WebKit/WebProcess/WebPage/gtk/WebPrintOperationGtk.cpp
 @@ -26,16 +26,30 @@
@@ -6897,7 +6968,7 @@ index abf5caf89c43ec3ad9d69a5896cc67223456281a..4461156e5f16ec531022c297fa685e47
 +        if (m_printContext->pageCount() > 0) {
 +            const auto& layoutPageRect = m_printContext->pageRect(pageNumber);
 +            if (layoutPageRect.width() > 0 && m_yDPI > 0) {
-+                float layoutToDevice = static_cast<float>((paperWidthPx - marginLeftPx - marginRightPx) / layoutPageRect.width());
++                float layoutToDevice = static_cast<float>((paperWidthPx - marginLeftPx - marginRightPx) / m_printContext->exactPageWidth(layoutPageRect));
 +                m_printContext->setPointsPerLayoutUnit(layoutToDevice * static_cast<float>(72.0 / m_yDPI));
 +            }
 +        }
@@ -7430,7 +7501,7 @@ index abf5caf89c43ec3ad9d69a5896cc67223456281a..4461156e5f16ec531022c297fa685e47
 +                    // line model here would desynchronise reservation and ink.
 +                    const auto& layoutPageRect = m_printContext->pageRect(pageNumber);
 +                    float layoutToDevice = layoutPageRect.width() > 0
-+                        ? (contentRight - contentLeft) / layoutPageRect.width() : 1.0f;
++                        ? (contentRight - contentLeft) / m_printContext->exactPageWidth(layoutPageRect) : 1.0f;
 +                    float contentBottom = static_cast<float>(paperHeightPx - marginBottomPx);
 +                    bool fallback = m_printContext->footnoteReflowFallback();
 +                    // Supported path: start in the reserved band left by the

@@ -200,6 +200,22 @@
       "patch": "cpp/26-break-moves-to-container.patch",
       "test": "render/test_edge_breaks.py",
       "note": "the break is lost; the checks for a later or earlier box must fail"
+    },
+    {
+      "name": "cpp-css-size-on-paper",
+      "kind": "cpp",
+      "file": "Source/WebCore/page/PrintContext.h",
+      "patch": "cpp/27-css-size-on-paper.patch",
+      "test": "render/test_css_size.py",
+      "note": "content prints 6.7% too large; the size and cover checks must fail"
+    },
+    {
+      "name": "cpp-page-size-rounded-up",
+      "kind": "cpp",
+      "file": "Source/WebCore/page/PrintContext.cpp",
+      "patch": "cpp/28-page-size-rounded-up.patch",
+      "test": "render/test_css_size.py",
+      "note": "a cover as high as the paper needs a second page; the A4 cover checks must fail"
     }
   ]
 }
