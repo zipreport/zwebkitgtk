@@ -233,3 +233,13 @@ footnotes at its end.
 
 `Source/WebKit/UIProcess/API/gtk/WebKitPrintOperation.cpp`: a print without the dialog goes through GTK's file
 printer. Caught by `render/test_print_recent_files.py`.
+
+## 25. A break on the first or last child stays inside its container (`25-break-of-first-child.patch`)
+
+`Source/WebCore/rendering/RenderBlockFlow.cpp`: the break is made at the child. Caught by
+`render/test_edge_breaks.py`.
+
+## 26. A container ignores the break of its first or last child (`26-break-moves-to-container.patch`)
+
+`Source/WebCore/rendering/RenderBlockFlow.cpp`: only the style of the box itself counts. Caught by
+`render/test_edge_breaks.py`.

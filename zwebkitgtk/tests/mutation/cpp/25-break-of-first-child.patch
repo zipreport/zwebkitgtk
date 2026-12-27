@@ -1,0 +1,15 @@
+# mutation: 25-break-of-first-child
+# a forced break on the first box of a container breaks inside the container
+# revert with: patch -p1 -R < 25-break-of-first-child.patch
+diff --git a/Source/WebCore/rendering/RenderBlockFlow.cpp b/Source/WebCore/rendering/RenderBlockFlow.cpp
+--- a/Source/WebCore/rendering/RenderBlockFlow.cpp
++++ b/Source/WebCore/rendering/RenderBlockFlow.cpp
+@@ -2143,7 +2143,7 @@
+ // Whether a break at that side of `child` is a break of its container.
+ static bool isBreakOfContainer(const RenderBox& child, PageEdgeSide side)
+ {
+-    return child.settings().zWebKitPagedMedia() && takesPartInPageBreaks(child)
++    return false && takesPartInPageBreaks(child)
+         && child.parentBox() && takesBreaksOfChildren(*child.parentBox()) && isFirstOrLastBox(child, side);
+ }
+ 

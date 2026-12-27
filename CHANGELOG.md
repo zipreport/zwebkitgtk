@@ -53,6 +53,17 @@ All notable changes to **ZWebKitGTK** are recorded here. Versions are
   Printing from the dialog is unchanged. Calling `webkit_print_operation_print()`
   again from the `failed` signal of the same operation now works; before, the second
   print was lost.
+- **No empty page before the first or after the last section (patch 0079, #74).**
+  `section { break-before: page }` printed an empty first page, and `break-after:
+  page` an empty last one, unless nothing separated the section from the page edge;
+  the default margin of `body` was enough. A forced break on the first or last box
+  of a block is now a break of that block, and has no effect at the start or the
+  end of the document. A block whose first box has `break-before: page` therefore
+  moves to the new page whole, with its padding and border. `break-after: page`
+  followed by `break-before: page` is one break, also when the second box has a
+  margin; an empty box between the two has a blank page of its own, with or without a
+  margin. Documents with such breaks can have fewer pages than before. Not covered:
+  the first or last box in a table cell, in a flex or grid item, or in an inline.
 - **New dependency:** HarfBuzz 4.4.0 or later with its subset library. If you
   copy the libraries out of the image, or install its runtime packages by hand,
   add `libharfbuzz-subset0`.
