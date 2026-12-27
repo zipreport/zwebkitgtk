@@ -4,12 +4,12 @@
 diff --git a/Source/WebCore/rendering/RenderBlockFlow.cpp b/Source/WebCore/rendering/RenderBlockFlow.cpp
 --- a/Source/WebCore/rendering/RenderBlockFlow.cpp
 +++ b/Source/WebCore/rendering/RenderBlockFlow.cpp
-@@ -2100,7 +2100,7 @@
+@@ -2202,7 +2202,7 @@
          return logicalOffset < previousEnd || pageRemainingLogicalHeightForOffset(previousEnd, IncludePageBoundary);
      };
      bool checkBeforeAlways = (checkColumnBreaks && child.style().breakBefore() == BreakBetween::Column)
--        || (checkPageBreaks && (alwaysPageBreak(child.style().breakBefore()) || pageNameChanges()));
-+        || (checkPageBreaks && (alwaysPageBreak(child.style().breakBefore())));
+-        || (checkPageBreaks && (forcesPageBreakBefore(child) || pageNameChanges()));
++        || (checkPageBreaks && forcesPageBreakBefore(child));
      if (checkBeforeAlways && inNormalFlow(child) && hasNextPage(logicalOffset, IncludePageBoundary)) {
          if (checkColumnBreaks) {
              if (isInsideMulticolFlow)
