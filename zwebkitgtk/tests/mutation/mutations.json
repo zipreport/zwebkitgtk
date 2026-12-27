@@ -184,6 +184,22 @@
       "patch": "cpp/24-print-to-file-recent-list.patch",
       "test": "render/test_print_recent_files.py",
       "note": "GTK's file printer saves the recent-files list again; the list checks must fail"
+    },
+    {
+      "name": "cpp-break-of-first-child",
+      "kind": "cpp",
+      "file": "Source/WebCore/rendering/RenderBlockFlow.cpp",
+      "patch": "cpp/25-break-of-first-child.patch",
+      "test": "render/test_edge_breaks.py",
+      "note": "empty first and last pages are back; the claim 1 to 3 checks must fail"
+    },
+    {
+      "name": "cpp-break-moves-to-container",
+      "kind": "cpp",
+      "file": "Source/WebCore/rendering/RenderBlockFlow.cpp",
+      "patch": "cpp/26-break-moves-to-container.patch",
+      "test": "render/test_edge_breaks.py",
+      "note": "the break is lost; the checks for a later or earlier box must fail"
     }
   ]
 }

@@ -2085,6 +2085,106 @@ static CheckedPtr<const RenderBox> previousBoxWithOtherPageName(const RenderBox&
     return previous;
 }
 
+// `position: running()` moves the box far to the left of the page.
+static bool isRunningElement(const RenderBox& box)
+{
+    auto left = box.style().left().tryFixed();
+    return box.isOutOfFlowPositioned() && left && left->unresolvedValue() < -99999;
+}
+
+// The first box in flow from `box` on, in the direction away from the edge.
+static CheckedPtr<const RenderBox> nextBoxInFlow(const RenderBox* box, PageEdgeSide side)
+{
+    CheckedPtr<const RenderBox> current = box;
+    while (current && !takesPartInPageBreaks(*current))
+        current = side == PageEdgeSide::Start ? current->nextSiblingBox() : current->previousSiblingBox();
+    return current;
+}
+
+// A float or a positioned box before the first box in flow shares its page. One after the last
+// box in flow is content that a break between the two moves to the next page.
+static bool isFirstOrLastBox(const RenderBox& box, PageEdgeSide side)
+{
+    if (side == PageEdgeSide::Start)
+        return !nextBoxInFlow(box.previousSiblingBox(), PageEdgeSide::End);
+    CheckedPtr next = box.nextSiblingBox();
+    while (next && (next->isExcludedFromNormalLayout() || isRunningElement(*next)))
+        next = next->nextSiblingBox();
+    return !next;
+}
+
+// A forced break at the start or the end of the children of `box` is a break of `box` itself.
+static bool takesBreaksOfChildren(const RenderBox& box)
+{
+    if (!childrenNamePages(box) || box.isRenderFragmentedFlow())
+        return false;
+    if (box.isRenderView())
+        return true;
+    auto* parent = dynamicDowncast<RenderBlockFlow>(box.parent());
+    return parent && !parent->childrenInline() && takesPartInPageBreaks(box);
+}
+
+// Whether `box`, or the first or last box in it, forces a page break at that side of `box`.
+static bool forcesPageBreak(const RenderBox& box, PageEdgeSide side)
+{
+    CheckedPtr<const RenderBox> current = &box;
+    while (current) {
+        if (alwaysPageBreak(side == PageEdgeSide::Start ? current->style().breakBefore() : current->style().breakAfter()))
+            return true;
+        if (!current->settings().zWebKitPagedMedia() || !takesBreaksOfChildren(*current))
+            return false;
+        current = nextBoxInFlow(side == PageEdgeSide::Start ? current->firstChildBox() : current->lastChildBox(), side);
+        if (current && !isFirstOrLastBox(*current, side))
+            return false;
+    }
+    return false;
+}
+
+// Whether a break at that side of `child` is a break of its container.
+static bool isBreakOfContainer(const RenderBox& child, PageEdgeSide side)
+{
+    return child.settings().zWebKitPagedMedia() && takesPartInPageBreaks(child)
+        && child.parentBox() && takesBreaksOfChildren(*child.parentBox()) && isFirstOrLastBox(child, side);
+}
+
+static bool forcesPageBreakBefore(const RenderBox& child)
+{
+    if (isBreakOfContainer(child, PageEdgeSide::Start) || !forcesPageBreak(child, PageEdgeSide::Start))
+        return false;
+    if (!child.settings().zWebKitPagedMedia())
+        return true;
+    // The box before this one may have started the new page already.
+    CheckedPtr previous = nextBoxInFlow(child.previousSiblingBox(), PageEdgeSide::End);
+    return !previous || !forcesPageBreak(*previous, PageEdgeSide::End);
+}
+
+// Whether `child` is at the top of a page because of a forced break, or because the document starts there.
+static bool startsForcedPage(const RenderBox& child)
+{
+    CheckedPtr<const RenderBox> current = &child;
+    while (current && !current->isRenderView()) {
+        if (forcesPageBreak(*current, PageEdgeSide::Start))
+            return true;
+        if (CheckedPtr previous = nextBoxInFlow(current->previousSiblingBox(), PageEdgeSide::End))
+            return forcesPageBreak(*previous, PageEdgeSide::End);
+        if (!isBreakOfContainer(*current, PageEdgeSide::Start))
+            return false;
+        current = current->parentBox();
+    }
+    return !!current;
+}
+
+static bool isAtEndOfDocument(const RenderBox& child)
+{
+    CheckedPtr<const RenderBox> current = &child;
+    while (current && !current->isRenderView()) {
+        if (!isBreakOfContainer(*current, PageEdgeSide::End))
+            return false;
+        current = current->parentBox();
+    }
+    return !!current;
+}
+
 LayoutUnit RenderBlockFlow::applyBeforeBreak(RenderBox& child, LayoutUnit logicalOffset)
 {
     // FIXME: Add page break checking here when we support printing.
@@ -2102,7 +2202,7 @@ LayoutUnit RenderBlockFlow::applyBeforeBreak(RenderBox& child, LayoutUnit logica
         return logicalOffset < previousEnd || pageRemainingLogicalHeightForOffset(previousEnd, IncludePageBoundary);
     };
     bool checkBeforeAlways = (checkColumnBreaks && child.style().breakBefore() == BreakBetween::Column)
-        || (checkPageBreaks && (alwaysPageBreak(child.style().breakBefore()) || pageNameChanges()));
+        || (checkPageBreaks && (forcesPageBreakBefore(child) || pageNameChanges()));
     if (checkBeforeAlways && inNormalFlow(child) && hasNextPage(logicalOffset, IncludePageBoundary)) {
         if (checkColumnBreaks) {
             if (isInsideMulticolFlow)
@@ -2126,8 +2226,14 @@ LayoutUnit RenderBlockFlow::applyAfterBreak(RenderBox& child, LayoutUnit logical
     bool checkColumnBreaks = fragmentedFlow && fragmentedFlow->shouldCheckColumnBreaks();
     bool checkPageBreaks = !checkColumnBreaks && view().frameView().layoutContext().layoutState()->pageLogicalHeight(); // FIXME: Once columns can print we have to check this.
     bool checkFragmentBreaks = false;
-    bool checkAfterAlways = (checkColumnBreaks && child.style().breakAfter() == BreakBetween::Column)
-        || (checkPageBreaks && alwaysPageBreak(child.style().breakAfter()));
+    bool forcesPageBreakAfter = checkPageBreaks && forcesPageBreak(child, PageEdgeSide::End);
+    if (forcesPageBreakAfter && isBreakOfContainer(child, PageEdgeSide::End)) {
+        // There is no page after the last box of the document for its margin.
+        if (inNormalFlow(child) && isAtEndOfDocument(child))
+            marginInfo.clearMargin();
+        return logicalOffset;
+    }
+    bool checkAfterAlways = (checkColumnBreaks && child.style().breakAfter() == BreakBetween::Column) || forcesPageBreakAfter;
     if (checkAfterAlways && inNormalFlow(child) && hasNextPage(logicalOffset, IncludePageBoundary)) {
 
         // So our margin doesn't participate in the next collapsing steps.
@@ -2142,6 +2248,10 @@ LayoutUnit RenderBlockFlow::applyAfterBreak(RenderBox& child, LayoutUnit logical
             if (fragmentedFlow->addForcedFragmentBreak(this, offsetFromLogicalTopOfFirstPage() + logicalOffset, &child, false, &offsetBreakAdjustment))
                 return logicalOffset + offsetBreakAdjustment;
         }
+        // A box without height between two forced breaks has a page of its own, which stays blank.
+        // Its margins collapse, so `logicalOffset` can still be on the page before.
+        if (forcesPageBreakAfter && settings().zWebKitPagedMedia() && !logicalHeightForChild(child) && startsForcedPage(child))
+            return nextPageLogicalTop(std::max(logicalOffset, logicalTopForChild(child)), ExcludePageBoundary);
         return nextPageLogicalTop(logicalOffset, IncludePageBoundary);
     }
     return logicalOffset;

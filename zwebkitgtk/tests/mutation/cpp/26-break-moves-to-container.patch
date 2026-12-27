@@ -1,0 +1,15 @@
+# mutation: 26-break-moves-to-container
+# a container does not take the forced break of its first or last box
+# revert with: patch -p1 -R < 26-break-moves-to-container.patch
+diff --git a/Source/WebCore/rendering/RenderBlockFlow.cpp b/Source/WebCore/rendering/RenderBlockFlow.cpp
+--- a/Source/WebCore/rendering/RenderBlockFlow.cpp
++++ b/Source/WebCore/rendering/RenderBlockFlow.cpp
+@@ -2131,7 +2131,7 @@
+     while (current) {
+         if (alwaysPageBreak(side == PageEdgeSide::Start ? current->style().breakBefore() : current->style().breakAfter()))
+             return true;
+-        if (!current->settings().zWebKitPagedMedia() || !takesBreaksOfChildren(*current))
++        if (true)
+             return false;
+         current = nextBoxInFlow(side == PageEdgeSide::Start ? current->firstChildBox() : current->lastChildBox(), side);
+         if (current && !isFirstOrLastBox(*current, side))
